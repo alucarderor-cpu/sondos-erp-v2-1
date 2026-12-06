@@ -541,6 +541,7 @@ export function OrdersView() {
                   <th className="py-2.5 px-4">التاريخ والتسليم</th>
                   <th className="py-2.5 px-4">البنود ومعادلة البنط</th>
                   <th className="py-2.5 px-4">الحالة</th>
+                <th className="py-2.5 px-4">إجراءات</th>
                   {hasPermission('orders.update') && <th className="py-2.5 px-4">تعديل</th>}
                   {hasPermission('orders.manage') && <th className="py-2.5 px-4">تحويل المرحلة</th>}
                 </tr>
@@ -616,6 +617,29 @@ export function CustomersView() {
   const [nameAr, setNameAr] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [editingCustomer, setEditingCustomer] = useState<CustomerRow | null>(null);
+  const [customerDraft, setCustomerDraft] = useState({ nameAr: '', phone: '', email: '', address: '', notes: '' });
+  const [savingCustomer, setSavingCustomer] = useState(false);
+
+  const startEditCustomer = (customer: CustomerRow) => {
+    setEditingCustomer(customer);
+    setCustomerDraft({ nameAr: customer.nameAr, phone: customer.phone || '', email: customer.email || '', address: customer.address || '', notes: customer.notes || '' });
+  };
+
+  const saveCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCustomer) return;
+    try {
+      setSavingCustomer(true);
+      await apiFetch(`/api/customers/${editingCustomer.id}`, { method: 'PATCH', body: JSON.stringify(customerDraft) });
+      setEditingCustomer(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حفظ بيانات العميل');
+    } finally {
+      setSavingCustomer(false);
+    }
+  };
 
   const load = async () => {
     try {
@@ -683,6 +707,20 @@ export function CustomersView() {
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
+
+      {editingCustomer && (
+        <form onSubmit={saveCustomer} className="bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-800 rounded-lg p-5 space-y-3">
+          <h3 className="text-sm font-semibold">تعديل بيانات العميل: {editingCustomer.nameAr}</h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <label>اسم العميل / الشركة<input required value={customerDraft.nameAr} onChange={e => setCustomerDraft(p => ({ ...p, nameAr: e.target.value }))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent" /></label>
+            <label>الهاتف<input value={customerDraft.phone} onChange={e => setCustomerDraft(p => ({ ...p, phone: e.target.value }))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent" /></label>
+            <label>البريد الإلكتروني<input type="email" value={customerDraft.email} onChange={e => setCustomerDraft(p => ({ ...p, email: e.target.value }))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent" /></label>
+            <label>العنوان<input value={customerDraft.address} onChange={e => setCustomerDraft(p => ({ ...p, address: e.target.value }))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent" /></label>
+            <label className="md:col-span-2">ملاحظات<input value={customerDraft.notes} onChange={e => setCustomerDraft(p => ({ ...p, notes: e.target.value }))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent" /></label>
+          </div>
+          <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingCustomer(null)} className="px-3 py-2 border rounded-md">إلغاء</button><button type="submit" disabled={savingCustomer} className="px-4 py-2 bg-teal-700 text-white rounded-md">{savingCustomer ? 'جارٍ الحفظ...' : 'حفظ التعديلات'}</button></div>
+        </form>
+      )}
 
       {showAdd && (
         <form
@@ -768,6 +806,9 @@ export function CustomersView() {
                     ) : (
                       <StatusLabel status={c.isActive ? 'active' : 'inactive'} />
                     )}
+                  </td>
+                  <td className="py-2.5 px-4">
+                    {hasPermission('customers.manage') && <button type="button" onClick={() => startEditCustomer(c)} className="px-2.5 py-1 border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300 rounded-md hover:bg-teal-50 dark:hover:bg-teal-950/30">تعديل</button>}
                   </td>
                 </tr>
               ))}
