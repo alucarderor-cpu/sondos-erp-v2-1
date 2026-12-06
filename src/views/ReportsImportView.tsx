@@ -60,6 +60,8 @@ export function ReportsImportView() {
   const [selectedBatchId, setSelectedBatchId] = useState<number | null>(null);
   const [batchRows, setBatchRows] = useState<ImportRowItem[]>([]);
   const [importing, setImporting] = useState(false);
+  const [reportPeriod, setReportPeriod] = useState<'day' | 'week' | 'month' | 'year'>('month');
+  const [reportDate, setReportDate] = useState(new Date().toISOString().slice(0, 10));
 
   const load = async () => {
     try {
@@ -158,6 +160,25 @@ export function ReportsImportView() {
     }
   };
 
+  const periodBounds = (() => {
+    const anchor = new Date(reportDate + 'T00:00:00');
+    const start = new Date(anchor);
+    const end = new Date(anchor);
+    if (reportPeriod === 'week') { const offset = (anchor.getDay() + 6) % 7; start.setDate(anchor.getDate() - offset); end.setDate(start.getDate() + 6); }
+    else if (reportPeriod === 'month') { start.setDate(1); end.setMonth(anchor.getMonth() + 1, 0); }
+    else if (reportPeriod === 'year') { start.setMonth(0, 1); end.setMonth(11, 31); }
+    const iso = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    return { from: iso(start), to: iso(end) };
+  })();
+  const periodRows = (data?.dailySummary || []).filter((row) => row.date >= periodBounds.from && row.date <= periodBounds.to);
+  const periodTotals = periodRows.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, quantity: acc.quantity + row.totalQuantity, bunt: acc.bunt + row.totalBunt }), { entries: 0, quantity: 0, bunt: 0 });
+  const periodName = reportPeriod === 'day' ? 'اليومي' : reportPeriod === 'week' ? 'الأسبوعي' : reportPeriod === 'month' ? 'الشهري' : 'السنوي';
+  const exportPeriodImage = () => downloadDataImage('تقرير الإنتاج ' + periodName, periodBounds.from + ' — ' + periodBounds.to, [
+    { label: 'إجمالي الإنتاج', value: String(periodTotals.quantity) },
+    { label: 'إجمالي البنط', value: periodTotals.bunt.toFixed(2) },
+    { label: 'عدد السجلات', value: String(periodTotals.entries) },
+    ...periodRows.map((row) => ({ label: row.date + ' — ' + row.entriesCount + ' سجل', value: row.totalQuantity + ' إنتاج — ' + row.totalBunt.toFixed(2) + ' بنط' })),
+  ], 'production-' + reportPeriod + '-' + reportDate);
   if (loading) return <LoadingRows cols={6} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
@@ -299,7 +320,12 @@ export function ReportsImportView() {
       )}
 
       {tab === 'daily' && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-2"><select value={reportPeriod} onChange={(e) => setReportPeriod(e.target.value as typeof reportPeriod)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="day">يومي</option><option value="week">أسبوعي</option><option value="month">شهري</option><option value="year">سنوي</option></select><input type="date" value={reportDate} onChange={(e) => setReportDate(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"/><span className="text-xs text-slate-500">{periodBounds.from} — {periodBounds.to}</span><button type="button" onClick={exportPeriodImage} className="mr-auto px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير التقرير صورة</button></div>
+            <div className="grid grid-cols-3 gap-3"><div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800"><p className="text-[11px] text-slate-500">الإنتاج</p><strong className="text-xl">{periodTotals.quantity.toLocaleString("en-US")}</strong></div><div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800"><p className="text-[11px] text-slate-500">البنط</p><strong className="text-xl">{periodTotals.bunt.toFixed(2)}</strong></div><div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800"><p className="text-[11px] text-slate-500">السجلات</p><strong className="text-xl">{periodTotals.entries}</strong></div></div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
           <table className="w-full text-right border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500">
@@ -310,7 +336,7 @@ export function ReportsImportView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-              {data.dailySummary.map((d) => (
+              {periodRows.map((d) => (
                 <tr key={d.date}>
                   <td className="py-2.5 px-4 font-mono tabular-nums font-medium">{d.date}</td>
                   <td className="py-2.5 px-4 font-mono tabular-nums">{d.entriesCount}</td>
@@ -320,6 +346,7 @@ export function ReportsImportView() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
