@@ -253,7 +253,7 @@ export function InventoryView() {
 }
 
 interface PurchasesPayload {
-  suppliers: Array<{ id: number; code: string; nameAr: string; contactPerson: string; phone: string }>;
+  suppliers: Array<{ id: number; code: string; nameAr: string; contactPerson: string; phone: string; email?: string; address?: string; isActive?: boolean }>;
   materials: Array<{ id: number; nameAr: string; unit: string; unitCost: number }>;
   warehouses: Array<{ id: number; nameAr: string }>;
   purchaseOrders: Array<{
@@ -275,6 +275,9 @@ export function PurchasesView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showPO, setShowPO] = useState(false);
+  const [showSupplier, setShowSupplier] = useState(false);
+  const [newSupplier, setNewSupplier] = useState({nameAr:'',contactPerson:'',phone:'',email:'',address:''});
+  const [supplierDrafts,setSupplierDrafts]=useState<Record<number,any>>({});
 
   const [supplierId, setSupplierId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
@@ -288,6 +291,7 @@ export function PurchasesView() {
       setError(null);
       const res = await apiFetch<PurchasesPayload>('/api/purchases');
       setData(res);
+      setSupplierDrafts(Object.fromEntries(res.suppliers.map(s=>[s.id,{nameAr:s.nameAr,contactPerson:s.contactPerson || '',phone:s.phone || '',email:s.email || '',address:s.address || '',isActive:s.isActive !== false}])));
       if (res.suppliers[0] && !supplierId) setSupplierId(String(res.suppliers[0].id));
       if (res.warehouses[0] && !warehouseId) setWarehouseId(String(res.warehouses[0].id));
       if (res.materials[0] && !materialId) setMaterialId(String(res.materials[0].id));
@@ -301,6 +305,16 @@ export function PurchasesView() {
   useEffect(() => {
     load();
   }, []);
+
+  const createSupplier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try { await apiFetch('/api/purchases/suppliers',{method:'POST',body:JSON.stringify(newSupplier)}); setNewSupplier({nameAr:'',contactPerson:'',phone:'',email:'',address:''}); setShowSupplier(false); await load(); }
+    catch(err){setError(err instanceof Error?err.message:'تعذر إضافة المورد');}
+  };
+  const saveSupplier = async (id:number) => {
+    try { await apiFetch(`/api/purchases/suppliers/${id}`,{method:'PATCH',body:JSON.stringify(supplierDrafts[id])}); await load(); }
+    catch(err){setError(err instanceof Error?err.message:'تعذر تعديل المورد');}
+  };
 
   const createPO = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -336,23 +350,21 @@ export function PurchasesView() {
     <div className="space-y-6">
       <PageHeader
         title="المشتريات والموردون"
-        subtitle="أوامر شراء الخامات مع الترحيل التلقائي إلى المخزون عند الاستلام"
-        action={
-          hasPermission('purchases.create') && (
-            <button
-              type="button"
-              onClick={() => setShowPO(!showPO)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>أمر شراء جديد</span>
-            </button>
-          )
-        }
+        subtitle="إدارة الموردين وأوامر شراء الخامات"
+        action={<div className="flex gap-2">{hasPermission('purchases.manage') && <button type="button" onClick={()=>setShowSupplier(v=>!v)} className="px-3 py-2 text-xs bg-slate-700 text-white rounded-lg">{showSupplier?'إلغاء':'إضافة مورد'}</button>}{hasPermission('purchases.create') && <button type="button" onClick={()=>setShowPO(v=>!v)} className="px-3 py-2 text-xs bg-teal-700 text-white rounded-lg">أمر شراء جديد</button>}</div>}
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
 
+      {showSupplier && <form onSubmit={createSupplier} className="p-4 bg-white dark:bg-slate-900 border rounded-lg grid grid-cols-1 md:grid-cols-5 gap-2 text-xs">
+        <input required placeholder="اسم المورد" value={newSupplier.nameAr} onChange={e=>setNewSupplier(v=>({...v,nameAr:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <input placeholder="مسؤول التواصل" value={newSupplier.contactPerson} onChange={e=>setNewSupplier(v=>({...v,contactPerson:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <input placeholder="الهاتف" value={newSupplier.phone} onChange={e=>setNewSupplier(v=>({...v,phone:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <input placeholder="البريد الإلكتروني" value={newSupplier.email} onChange={e=>setNewSupplier(v=>({...v,email:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <input placeholder="العنوان" value={newSupplier.address} onChange={e=>setNewSupplier(v=>({...v,address:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <button className="md:col-span-5 px-3 py-2 bg-teal-700 text-white rounded">حفظ المورد</button>
+      </form>}
+      {hasPermission('purchases.manage') && <section className="bg-white dark:bg-slate-900 border rounded-lg overflow-hidden"><div className="px-5 py-3 border-b font-semibold text-sm">دليل الموردين</div>{data.suppliers.map(s=><div key={s.id} className="p-3 border-b grid grid-cols-1 md:grid-cols-6 gap-2 text-xs"><input value={supplierDrafts[s.id]?.nameAr ?? s.nameAr} onChange={e=>setSupplierDrafts(v=>({...v,[s.id]:{...v[s.id],nameAr:e.target.value}}))} className="p-2 border rounded bg-transparent"/><input value={supplierDrafts[s.id]?.contactPerson ?? s.contactPerson} onChange={e=>setSupplierDrafts(v=>({...v,[s.id]:{...v[s.id],contactPerson:e.target.value}}))} placeholder="مسؤول التواصل" className="p-2 border rounded bg-transparent"/><input value={supplierDrafts[s.id]?.phone ?? s.phone} onChange={e=>setSupplierDrafts(v=>({...v,[s.id]:{...v[s.id],phone:e.target.value}}))} placeholder="الهاتف" className="p-2 border rounded bg-transparent"/><input value={supplierDrafts[s.id]?.email ?? s.email ?? ''} onChange={e=>setSupplierDrafts(v=>({...v,[s.id]:{...v[s.id],email:e.target.value}}))} placeholder="البريد" className="p-2 border rounded bg-transparent"/><input value={supplierDrafts[s.id]?.address ?? s.address ?? ''} onChange={e=>setSupplierDrafts(v=>({...v,[s.id]:{...v[s.id],address:e.target.value}}))} placeholder="العنوان" className="p-2 border rounded bg-transparent"/><div className="flex items-center gap-2"><label><input type="checkbox" checked={supplierDrafts[s.id]?.isActive ?? true} onChange={e=>setSupplierDrafts(v=>({...v,[s.id]:{...v[s.id],isActive:e.target.checked}}))}/> نشط</label><button type="button" onClick={()=>saveSupplier(s.id)} className="px-3 py-2 bg-teal-700 text-white rounded">حفظ</button></div></div>)}</section>}
       {showPO && (
         <form onSubmit={createPO} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 grid grid-cols-1 md:grid-cols-5 gap-4 text-xs items-end">
           <div>
