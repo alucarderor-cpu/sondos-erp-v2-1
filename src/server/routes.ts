@@ -334,13 +334,29 @@ apiRouter.patch('/machines/:id', requireAuth, requirePermission('machines.manage
     const existing = await db.select().from(machines).where(eq(machines.id, id));
     if (!existing[0]) return res.status(404).json({ error: 'الماكينة غير موجودة' });
 
-    const { status, model, maxWidthCm, notes } = req.body;
+    const { status, nameAr, model, maxWidthCm, speed, speedUnit, reedSpec, gearSpec, notes } = req.body;
+    const parsedSpeed = speed === undefined ? existing[0].speed : (speed === null || speed === '' ? null : Number(speed));
+    const parsedWidth = maxWidthCm === undefined ? existing[0].maxWidthCm : Number(maxWidthCm);
+    if (parsedSpeed !== null && (!Number.isFinite(parsedSpeed) || parsedSpeed < 0)) {
+      return res.status(400).json({ error: 'سرعة الماكينة يجب أن تكون رقمًا موجبًا أو صفرًا' });
+    }
+    if (parsedWidth !== null && (!Number.isFinite(parsedWidth) || parsedWidth <= 0)) {
+      return res.status(400).json({ error: 'عرض النول يجب أن يكون أكبر من صفر' });
+    }
+    if (status !== undefined && !['active', 'inactive', 'maintenance'].includes(String(status))) {
+      return res.status(400).json({ error: 'حالة الماكينة غير صالحة' });
+    }
     const updated = await db
       .update(machines)
       .set({
-        status: status || existing[0].status,
+        status: status !== undefined ? String(status) : existing[0].status,
+        nameAr: nameAr !== undefined ? String(nameAr).trim() : existing[0].nameAr,
         model: model !== undefined ? String(model) : existing[0].model,
-        maxWidthCm: maxWidthCm !== undefined ? Number(maxWidthCm) : existing[0].maxWidthCm,
+        maxWidthCm: parsedWidth,
+        speed: parsedSpeed,
+        speedUnit: speedUnit !== undefined ? String(speedUnit) : existing[0].speedUnit,
+        reedSpec: reedSpec !== undefined ? String(reedSpec) : existing[0].reedSpec,
+        gearSpec: gearSpec !== undefined ? String(gearSpec) : existing[0].gearSpec,
         notes: notes !== undefined ? String(notes) : existing[0].notes,
         updatedAt: new Date(),
       })
