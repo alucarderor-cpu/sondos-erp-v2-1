@@ -4,8 +4,20 @@ import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
 
+interface MachineDraft {
+  nameAr: string;
+  model: string;
+  status: string;
+  maxWidthCm: number | null;
+  speed: number | null;
+  speedUnit: string;
+  reedSpec: string;
+  gearSpec: string;
+  notes: string;
+}
+
 interface MachinesPayload {
-  machines: Array<{ id: number; machineNumber: string; nameAr: string; model: string; status: string; maxWidthCm: number; notes: string }>;
+  machines: Array<{ id: number; machineNumber: string; nameAr: string; model: string; status: string; maxWidthCm: number | null; speed: number | null; speedUnit: string; reedSpec: string; gearSpec: string; notes: string }>;
   shifts: Array<{ id: number; code: string; nameAr: string; durationHours: number; targetBunt: number; startTime: string; endTime: string }>;
   downtimeReasons: Array<{ id: number; code: string; nameAr: string; category: string }>;
 }
@@ -17,6 +29,8 @@ export function MachinesShiftsView() {
   const [error, setError] = useState<string | null>(null);
   const [newReason, setNewReason] = useState('');
   const [newCategory, setNewCategory] = useState('mechanical');
+  const [machineDrafts, setMachineDrafts] = useState<Record<number, MachineDraft>>({});
+  const [savingMachineId, setSavingMachineId] = useState<number | null>(null);
 
   const load = async () => {
     try {
@@ -24,6 +38,17 @@ export function MachinesShiftsView() {
       setError(null);
       const res = await apiFetch<MachinesPayload>('/api/machines');
       setData(res);
+      setMachineDrafts(Object.fromEntries(res.machines.map((m) => [m.id, {
+        nameAr: m.nameAr ?? '',
+        model: m.model ?? '',
+        status: m.status,
+        maxWidthCm: m.maxWidthCm == null ? null : Number(m.maxWidthCm),
+        speed: m.speed == null ? null : Number(m.speed),
+        speedUnit: m.speedUnit ?? '',
+        reedSpec: m.reedSpec ?? '',
+        gearSpec: m.gearSpec ?? '',
+        notes: m.notes ?? '',
+      }])));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل الماكينات والورديات');
     } finally {
@@ -35,16 +60,28 @@ export function MachinesShiftsView() {
     load();
   }, []);
 
-  const updateMachineStatus = async (id: number, status: string) => {
+  const updateMachine = async (id: number) => {
+    const draft = machineDrafts[id];
+    if (!draft) return;
     try {
+      setSavingMachineId(id);
       await apiFetch(`/api/machines/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify(draft),
       });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحديث الماكينة');
+      setError(err instanceof Error ? err.message : 'تعذر تحديث بيانات الماكينة');
+    } finally {
+      setSavingMachineId(null);
     }
+  };
+
+  const changeMachineDraft = <K extends keyof MachineDraft>(id: number, key: K, value: MachineDraft[K]) => {
+    setMachineDrafts((current) => ({
+      ...current,
+      [id]: { ...current[id], [key]: value },
+    }));
   };
 
   const updateShiftTarget = async (id: number, durationHours: number, targetBunt: number) => {
@@ -87,44 +124,72 @@ export function MachinesShiftsView() {
 
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            ماكينات النسج (101 – 110)
-          </h2>
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">بيانات ماكينات النسج (101 – 110)</h2>
+          <p className="text-[11px] text-slate-500 mt-1">يمكن لمدير النظام تعديل المواصفات الفنية والحالة من نفس الجدول</p>
         </div>
-        <table className="w-full text-right border-collapse">
-          <thead>
-            <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              <th className="py-2.5 px-4">الرقم</th>
-              <th className="py-2.5 px-4">الماكينة والطراز</th>
-              <th className="py-2.5 px-4">أقصى عرض</th>
-              <th className="py-2.5 px-4">الحالة</th>
-              {hasPermission('machines.manage') && <th className="py-2.5 px-4">تغيير الحالة</th>}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-            {data.machines.map((m) => (
-              <tr key={m.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                <td className="py-2.5 px-4 font-mono tabular-nums font-bold">{m.machineNumber}</td>
-                <td className="py-2.5 px-4">{m.nameAr} · <span className="text-slate-500">{m.model}</span></td>
-                <td className="py-2.5 px-4 font-mono tabular-nums">{m.maxWidthCm} سم</td>
-                <td className="py-2.5 px-4"><StatusLabel status={m.status} /></td>
-                {hasPermission('machines.manage') && (
-                  <td className="py-2.5 px-4">
-                    <select
-                      value={m.status}
-                      onChange={(e) => updateMachineStatus(m.id, e.target.value)}
-                      className="px-2 py-1 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-                    >
-                      <option value="active">نشطة</option>
-                      <option value="inactive">غير نشطة</option>
-                      <option value="maintenance">صيانة</option>
-                    </select>
-                  </td>
-                )}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1250px] text-right border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <th className="py-2.5 px-3">الرقم</th>
+                <th className="py-2.5 px-3">اسم الماكينة</th>
+                <th className="py-2.5 px-3">الموديل</th>
+                <th className="py-2.5 px-3">عرض النول (سم)</th>
+                <th className="py-2.5 px-3">السرعة</th>
+                <th className="py-2.5 px-3">وحدة السرعة</th>
+                <th className="py-2.5 px-3">المشط</th>
+                <th className="py-2.5 px-3">المسنن</th>
+                <th className="py-2.5 px-3">الحالة</th>
+                {hasPermission('machines.manage') && <th className="py-2.5 px-3">حفظ</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+              {data.machines.map((m) => {
+                const draft = machineDrafts[m.id];
+                const inputClass = "w-full min-w-[85px] px-2 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md";
+                return (
+                  <tr key={m.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                    <td className="py-2 px-3 font-mono tabular-nums font-bold">{m.machineNumber}</td>
+                    {hasPermission('machines.manage') && draft ? (
+                      <>
+                        <td className="py-2 px-3"><input aria-label={`اسم ماكينة ${m.machineNumber}`} className={inputClass} value={draft.nameAr} onChange={(e) => changeMachineDraft(m.id, 'nameAr', e.target.value)} /></td>
+                        <td className="py-2 px-3"><input aria-label={`موديل ماكينة ${m.machineNumber}`} className={inputClass} value={draft.model} onChange={(e) => changeMachineDraft(m.id, 'model', e.target.value)} /></td>
+                        <td className="py-2 px-3"><input aria-label={`عرض ماكينة ${m.machineNumber}`} type="number" min="1" className={inputClass} value={draft.maxWidthCm ?? ''} onChange={(e) => changeMachineDraft(m.id, 'maxWidthCm', e.target.value === '' ? null : Number(e.target.value))} /></td>
+                        <td className="py-2 px-3"><input aria-label={`سرعة ماكينة ${m.machineNumber}`} type="number" min="0" step="any" className={inputClass} value={draft.speed ?? ''} onChange={(e) => changeMachineDraft(m.id, 'speed', e.target.value === '' ? null : Number(e.target.value))} /></td>
+                        <td className="py-2 px-3"><input aria-label={`وحدة سرعة ماكينة ${m.machineNumber}`} className={inputClass} value={draft.speedUnit} onChange={(e) => changeMachineDraft(m.id, 'speedUnit', e.target.value)} placeholder="لفة/دقيقة" /></td>
+                        <td className="py-2 px-3"><input aria-label={`مشط ماكينة ${m.machineNumber}`} className={inputClass} value={draft.reedSpec} onChange={(e) => changeMachineDraft(m.id, 'reedSpec', e.target.value)} /></td>
+                        <td className="py-2 px-3"><input aria-label={`مسنن ماكينة ${m.machineNumber}`} className={inputClass} value={draft.gearSpec} onChange={(e) => changeMachineDraft(m.id, 'gearSpec', e.target.value)} /></td>
+                        <td className="py-2 px-3">
+                          <select value={draft.status} onChange={(e) => changeMachineDraft(m.id, 'status', e.target.value)} className={inputClass}>
+                            <option value="active">نشطة</option>
+                            <option value="inactive">غير نشطة</option>
+                            <option value="maintenance">صيانة</option>
+                          </select>
+                        </td>
+                        <td className="py-2 px-3">
+                          <button type="button" disabled={savingMachineId === m.id} onClick={() => updateMachine(m.id)} className="px-3 py-1.5 bg-teal-700 disabled:opacity-50 text-white rounded-md font-semibold cursor-pointer">
+                            {savingMachineId === m.id ? 'جارٍ الحفظ' : 'حفظ'}
+                          </button>
+                        </td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="py-2 px-3">{m.nameAr}</td>
+                        <td className="py-2 px-3">{m.model || '—'}</td>
+                        <td className="py-2 px-3 tabular-nums">{m.maxWidthCm ?? '—'}</td>
+                        <td className="py-2 px-3 tabular-nums">{m.speed ?? '—'}</td>
+                        <td className="py-2 px-3">{m.speedUnit || '—'}</td>
+                        <td className="py-2 px-3">{m.reedSpec || '—'}</td>
+                        <td className="py-2 px-3">{m.gearSpec || '—'}</td>
+                        <td className="py-2 px-3"><StatusLabel status={m.status} /></td>
+                      </>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
