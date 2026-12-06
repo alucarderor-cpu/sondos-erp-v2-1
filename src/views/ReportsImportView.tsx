@@ -20,7 +20,17 @@ interface ReportsPayload {
     attributedQuantity: number;
     attributedBunt: number;
     buntPerHour: number;
+    quantityPerHour: number;
   }>;
+  workerDailyPerformance: Array<{ date: string; employeeId: number; machineId: number; fullName: string; roleType: string; hours: number; quantity: number; bunt: number }>;
+  machineDailySummary: Array<{ date: string; machineNumber: string; entriesCount: number; totalQuantity: number; operatingHours: number; downtimeMinutes: number }>;
+  shiftDailySummary: Array<{ date: string; shiftName: string; entriesCount: number; totalQuantity: number; totalBunt: number }>;
+  downtimeDailySummary: Array<{ date: string; reasonName: string; minutes: number; occurrences: number }>;
+  orderDailySummary: Array<{ date: string; ordersCount: number; itemCount: number; orderedQuantity: number }>;
+  designDailySummary: Array<{ date: string; designsCount: number }>;
+  cuttingDailySummary: Array<{ date: string; entriesCount: number; cutQuantity: number; wasteQuantity: number }>;
+  buntDailySummary: Array<{ date: string; totalBunt: number }>;
+  holidayDates: string[];
   downtimeBreakdown: Array<{ reasonName: string; minutes: number; occurrences: number }>;
   dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; totalBunt: number }>;
   importBatches: Array<{
@@ -69,6 +79,7 @@ export function ReportsImportView() {
       setError(null);
       const res = await apiFetch<ReportsPayload>('/api/reports');
       setData(res);
+      if (res.dailySummary[0]?.date) setReportDate(res.dailySummary[0].date);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل التقارير');
     } finally {
@@ -173,11 +184,38 @@ export function ReportsImportView() {
   const periodRows = (data?.dailySummary || []).filter((row) => row.date >= periodBounds.from && row.date <= periodBounds.to);
   const periodTotals = periodRows.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, quantity: acc.quantity + row.totalQuantity, bunt: acc.bunt + row.totalBunt }), { entries: 0, quantity: 0, bunt: 0 });
   const periodName = reportPeriod === 'day' ? 'اليومي' : reportPeriod === 'week' ? 'الأسبوعي' : reportPeriod === 'month' ? 'الشهري' : 'السنوي';
+  const inPeriod = (date: string) => date >= periodBounds.from && date <= periodBounds.to;
+  const periodOrders = (data?.orderDailySummary || []).filter((row) => inPeriod(row.date));
+  const periodDesigns = (data?.designDailySummary || []).filter((row) => inPeriod(row.date));
+  const periodCutting = (data?.cuttingDailySummary || []).filter((row) => inPeriod(row.date));
+  const periodMachines = (data?.machineDailySummary || []).filter((row) => inPeriod(row.date));
+  const periodShifts = (data?.shiftDailySummary || []).filter((row) => inPeriod(row.date));
+  const periodDowntime = (data?.downtimeDailySummary || []).filter((row) => inPeriod(row.date));
+  const periodBunt = (data?.buntDailySummary || []).filter((row) => inPeriod(row.date)).reduce((sum, row) => sum + row.totalBunt, 0);
+  const periodHolidayCount = (data?.holidayDates || []).filter(inPeriod).length;
+  const periodWorkerPerformance = (() => {
+    const grouped = new Map<number, { employeeId: number; fullName: string; roleType: string; entriesCount: number; machineIds: Set<number>; totalHours: number; quantity: number; bunt: number }>();
+    for (const row of (data?.workerDailyPerformance || []).filter((item) => inPeriod(item.date))) {
+      const current = grouped.get(row.employeeId) || { employeeId: row.employeeId, fullName: row.fullName, roleType: row.roleType, entriesCount: 0, machineIds: new Set<number>(), totalHours: 0, quantity: 0, bunt: 0 };
+      current.entriesCount += 1; current.machineIds.add(row.machineId); current.totalHours += row.hours; current.quantity += row.quantity; current.bunt += row.bunt; grouped.set(row.employeeId, current);
+    }
+    return Array.from(grouped.values()).map((row) => ({ ...row, machinesWorkedCount: row.machineIds.size, totalHours: Number(row.totalHours.toFixed(2)), attributedQuantity: Number(row.quantity.toFixed(2)), attributedBunt: Number(row.bunt.toFixed(2)), quantityPerHour: row.totalHours > 0 ? Number((row.quantity / row.totalHours).toFixed(3)) : 0, buntPerHour: row.totalHours > 0 ? Number((row.bunt / row.totalHours).toFixed(3)) : 0 })).sort((a, b) => b.quantityPerHour - a.quantityPerHour);
+  })();
+  const periodMachineSummary = Array.from(periodMachines.reduce((map, row) => { const current = map.get(row.machineNumber) || { machineNumber: row.machineNumber, entriesCount: 0, totalQuantity: 0, operatingHours: 0, downtimeMinutes: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.operatingHours += row.operatingHours; current.downtimeMinutes += row.downtimeMinutes; map.set(row.machineNumber, current); return map; }, new Map<string, { machineNumber: string; entriesCount: number; totalQuantity: number; operatingHours: number; downtimeMinutes: number }>()).values());
+  const periodShiftSummary = Array.from(periodShifts.reduce((map, row) => { const current = map.get(row.shiftName) || { shiftName: row.shiftName, entriesCount: 0, totalQuantity: 0, totalBunt: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.totalBunt += row.totalBunt; map.set(row.shiftName, current); return map; }, new Map<string, { shiftName: string; entriesCount: number; totalQuantity: number; totalBunt: number }>()).values());
+  const periodDowntimeSummary = Array.from(periodDowntime.reduce((map, row) => { const current = map.get(row.reasonName) || { reasonName: row.reasonName, minutes: 0, occurrences: 0 }; current.minutes += row.minutes; current.occurrences += row.occurrences; map.set(row.reasonName, current); return map; }, new Map<string, { reasonName: string; minutes: number; occurrences: number }>()).values());
+  const periodOrderTotals = periodOrders.reduce((acc, row) => ({ count: acc.count + row.ordersCount, items: acc.items + row.itemCount, quantity: acc.quantity + row.orderedQuantity }), { count: 0, items: 0, quantity: 0 });
+  const periodDesignCount = periodDesigns.reduce((sum, row) => sum + row.designsCount, 0);
+  const periodCutTotals = periodCutting.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, cut: acc.cut + row.cutQuantity, waste: acc.waste + row.wasteQuantity }), { entries: 0, cut: 0, waste: 0 });
   const exportPeriodImage = () => downloadDataImage('تقرير الإنتاج ' + periodName, periodBounds.from + ' — ' + periodBounds.to, [
     { label: 'إجمالي الإنتاج', value: String(periodTotals.quantity) },
     { label: 'إجمالي البنط', value: periodTotals.bunt.toFixed(2) },
     { label: 'عدد السجلات', value: String(periodTotals.entries) },
     ...periodRows.map((row) => ({ label: row.date + ' — ' + row.entriesCount + ' سجل', value: row.totalQuantity + ' إنتاج — ' + row.totalBunt.toFixed(2) + ' بنط' })),
+    { label: 'الطلبيات / البنود', value: periodOrderTotals.count + ' طلبية — ' + periodOrderTotals.items + ' بند' },
+    { label: 'التصميمات', value: String(periodDesignCount) },
+    { label: 'القص', value: periodCutTotals.cut + ' قص — هالك ' + periodCutTotals.waste },
+    { label: 'أيام العطلات الرسمية', value: String(periodHolidayCount) },
   ], 'production-' + reportPeriod + '-' + reportDate);
   if (loading) return <LoadingRows cols={6} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
@@ -195,7 +233,7 @@ export function ReportsImportView() {
         {[
           { k: 'workers', label: 'أداء الأفراد (البنط/ساعة)' },
           { k: 'machines', label: 'الماكينات والورديات والتوقف' },
-          { k: 'daily', label: 'التقرير اليومي' },
+          { k: 'daily', label: 'تقارير الإنتاج والطلبيات والقص' },
           { k: 'import', label: 'استيراد ومراجعة Excel' },
         ].map((t) => (
           <button
@@ -211,9 +249,17 @@ export function ReportsImportView() {
         ))}
       </div>
 
+      {tab !== 'import' && <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex flex-wrap items-center gap-2">
+        <span className="text-xs font-semibold">الفترة:</span>
+        <select value={reportPeriod} onChange={(e) => setReportPeriod(e.target.value as typeof reportPeriod)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="day">يومي</option><option value="week">أسبوعي</option><option value="month">شهري</option><option value="year">سنوي</option></select>
+        <input type="date" value={reportDate} onChange={(e) => setReportDate(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"/>
+        <span className="text-xs text-slate-500">{periodBounds.from} — {periodBounds.to}</span>
+        <button type="button" onClick={exportPeriodImage} className="mr-auto px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير ملخص الفترة صورة</button>
+      </div>}
+
       {tab === 'workers' && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 flex items-center justify-between gap-2"><span>يُسجل كامل الإنتاج لكل مشارك حسب قاعدة المصنع، ويُحسب معدل البنط/ساعة من ساعات العمل الفعلية والإضافية.</span><button type="button" onClick={() => downloadDataImage("تقرير كفاءة الناسجين", "ترتيب حسب البنط لكل ساعة", data.workerPerformance.slice(0,30).map((w,i) => ({label:(i+1)+". "+w.fullName,value:w.buntPerHour+" بنط/ساعة — "+w.attributedBunt+" بنط"})), "worker-efficiency-report")} className="inline-flex items-center gap-1 px-3 py-2 border border-teal-600 text-teal-700 rounded-md"><Download className="w-3 h-3"/>تصدير صورة</button></div>
+          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 flex items-center justify-between gap-2"><span>يُسجل كامل الإنتاج لكل مشارك حسب قاعدة المصنع، ويُحسب معدل البنط/ساعة من ساعات العمل الفعلية والإضافية.</span><button type="button" onClick={() => downloadDataImage("تقرير كفاءة الناسجين", "ترتيب حسب البنط لكل ساعة", periodWorkerPerformance.slice(0,30).map((w,i) => ({label:(i+1)+". "+w.fullName,value:w.quantityPerHour+" إنتاج/ساعة — "+w.buntPerHour+" بنط/ساعة"})), "worker-efficiency-report")} className="inline-flex items-center gap-1 px-3 py-2 border border-teal-600 text-teal-700 rounded-md"><Download className="w-3 h-3"/>تصدير صورة</button></div>
           <table className="w-full text-right border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -223,11 +269,12 @@ export function ReportsImportView() {
                 <th className="py-2.5 px-4">الساعات (الإضافي)</th>
                 <th className="py-2.5 px-4">الإنتاج المنسوب</th>
                 <th className="py-2.5 px-4">البنط المنسوب</th>
+                <th className="py-2.5 px-4">الإنتاج / ساعة</th>
                 <th className="py-2.5 px-4">البنط / ساعة</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-              {data.workerPerformance.map((w) => (
+              {periodWorkerPerformance.map((w) => (
                 <tr key={w.employeeId} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                   <td className="py-2.5 px-4 font-semibold">{w.fullName}</td>
                   <td className="py-2.5 px-4">{w.roleType === 'weaver' ? 'نساج' : 'مساعد نساج'}</td>
@@ -235,7 +282,8 @@ export function ReportsImportView() {
                   <td className="py-2.5 px-4 font-mono tabular-nums">{w.totalHours}س ({w.overtimeHours}س إضافي)</td>
                   <td className="py-2.5 px-4 font-mono tabular-nums">{w.attributedQuantity}</td>
                   <td className="py-2.5 px-4 font-mono tabular-nums">{w.attributedBunt}</td>
-                  <td className="py-2.5 px-4 font-mono tabular-nums font-bold text-teal-700 dark:text-teal-400">{w.buntPerHour}</td>
+                  <td className="py-2.5 px-4 font-mono tabular-nums font-bold text-teal-700 dark:text-teal-400">{w.quantityPerHour}</td>
+                  <td className="py-2.5 px-4 font-mono tabular-nums">{w.buntPerHour}</td>
                 </tr>
               ))}
             </tbody>
@@ -259,7 +307,7 @@ export function ReportsImportView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-                {data.byMachine.map((m) => (
+                {periodMachineSummary.map((m) => (
                   <tr key={m.machineNumber}>
                     <td className="py-2 px-4 font-mono tabular-nums font-semibold">{m.machineNumber}</td>
                     <td className="py-2 px-4 font-mono tabular-nums">{m.entriesCount}</td>
@@ -286,7 +334,7 @@ export function ReportsImportView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-                  {data.byShift.map((s) => (
+                  {periodShiftSummary.map((s) => (
                     <tr key={s.shiftName}>
                       <td className="py-2 px-4 font-medium">{s.shiftName} ({s.durationHours}س)</td>
                       <td className="py-2 px-4 font-mono tabular-nums">{s.targetBunt}</td>
@@ -303,10 +351,10 @@ export function ReportsImportView() {
                 <h3 className="text-sm font-semibold">تحليل أسباب التوقف</h3>
               </div>
               <div className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-                {data.downtimeBreakdown.length === 0 ? (
+                {periodDowntimeSummary.length === 0 ? (
                   <p className="p-4 text-slate-500">لا توجد توقفات مسجلة.</p>
                 ) : (
-                  data.downtimeBreakdown.map((d) => (
+                  periodDowntimeSummary.map((d) => (
                     <div key={d.reasonName} className="px-4 py-2.5 flex justify-between">
                       <span>{d.reasonName}</span>
                       <span className="font-mono tabular-nums">{d.minutes} دقيقة ({d.occurrences} مرات)</span>
@@ -321,7 +369,13 @@ export function ReportsImportView() {
 
       {tab === 'daily' && (
         <div className="space-y-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">الطلبيات</p><strong className="text-xl">{periodOrderTotals.count}</strong><p className="text-[11px] text-slate-500">{periodOrderTotals.items} بند · {periodOrderTotals.quantity} وحدة</p></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">التصميمات</p><strong className="text-xl">{periodDesignCount}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">القص</p><strong className="text-xl">{periodCutTotals.cut}</strong><p className="text-[11px] text-slate-500">هالك {periodCutTotals.waste} · {periodCutTotals.entries} سجل</p></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">العطلات الرسمية</p><strong className="text-xl">{periodHolidayCount}</strong></div>
+          </div>
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center gap-2"><select value={reportPeriod} onChange={(e) => setReportPeriod(e.target.value as typeof reportPeriod)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="day">يومي</option><option value="week">أسبوعي</option><option value="month">شهري</option><option value="year">سنوي</option></select><input type="date" value={reportDate} onChange={(e) => setReportDate(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"/><span className="text-xs text-slate-500">{periodBounds.from} — {periodBounds.to}</span><button type="button" onClick={exportPeriodImage} className="mr-auto px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير التقرير صورة</button></div>
             <div className="grid grid-cols-3 gap-3"><div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800"><p className="text-[11px] text-slate-500">الإنتاج</p><strong className="text-xl">{periodTotals.quantity.toLocaleString("en-US")}</strong></div><div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800"><p className="text-[11px] text-slate-500">البنط</p><strong className="text-xl">{periodTotals.bunt.toFixed(2)}</strong></div><div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800"><p className="text-[11px] text-slate-500">السجلات</p><strong className="text-xl">{periodTotals.entries}</strong></div></div>
           </div>
