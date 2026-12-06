@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { Upload, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Upload, AlertTriangle, CheckCircle2, Download } from 'lucide-react';
+import { downloadDataImage } from '../lib/exportImage.ts';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
@@ -191,9 +192,7 @@ export function ReportsImportView() {
 
       {tab === 'workers' && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-            يُحتسب نصيب الفرد بالتساوي دون مضاعفة الإنتاج، ويُقسم إجمالي البنط على مجموع ساعات العمل الفعلية والإضافية.
-          </div>
+          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 flex items-center justify-between gap-2"><span>يُسجل كامل الإنتاج لكل مشارك حسب قاعدة المصنع، ويُحسب معدل البنط/ساعة من ساعات العمل الفعلية والإضافية.</span><button type="button" onClick={() => downloadDataImage("تقرير كفاءة الناسجين", "ترتيب حسب البنط لكل ساعة", data.workerPerformance.slice(0,30).map((w,i) => ({label:(i+1)+". "+w.fullName,value:w.buntPerHour+" بنط/ساعة — "+w.attributedBunt+" بنط"})), "worker-efficiency-report")} className="inline-flex items-center gap-1 px-3 py-2 border border-teal-600 text-teal-700 rounded-md"><Download className="w-3 h-3"/>تصدير صورة</button></div>
           <table className="w-full text-right border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -227,7 +226,7 @@ export function ReportsImportView() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="text-sm font-semibold">إنتاج كل ماكينة</h3>
+              <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">إنتاج كل ماكينة</h3><button type="button" onClick={() => downloadDataImage("تقرير الماكينات", "الإنتاج والتشغيل والتوقف", data.byMachine.map(m => ({label:"ماكينة "+m.machineNumber,value:m.totalQuantity+" إنتاج — "+m.operatingHours+" ساعة — "+m.downtimeMinutes+" دقيقة توقف"})), "machine-report")} className="text-xs text-teal-700">تصدير صورة</button></div>
             </div>
             <table className="w-full text-right border-collapse">
               <thead>
