@@ -601,6 +601,28 @@ apiRouter.get('/machines', requireAuth, requirePermission('machines.view'), asyn
   }
 });
 
+
+apiRouter.post('/machines', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { machineNumber, nameAr, model, maxWidthCm, speed, speedUnit, reedSpec, gearSpec, notes } = req.body || {};
+    if (!String(machineNumber || '').trim() || !String(nameAr || '').trim()) return res.status(400).json({ error: 'رقم الماكينة واسمها مطلوبان' });
+    const width = maxWidthCm === undefined || maxWidthCm === null || maxWidthCm === '' ? null : Number(maxWidthCm);
+    const parsedSpeed = speed === undefined || speed === null || speed === '' ? null : Number(speed);
+    if (width !== null && (!Number.isFinite(width) || width <= 0)) return res.status(400).json({ error: 'عرض النول يجب أن يكون أكبر من صفر' });
+    if (parsedSpeed !== null && (!Number.isFinite(parsedSpeed) || parsedSpeed < 0)) return res.status(400).json({ error: 'سرعة الماكينة غير صالحة' });
+    const [created] = await db.insert(machines).values({
+      machineNumber: String(machineNumber).trim(), nameAr: String(nameAr).trim(), model: String(model || ''),
+      status: 'active', maxWidthCm: width, speed: parsedSpeed, speedUnit: String(speedUnit || ''),
+      reedSpec: String(reedSpec || ''), gearSpec: String(gearSpec || ''), notes: String(notes || ''),
+    }).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'CREATE', tableName: 'machines', recordId: created.id, summaryAr: 'إضافة ماكينة ' + created.machineNumber, afterData: created });
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('Create machine failed:', error);
+    res.status(500).json({ error: 'تعذر إضافة الماكينة؛ تأكد من عدم تكرار رقمها' });
+  }
+});
+
 apiRouter.patch('/machines/:id', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
@@ -655,6 +677,22 @@ apiRouter.patch('/machines/:id', requireAuth, requirePermission('machines.manage
   }
 });
 
+
+apiRouter.post('/shifts', requireAuth, requirePermission('shifts.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { code, nameAr, durationHours, targetBunt, startTime, endTime } = req.body || {};
+    if (!String(code || '').trim() || !String(nameAr || '').trim()) return res.status(400).json({ error: 'كود الوردية واسمها مطلوبان' });
+    const hours = Number(durationHours), target = Number(targetBunt);
+    if (!(hours > 0) || !(target >= 0) || !Number.isFinite(hours) || !Number.isFinite(target)) return res.status(400).json({ error: 'مدة الوردية والمستهدف غير صالحين' });
+    const [created] = await db.insert(shifts).values({ code: String(code).trim(), nameAr: String(nameAr).trim(), durationHours: hours, targetBunt: target, startTime: String(startTime || '08:00'), endTime: String(endTime || '16:00'), isActive: true }).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'CREATE', tableName: 'shifts', recordId: created.id, summaryAr: 'إضافة وردية ' + created.nameAr, afterData: created });
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('Create shift failed:', error);
+    res.status(500).json({ error: 'تعذر إضافة الوردية؛ تأكد من عدم تكرار الكود' });
+  }
+});
+
 apiRouter.patch('/shifts/:id', requireAuth, requirePermission('shifts.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
@@ -689,6 +727,26 @@ apiRouter.patch('/shifts/:id', requireAuth, requirePermission('shifts.manage'), 
   } catch (error) {
     console.error('Update shift failed:', error);
     res.status(500).json({ error: 'تعذر تحديث الوردية' });
+  }
+});
+
+
+apiRouter.patch('/downtime-reasons/:id', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(downtimeReasons).where(eq(downtimeReasons.id, id));
+    if (!existing) return res.status(404).json({ error: 'سبب التوقف غير موجود' });
+    const { nameAr, category, isActive } = req.body || {};
+    const [updated] = await db.update(downtimeReasons).set({
+      nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
+      category: category !== undefined ? String(category) : existing.category,
+      isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
+    }).where(eq(downtimeReasons.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'downtime_reasons', recordId: id, summaryAr: 'تعديل سبب التوقف ' + updated.nameAr, beforeData: existing, afterData: updated });
+    res.json(updated);
+  } catch (error) {
+    console.error('Update downtime reason failed:', error);
+    res.status(500).json({ error: 'تعذر تعديل سبب التوقف' });
   }
 });
 
@@ -810,11 +868,14 @@ apiRouter.patch('/employees/:id', requireAuth, requirePermission('employees.upda
     const existing = await db.select().from(employees).where(eq(employees.id, id));
     if (!existing[0]) return res.status(404).json({ error: 'الموظف غير موجود' });
 
-    const { roleType, phone, defaultShiftId, isActive, notes } = req.body;
+    const { fullName, code, roleType, phone, defaultShiftId, isActive, notes } = req.body;
     const updated = await db
       .update(employees)
       .set({
+        fullName: fullName !== undefined ? String(fullName).trim() : existing[0].fullName,
+        code: code !== undefined ? String(code).trim() : existing[0].code,
         roleType: roleType || existing[0].roleType,
+        roleId: roleType !== undefined ? ((await db.select().from(employeeRoles).where(eq(employeeRoles.code, String(roleType))))[0]?.id ?? null) : existing[0].roleId,
         phone: phone !== undefined ? String(phone) : existing[0].phone,
         defaultShiftId: defaultShiftId !== undefined ? (defaultShiftId ? Number(defaultShiftId) : null) : existing[0].defaultShiftId,
         isActive: isActive !== undefined ? Boolean(isActive) : existing[0].isActive,
@@ -1524,6 +1585,68 @@ apiRouter.post('/inventory/materials', requireAuth, requirePermission('inventory
   }
 });
 
+
+apiRouter.post('/inventory/warehouses', requireAuth, requirePermission('inventory.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { code, nameAr, location } = req.body || {};
+    if (!String(code || '').trim() || !String(nameAr || '').trim()) return res.status(400).json({ error: 'كود المخزن واسمه مطلوبان' });
+    const [created] = await db.insert(warehouses).values({ code: String(code).trim(), nameAr: String(nameAr).trim(), location: String(location || ''), isActive: true }).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'CREATE', tableName: 'warehouses', recordId: created.id, summaryAr: 'إضافة مخزن ' + created.nameAr, afterData: created });
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('Create warehouse failed:', error);
+    res.status(500).json({ error: 'تعذر إضافة المخزن؛ تأكد من عدم تكرار الكود' });
+  }
+});
+
+apiRouter.patch('/inventory/warehouses/:id', requireAuth, requirePermission('inventory.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(warehouses).where(eq(warehouses.id, id));
+    if (!existing) return res.status(404).json({ error: 'المخزن غير موجود' });
+    const { code, nameAr, location, isActive } = req.body || {};
+    const [updated] = await db.update(warehouses).set({
+      code: code !== undefined ? String(code).trim() : existing.code,
+      nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
+      location: location !== undefined ? String(location) : existing.location,
+      isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
+    }).where(eq(warehouses.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'warehouses', recordId: id, summaryAr: 'تعديل المخزن ' + updated.nameAr, beforeData: existing, afterData: updated });
+    res.json(updated);
+  } catch (error) {
+    console.error('Update warehouse failed:', error);
+    res.status(500).json({ error: 'تعذر تعديل المخزن' });
+  }
+});
+
+apiRouter.patch('/inventory/materials/:id', requireAuth, requirePermission('inventory.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(rawMaterials).where(eq(rawMaterials.id, id));
+    if (!existing) return res.status(404).json({ error: 'الخامة غير موجودة' });
+    const { sku, nameAr, category, unit, minStockLevel, warehouseId, unitCost, isActive } = req.body || {};
+    const min = minStockLevel !== undefined ? Number(minStockLevel) : existing.minStockLevel;
+    const cost = unitCost !== undefined ? Number(unitCost) : existing.unitCost;
+    if (!Number.isFinite(min) || min < 0 || !Number.isFinite(cost) || cost < 0) return res.status(400).json({ error: 'الحد الأدنى والتكلفة يجب أن يكونا صفرًا أو أكبر' });
+    const [updated] = await db.update(rawMaterials).set({
+      sku: sku !== undefined ? String(sku).trim() : existing.sku,
+      nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
+      category: category !== undefined ? String(category) : existing.category,
+      unit: unit !== undefined ? String(unit) : existing.unit,
+      minStockLevel: min,
+      warehouseId: warehouseId !== undefined ? Number(warehouseId) : existing.warehouseId,
+      unitCost: cost,
+      isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
+      updatedAt: new Date(),
+    }).where(eq(rawMaterials.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'raw_materials', recordId: id, summaryAr: 'تعديل بيانات الخامة ' + updated.nameAr, beforeData: existing, afterData: updated });
+    res.json(updated);
+  } catch (error) {
+    console.error('Update raw material failed:', error);
+    res.status(500).json({ error: 'تعذر تعديل بيانات الخامة' });
+  }
+});
+
 apiRouter.post('/inventory/transactions', requireAuth, requirePermission('inventory.create'), async (req: AuthRequest, res: Response) => {
   try {
     const { warehouseId, materialId, txType, quantity, reason, txDate, reversalOfId } = req.body;
@@ -1653,6 +1776,31 @@ apiRouter.post('/purchases/suppliers', requireAuth, requirePermission('purchases
   } catch (error) {
     console.error('Create supplier failed:', error);
     res.status(500).json({ error: 'تعذر إضافة المورد' });
+  }
+});
+
+
+apiRouter.patch('/purchases/suppliers/:id', requireAuth, requirePermission('purchases.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(suppliers).where(eq(suppliers.id, id));
+    if (!existing) return res.status(404).json({ error: 'المورد غير موجود' });
+    const { code, nameAr, contactPerson, phone, email, address, isActive, notes } = req.body || {};
+    const [updated] = await db.update(suppliers).set({
+      code: code !== undefined ? String(code).trim() : existing.code,
+      nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
+      contactPerson: contactPerson !== undefined ? String(contactPerson) : existing.contactPerson,
+      phone: phone !== undefined ? String(phone) : existing.phone,
+      email: email !== undefined ? String(email) : existing.email,
+      address: address !== undefined ? String(address) : existing.address,
+      isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
+      notes: notes !== undefined ? String(notes) : existing.notes,
+    }).where(eq(suppliers.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'suppliers', recordId: id, summaryAr: 'تعديل بيانات المورد ' + updated.nameAr, beforeData: existing, afterData: updated });
+    res.json(updated);
+  } catch (error) {
+    console.error('Update supplier failed:', error);
+    res.status(500).json({ error: 'تعذر تعديل بيانات المورد' });
   }
 });
 
