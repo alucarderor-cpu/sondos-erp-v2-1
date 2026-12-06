@@ -1109,7 +1109,10 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
 
     const all4Met = qty > 0 && Boolean(orderId && orderItemId) && crewList.length > 0 && opHours > 0;
     const status = all4Met ? 'ready_for_approval' : 'draft';
-    const entryNumber = `PRD-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
+    const compactDate = String(productionDate).replace(/-/g, '');
+    const sameDayMachine = await db.select({ id: productionEntries.id }).from(productionEntries)
+      .where(and(eq(productionEntries.productionDate, String(productionDate)), eq(productionEntries.machineId, Number(machineId))));
+    const entryNumber = `PR-${compactDate}-M${machineRow.machineNumber}-${String(sameDayMachine.length + 1).padStart(3, '0')}`;
 
     const created = await db.transaction(async (tx) => {
       if (isDuplicateCandidate) {
@@ -1143,8 +1146,7 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
         .returning();
 
       if (crewList.length > 0) {
-        const n = crewList.length;
-        const shareRatio = Number((1 / n).toFixed(4));
+        const shareRatio = 1;
         const totalBunt = qty * buntPerUnit;
         const participantRows = crewList.map((p) => ({
           productionEntryId: entry!.id,
@@ -1153,8 +1155,8 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
           hoursWorked: Number(p.hoursWorked || opHours || shiftRow.durationHours),
           overtimeHours: Number(p.overtimeHours || 0),
           shareRatio,
-          attributedQuantity: Number((qty / n).toFixed(3)),
-          attributedBunt: Number((totalBunt / n).toFixed(3)),
+          attributedQuantity: Number(qty.toFixed(3)),
+          attributedBunt: Number(totalBunt.toFixed(3)),
         }));
         await tx.insert(productionParticipants).values(participantRows);
       }
@@ -2161,7 +2163,6 @@ apiRouter.post('/imports/excel', requireAuth, requirePermission('imports.manage'
       if (!/^\d+$/.test(machineNumber)) validationErrors.push('رقم ماكينة غير صالح');
       if (!['1', '2', '3', 'الوردية الأولى', 'الوردية الثانية', 'الوردية الثالثة'].includes(shiftName)) validationErrors.push('وردية غير معروفة');
       if (!Number.isFinite(parsedQuantity) || parsedQuantity < 0) validationErrors.push('كمية غير صالحة');
-      if (quantity === 0) validationErrors.push('كمية الإنتاج فارغة أو صفر');
       const key = `${rawDate}|${machineNumber}|${shiftName}`;
       keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
       return {
