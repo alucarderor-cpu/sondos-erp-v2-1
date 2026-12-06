@@ -10,12 +10,14 @@ import {
   customers,
   cuttingEntries,
   downtimeReasons,
+  designs,
   employeeRoles,
   employees,
   importBatches,
   importRows,
   inventoryTransactions,
   machines,
+  orderDesigns,
   orderItems,
   orders,
   permissions,
@@ -187,18 +189,43 @@ apiRouter.patch('/customers/:id', requireAuth, requirePermission('customers.mana
   }
 });
 
+apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const rows = await db.select({
+      id: designs.id,
+      designCode: designs.designCode,
+      nameAr: designs.nameAr,
+      description: designs.description,
+      previewPath: designs.previewPath,
+      fileName: designs.fileName,
+      mimeType: designs.mimeType,
+      status: designs.status,
+    }).from(designs).where(eq(designs.status, 'active')).orderBy(desc(designs.id));
+    res.json(rows);
+  } catch (error) {
+    console.error('Fetch designs failed:', error);
+    res.status(500).json({ error: 'تعذر تحميل مكتبة التصميمات' });
+  }
+});
+
 apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allOrders, allItems, allCustomers] = await Promise.all([
+    const [allOrders, allItems, allCustomers, allDesignLinks, allDesigns] = await Promise.all([
       db.select().from(orders).orderBy(desc(orders.id)),
       db.select().from(orderItems),
       db.select({ id: customers.id, nameAr: customers.nameAr, code: customers.code }).from(customers),
+      db.select().from(orderDesigns),
+      db.select().from(designs).where(eq(designs.status, 'active')),
     ]);
     const custMap = new Map(allCustomers.map((c) => [c.id, c]));
     const enriched = allOrders.map((o) => ({
       ...o,
       customerName: custMap.get(o.customerId)?.nameAr ?? 'عميل',
-      items: allItems.filter((i) => i.orderId === o.id),
+      items: allItems.filter((i) => i.orderId === o.id).map((item) => {
+        const link = allDesignLinks.find((d) => d.orderItemId === item.id);
+        const design = link ? allDesigns.find((d) => d.id === link.designId) : undefined;
+        return { ...item, design: design ? { id: design.id, designCode: design.designCode, nameAr: design.nameAr, previewPath: design.previewPath, mimeType: design.mimeType, fileName: design.fileName } : null };
+      }),
     }));
     res.json({ orders: enriched, customers: allCustomers });
   } catch (error) {
@@ -252,6 +279,17 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
       });
 
       const insertedItems = await tx.insert(orderItems).values(itemRows).returning();
+      const links = insertedItems.flatMap((item, idx) => {
+        const designId = Number((items[idx] as Record<string, unknown>).designId || 0);
+        return designId > 0 ? [{ orderId: ord!.id, orderItemId: item.id, designId, linkedByUid: req.authContext!.uid }] : [];
+      });
+      if (links.length) {
+        const validDesigns = await tx.select({ id: designs.id }).from(designs).where(inArray(designs.id, links.map((l) => l.designId)));
+        const validIds = new Set(validDesigns.map((d) => d.id));
+        const safeLinks = links.filter((l) => validIds.has(l.designId));
+        if (safeLinks.length !== links.length) throw new Error('تم اختيار تصميم غير موجود أو غير نشط');
+        await tx.insert(orderDesigns).values(safeLinks);
+      }
       return { ...ord!, items: insertedItems };
     });
 
