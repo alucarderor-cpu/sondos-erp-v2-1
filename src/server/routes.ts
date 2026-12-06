@@ -699,10 +699,13 @@ apiRouter.patch('/shifts/:id', requireAuth, requirePermission('shifts.manage'), 
     const existing = await db.select().from(shifts).where(eq(shifts.id, id));
     if (!existing[0]) return res.status(404).json({ error: 'الوردية غير موجودة' });
 
-    const { durationHours, targetBunt, startTime, endTime } = req.body;
+    const { code, nameAr, durationHours, targetBunt, startTime, endTime, isActive } = req.body;
     const updated = await db
       .update(shifts)
       .set({
+        code: code !== undefined ? String(code).trim() : existing[0].code,
+        nameAr: nameAr !== undefined ? String(nameAr).trim() : existing[0].nameAr,
+        isActive: isActive !== undefined ? Boolean(isActive) : existing[0].isActive,
         durationHours: durationHours !== undefined ? Number(durationHours) : existing[0].durationHours,
         targetBunt: targetBunt !== undefined ? Number(targetBunt) : existing[0].targetBunt,
         startTime: startTime || existing[0].startTime,
