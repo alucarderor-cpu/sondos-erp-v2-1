@@ -2,6 +2,7 @@ import {
   boolean,
   doublePrecision,
   integer,
+  numeric,
   pgTable,
   serial,
   text,
@@ -82,6 +83,10 @@ export const machines = pgTable('machines', {
   model: text('model').default('نول سجاد صناعي'),
   status: text('status').notNull().default('active'), // active | inactive | maintenance
   maxWidthCm: doublePrecision('max_width_cm').default(400),
+  speed: numeric('speed', { mode: 'number' }),
+  speedUnit: text('speed_unit').notNull().default(''),
+  reedSpec: text('reed_spec').notNull().default(''),
+  gearSpec: text('gear_spec').notNull().default(''),
   notes: text('notes').default(''),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
