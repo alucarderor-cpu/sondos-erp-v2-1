@@ -46,6 +46,18 @@ export function UsersRolesView() {
     }
   };
 
+  const changePermission = async (roleId: number, permissionId: number, enabled: boolean) => {
+    try {
+      await apiFetch(`/api/roles/${roleId}/permissions/${permissionId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحديث الصلاحية');
+    }
+  };
+
   if (loading) return <LoadingRows cols={4} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
@@ -57,7 +69,7 @@ export function UsersRolesView() {
     <div className="space-y-6">
       <PageHeader
         title="المستخدمون والأدوار والصلاحيات"
-        subtitle="إدارة الأدوار الثمانية وتوزيع الصلاحيات الـ 41 المستقلة على حسابات المصنع"
+        subtitle="تغيير أدوار المستخدمين وتعديل صلاحيات كل دور مباشرة من نفس الشاشة"
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
@@ -134,9 +146,18 @@ export function UsersRolesView() {
                   <div className="font-medium text-slate-900 dark:text-slate-100">{p.nameAr}</div>
                   <div className="font-mono text-[10px] text-slate-500">{p.code} · {p.moduleAr}</div>
                 </div>
-                <span className={`font-semibold text-[11px] ${granted ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400'}`}>
-                  {granted ? 'مسموح' : 'محجوب'}
-                </span>
+                <label className="inline-flex items-center gap-2 cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={granted}
+                    onChange={(e) => changePermission(selectedRoleId!, p.id, e.target.checked)}
+                    aria-label={`تغيير صلاحية ${p.nameAr}`}
+                    className="h-4 w-4 accent-teal-700"
+                  />
+                  <span className={`font-semibold text-[11px] ${granted ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400'}`}>
+                    {granted ? 'مسموح' : 'محجوب'}
+                  </span>
+                </label>
               </div>
             );
           })}
