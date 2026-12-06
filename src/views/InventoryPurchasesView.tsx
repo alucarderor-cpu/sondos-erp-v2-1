@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
 
 interface InventoryPayload {
-  warehouses: Array<{ id: number; code: string; nameAr: string; location: string }>;
+  warehouses: Array<{ id: number; code: string; nameAr: string; location: string; isActive?: boolean }>;
   materials: Array<{
     id: number;
     sku: string;
@@ -17,6 +17,7 @@ interface InventoryPayload {
     warehouseId: number;
     warehouseName: string;
     unitCost: number;
+    isActive?: boolean;
   }>;
   transactions: Array<{
     id: number;
@@ -37,6 +38,12 @@ export function InventoryView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showTx, setShowTx] = useState(false);
+  const [showAddMaterial, setShowAddMaterial] = useState(false);
+  const [showAddWarehouse, setShowAddWarehouse] = useState(false);
+  const [newMaterial, setNewMaterial] = useState({ sku:'', nameAr:'', category:'خيوط', unit:'كجم', minStockLevel:'50', currentStock:'0', warehouseId:'', unitCost:'0' });
+  const [newWarehouse, setNewWarehouse] = useState({ code:'', nameAr:'', location:'' });
+  const [materialDrafts, setMaterialDrafts] = useState<Record<number, any>>({});
+  const [warehouseDrafts, setWarehouseDrafts] = useState<Record<number, any>>({});
 
   const [materialId, setMaterialId] = useState('');
   const [txType, setTxType] = useState('out');
@@ -49,6 +56,8 @@ export function InventoryView() {
       setError(null);
       const res = await apiFetch<InventoryPayload>('/api/inventory');
       setData(res);
+      setMaterialDrafts(Object.fromEntries(res.materials.map(m=>[m.id,{sku:m.sku,nameAr:m.nameAr,category:m.category,unit:m.unit,minStockLevel:Number(m.minStockLevel),warehouseId:m.warehouseId,unitCost:Number(m.unitCost),isActive:m.isActive !== false}])));
+      setWarehouseDrafts(Object.fromEntries(res.warehouses.map(w=>[w.id,{code:w.code,nameAr:w.nameAr,location:w.location || '',isActive:w.isActive !== false}])));
       if (res.materials[0] && !materialId) setMaterialId(String(res.materials[0].id));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل المخزون');
@@ -60,6 +69,27 @@ export function InventoryView() {
   useEffect(() => {
     load();
   }, []);
+
+  const addMaterial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/inventory/materials',{method:'POST',body:JSON.stringify({...newMaterial,minStockLevel:Number(newMaterial.minStockLevel),currentStock:Number(newMaterial.currentStock),warehouseId:Number(newMaterial.warehouseId),unitCost:Number(newMaterial.unitCost)})});
+      setShowAddMaterial(false); setNewMaterial({sku:'',nameAr:'',category:'خيوط',unit:'كجم',minStockLevel:'50',currentStock:'0',warehouseId:'',unitCost:'0'}); await load();
+    } catch(err){setError(err instanceof Error?err.message:'تعذر إضافة الخامة');}
+  };
+  const addWarehouse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try { await apiFetch('/api/inventory/warehouses',{method:'POST',body:JSON.stringify(newWarehouse)}); setShowAddWarehouse(false); setNewWarehouse({code:'',nameAr:'',location:''}); await load(); }
+    catch(err){setError(err instanceof Error?err.message:'تعذر إضافة المخزن');}
+  };
+  const saveMaterial = async (id:number) => {
+    try { await apiFetch(`/api/inventory/materials/${id}`,{method:'PATCH',body:JSON.stringify(materialDrafts[id])}); await load(); }
+    catch(err){setError(err instanceof Error?err.message:'تعذر تعديل الخامة');}
+  };
+  const saveWarehouse = async (id:number) => {
+    try { await apiFetch(`/api/inventory/warehouses/${id}`,{method:'PATCH',body:JSON.stringify(warehouseDrafts[id])}); await load(); }
+    catch(err){setError(err instanceof Error?err.message:'تعذر تعديل المخزن');}
+  };
 
   const handleTx = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,23 +121,32 @@ export function InventoryView() {
     <div className="space-y-6">
       <PageHeader
         title="الخامات والمخزون"
-        subtitle="إدارة المخازن وأرصدة الغزل واللاتكس عبر دفتر حركات غير قابل للحذف (إضافة · صرف · مرتجع · عكس)"
-        action={
-          hasPermission('inventory.create') && (
-            <button
-              type="button"
-              onClick={() => setShowTx(!showTx)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>تسجيل حركة مخزون</span>
-            </button>
-          )
-        }
+        subtitle="إدارة بيانات الخامات والمخازن وأرصدة المخزون"
+        action={<div className="flex flex-wrap gap-2">
+          {hasPermission('inventory.manage') && <><button type="button" onClick={()=>setShowAddWarehouse(v=>!v)} className="px-3 py-2 text-xs bg-slate-700 text-white rounded-lg">إضافة مخزن</button><button type="button" onClick={()=>setShowAddMaterial(v=>!v)} className="px-3 py-2 text-xs bg-teal-700 text-white rounded-lg">إضافة خامة</button></>}
+          {hasPermission('inventory.create') && <button type="button" onClick={()=>setShowTx(!showTx)} className="px-3 py-2 text-xs bg-teal-700 text-white rounded-lg">تسجيل حركة مخزون</button>}
+        </div>}
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
 
+      {showAddWarehouse && <form onSubmit={addWarehouse} className="p-4 bg-white dark:bg-slate-900 border rounded-lg grid grid-cols-1 md:grid-cols-4 gap-2 text-xs">
+        <input required placeholder="كود المخزن" value={newWarehouse.code} onChange={e=>setNewWarehouse(v=>({...v,code:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <input required placeholder="اسم المخزن" value={newWarehouse.nameAr} onChange={e=>setNewWarehouse(v=>({...v,nameAr:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <input placeholder="الموقع" value={newWarehouse.location} onChange={e=>setNewWarehouse(v=>({...v,location:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <button className="px-3 py-2 bg-teal-700 text-white rounded">حفظ المخزن</button>
+      </form>}
+      {showAddMaterial && <form onSubmit={addMaterial} className="p-4 bg-white dark:bg-slate-900 border rounded-lg grid grid-cols-1 md:grid-cols-4 gap-2 text-xs">
+        <input placeholder="كود الخامة" value={newMaterial.sku} onChange={e=>setNewMaterial(v=>({...v,sku:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <input required placeholder="اسم الخامة" value={newMaterial.nameAr} onChange={e=>setNewMaterial(v=>({...v,nameAr:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <input placeholder="التصنيف" value={newMaterial.category} onChange={e=>setNewMaterial(v=>({...v,category:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <input placeholder="الوحدة" value={newMaterial.unit} onChange={e=>setNewMaterial(v=>({...v,unit:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <input type="number" min="0" placeholder="حد إعادة الطلب" value={newMaterial.minStockLevel} onChange={e=>setNewMaterial(v=>({...v,minStockLevel:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <input type="number" min="0" placeholder="الرصيد الافتتاحي" value={newMaterial.currentStock} onChange={e=>setNewMaterial(v=>({...v,currentStock:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <select required value={newMaterial.warehouseId} onChange={e=>setNewMaterial(v=>({...v,warehouseId:e.target.value}))} className="p-2 border rounded bg-transparent"><option value="">اختر المخزن</option>{data.warehouses.map(w=><option key={w.id} value={w.id}>{w.nameAr}</option>)}</select>
+        <input type="number" min="0" step="any" placeholder="تكلفة الوحدة" value={newMaterial.unitCost} onChange={e=>setNewMaterial(v=>({...v,unitCost:e.target.value}))} className="p-2 border rounded bg-transparent"/>
+        <button className="md:col-span-4 px-3 py-2 bg-teal-700 text-white rounded">حفظ الخامة</button>
+      </form>}
       {showTx && (
         <form onSubmit={handleTx} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 grid grid-cols-1 md:grid-cols-5 gap-4 text-xs items-end">
           <div className="md:col-span-2">
@@ -142,6 +181,7 @@ export function InventoryView() {
         </form>
       )}
 
+      {hasPermission('inventory.manage') && <section className="bg-white dark:bg-slate-900 border rounded-lg overflow-hidden"><div className="px-5 py-3 border-b font-semibold text-sm">إدارة المخازن</div>{data.warehouses.map(w=><div key={w.id} className="p-3 border-b flex flex-wrap items-center gap-2 text-xs"><input value={warehouseDrafts[w.id]?.code ?? w.code} onChange={e=>setWarehouseDrafts(v=>({...v,[w.id]:{...v[w.id],code:e.target.value}}))} className="w-24 p-2 border rounded bg-transparent"/><input value={warehouseDrafts[w.id]?.nameAr ?? w.nameAr} onChange={e=>setWarehouseDrafts(v=>({...v,[w.id]:{...v[w.id],nameAr:e.target.value}}))} className="flex-1 min-w-32 p-2 border rounded bg-transparent"/><input value={warehouseDrafts[w.id]?.location ?? w.location} onChange={e=>setWarehouseDrafts(v=>({...v,[w.id]:{...v[w.id],location:e.target.value}}))} className="flex-1 min-w-32 p-2 border rounded bg-transparent" placeholder="الموقع"/><label><input type="checkbox" checked={warehouseDrafts[w.id]?.isActive ?? true} onChange={e=>setWarehouseDrafts(v=>({...v,[w.id]:{...v[w.id],isActive:e.target.checked}}))}/> نشط</label><button onClick={()=>saveWarehouse(w.id)} className="px-3 py-2 bg-teal-700 text-white rounded">حفظ</button></div>)}</section>}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">أرصدة الخامات الحالية</h2>
@@ -155,6 +195,7 @@ export function InventoryView() {
               <th className="py-2.5 px-4">الرصيد الحالي</th>
               <th className="py-2.5 px-4">الحد الأدنى</th>
               <th className="py-2.5 px-4">حالة التوفر</th>
+              {hasPermission('inventory.manage') && <th className="py-2.5 px-4">تعديل البيانات</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
@@ -167,11 +208,8 @@ export function InventoryView() {
                   <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{m.warehouseName}</td>
                   <td className="py-2.5 px-4 font-mono tabular-nums font-bold">{m.currentStock} {m.unit}</td>
                   <td className="py-2.5 px-4 font-mono tabular-nums text-slate-500">{m.minStockLevel} {m.unit}</td>
-                  <td className="py-2.5 px-4">
-                    <span className={`text-xs font-medium ${low ? 'text-red-700 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
-                      {low ? 'تحت الحد الأدنى' : 'متوفر'}
-                    </span>
-                  </td>
+                  <td className="py-2.5 px-4"><span className={`text-xs font-medium ${low ? 'text-red-700 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>{low ? 'تحت الحد الأدنى' : 'متوفر'}</span></td>
+                  {hasPermission('inventory.manage') && <td className="py-2 px-2"><div className="flex flex-wrap gap-1"><input aria-label="اسم الخامة" value={materialDrafts[m.id]?.nameAr ?? m.nameAr} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],nameAr:e.target.value}}))} className="w-28 p-1 border rounded bg-transparent"/><input aria-label="الحد الأدنى" type="number" min="0" value={materialDrafts[m.id]?.minStockLevel ?? m.minStockLevel} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],minStockLevel:Number(e.target.value)}}))} className="w-16 p-1 border rounded bg-transparent"/><button onClick={()=>saveMaterial(m.id)} className="px-2 py-1 bg-teal-700 text-white rounded">حفظ</button></div></td>}
                 </tr>
               );
             })}
