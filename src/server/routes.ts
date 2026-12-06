@@ -136,6 +136,9 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
     const activeMachines = allMachines.filter((m) => m.status === 'active');
     const latestProductionDate = nonReversedProd.reduce((latest, p) => p.productionDate > latest ? p.productionDate : latest, '');
     const latestDayEntries = latestProductionDate ? nonReversedProd.filter((p) => p.productionDate === latestProductionDate) : [];
+    const productionByDate = new Map<string, number>();
+    for (const entry of nonReversedProd) productionByDate.set(entry.productionDate, (productionByDate.get(entry.productionDate) ?? 0) + Number(entry.quantityProduced || 0));
+    const productionTrend = Array.from(productionByDate.entries()).sort((a, b) => a[0].localeCompare(b[0])).slice(-7).map(([date, quantity]) => ({ date, quantity: Number(quantity.toFixed(2)) }));
     const customerNames = new Map(allCustomers.map((c) => [c.id, c.nameAr]));
     const latestOrders = allOrders.slice(0, 5).map((o) => ({
       ...o,
@@ -166,6 +169,7 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
         totalDowntimeMinutes: latestDayEntries.reduce((sum, p) => sum + Number(p.downtimeMinutes || 0), 0),
       },
       latestOrders,
+      productionTrend,
       lowStockMaterials,
       recentAudit: allAudit,
     });
