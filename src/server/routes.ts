@@ -284,7 +284,7 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
         return designId > 0 ? [{ orderId: ord!.id, orderItemId: item.id, designId, linkedByUid: req.authContext!.uid }] : [];
       });
       if (links.length) {
-        const validDesigns = await tx.select({ id: designs.id }).from(designs).where(inArray(designs.id, links.map((l) => l.designId)));
+        const validDesigns = await tx.select({ id: designs.id }).from(designs).where(sql`${designs.id} IN (${sql.join(links.map((l) => sql`${l.designId}`), sql`, `)}) AND ${designs.status} = 'active'`);
         const validIds = new Set(validDesigns.map((d) => d.id));
         const safeLinks = links.filter((l) => validIds.has(l.designId));
         if (safeLinks.length !== links.length) throw new Error('تم اختيار تصميم غير موجود أو غير نشط');
