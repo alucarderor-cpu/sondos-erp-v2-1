@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Plus } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
@@ -203,13 +203,13 @@ export function InventoryView() {
               const low = m.currentStock <= m.minStockLevel;
               return (
                 <tr key={m.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                  <td className="py-2.5 px-4 font-mono tabular-nums">{m.sku}</td>
-                  <td className="py-2.5 px-4 font-medium">{m.nameAr} · <span className="text-slate-400">{m.category}</span></td>
-                  <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{m.warehouseName}</td>
+                  <td className="py-2.5 px-2 font-mono"><input disabled={!hasPermission('inventory.manage')} value={materialDrafts[m.id]?.sku ?? m.sku} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],sku:e.target.value}}))} className="w-24 p-1 border rounded bg-transparent"/></td>
+                  <td className="py-2.5 px-2 font-medium"><div className="flex flex-col gap-1"><input disabled={!hasPermission('inventory.manage')} value={materialDrafts[m.id]?.nameAr ?? m.nameAr} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],nameAr:e.target.value}}))} className="min-w-32 p-1 border rounded bg-transparent"/><input disabled={!hasPermission('inventory.manage')} value={materialDrafts[m.id]?.category ?? m.category} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],category:e.target.value}}))} className="min-w-28 p-1 border rounded bg-transparent text-slate-500" placeholder="التصنيف"/><input disabled={!hasPermission('inventory.manage')} value={materialDrafts[m.id]?.unit ?? m.unit} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],unit:e.target.value}}))} className="w-20 p-1 border rounded bg-transparent" placeholder="الوحدة"/></div></td>
+                  <td className="py-2.5 px-2 text-slate-600 dark:text-slate-400"><select disabled={!hasPermission('inventory.manage')} value={materialDrafts[m.id]?.warehouseId ?? m.warehouseId} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],warehouseId:Number(e.target.value)}}))} className="max-w-32 p-1 border rounded bg-transparent">{data.warehouses.map(w=><option key={w.id} value={w.id}>{w.nameAr}</option>)}</select></td>
                   <td className="py-2.5 px-4 font-mono tabular-nums font-bold">{m.currentStock} {m.unit}</td>
-                  <td className="py-2.5 px-4 font-mono tabular-nums text-slate-500">{m.minStockLevel} {m.unit}</td>
+                  <td className="py-2.5 px-2 font-mono tabular-nums text-slate-500"><div className="flex flex-col gap-1"><input disabled={!hasPermission('inventory.manage')} type="number" min="0" value={materialDrafts[m.id]?.minStockLevel ?? m.minStockLevel} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],minStockLevel:Number(e.target.value)}}))} className="w-20 p-1 border rounded bg-transparent"/><input disabled={!hasPermission('inventory.manage')} type="number" min="0" step="any" value={materialDrafts[m.id]?.unitCost ?? m.unitCost} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],unitCost:Number(e.target.value)}}))} className="w-20 p-1 border rounded bg-transparent" title="تكلفة الوحدة"/></div></td>
                   <td className="py-2.5 px-4"><span className={`text-xs font-medium ${low ? 'text-red-700 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>{low ? 'تحت الحد الأدنى' : 'متوفر'}</span></td>
-                  {hasPermission('inventory.manage') && <td className="py-2 px-2"><div className="flex flex-wrap gap-1"><input aria-label="اسم الخامة" value={materialDrafts[m.id]?.nameAr ?? m.nameAr} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],nameAr:e.target.value}}))} className="w-28 p-1 border rounded bg-transparent"/><input aria-label="الحد الأدنى" type="number" min="0" value={materialDrafts[m.id]?.minStockLevel ?? m.minStockLevel} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],minStockLevel:Number(e.target.value)}}))} className="w-16 p-1 border rounded bg-transparent"/><button onClick={()=>saveMaterial(m.id)} className="px-2 py-1 bg-teal-700 text-white rounded">حفظ</button></div></td>}
+                  {hasPermission('inventory.manage') && <td className="py-2 px-2"><div className="flex flex-col gap-1"><label className="flex items-center gap-1"><input type="checkbox" checked={materialDrafts[m.id]?.isActive ?? true} onChange={e=>setMaterialDrafts(v=>({...v,[m.id]:{...v[m.id],isActive:e.target.checked}}))}/> نشطة</label><button onClick={()=>saveMaterial(m.id)} className="px-2 py-1 bg-teal-700 text-white rounded">حفظ التعديلات</button></div></td>}
                 </tr>
               );
             })}
