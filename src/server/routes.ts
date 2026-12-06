@@ -311,7 +311,7 @@ apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'),
     const id = Number(req.params.id);
     const [existing] = await db.select().from(designs).where(eq(designs.id, id));
     if (!existing) return res.status(404).json({ error: 'التصميم غير موجود' });
-    const { designCode, nameAr, description, fileName, mimeType, fileBase64 } = req.body || {};
+    const { designCode, nameAr, description, colors, fileName, mimeType, fileBase64 } = req.body || {};
     let storagePath = existing.storagePath;
     let nextFileName = existing.fileName;
     let nextMimeType = existing.mimeType;
