@@ -1,6 +1,7 @@
 import {
   bigint,
   boolean,
+  date,
   doublePrecision,
   integer,
   numeric,
@@ -111,6 +112,18 @@ export const employees = pgTable('employees', {
   isActive: boolean('is_active').notNull().default(true),
   notes: text('notes').default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const holidays = pgTable('holidays', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  holidayDate: date('holiday_date', { mode: 'string' }).notNull(),
+  nameAr: text('name_ar').notNull(),
+  substituteDate: date('substitute_date', { mode: 'string' }),
+  notes: text('notes').notNull().default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });
 
 export const attendanceRecords = pgTable('attendance_records', {
