@@ -15,6 +15,16 @@ interface CustomerRow {
   notes: string;
 }
 
+interface DesignRow {
+  id: number;
+  designCode: string;
+  nameAr: string;
+  description: string;
+  previewPath: string;
+  fileName: string;
+  mimeType: string;
+}
+
 interface OrderItemRow {
   id: number;
   itemCode: string;
@@ -28,6 +38,7 @@ interface OrderItemRow {
   orderedQty: number;
   unit: string;
   buntPerUnit: number;
+  design?: DesignRow | null;
 }
 
 interface AdditionalOrderItemDraft {
@@ -39,6 +50,7 @@ interface AdditionalOrderItemDraft {
   customFormulaFactor: number;
   orderedQty: number;
   unit: string;
+  designId: number | null;
 }
 
 interface OrderRow {
@@ -57,6 +69,7 @@ export function OrdersView() {
   const { hasPermission } = useAuth();
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [customers, setCustomers] = useState<Array<{ id: number; nameAr: string; code: string }>>([]);
+  const [designs, setDesigns] = useState<DesignRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -111,6 +124,7 @@ export function OrdersView() {
   const [factor, setFactor] = useState(0.0005);
   const [orderedQty, setOrderedQty] = useState(100);
   const [unit, setUnit] = useState('قطعة');
+  const [designId, setDesignId] = useState('');
   const [additionalItems, setAdditionalItems] = useState<AdditionalOrderItemDraft[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -128,6 +142,7 @@ export function OrdersView() {
       customFormulaFactor: 0.0005,
       orderedQty: 1,
       unit: 'قطعة',
+      designId: null,
     }]);
   };
 
@@ -135,9 +150,13 @@ export function OrdersView() {
     try {
       setLoading(true);
       setError(null);
-      const res = await apiFetch<{ orders: OrderRow[]; customers: Array<{ id: number; nameAr: string; code: string }> }>('/api/orders');
+      const [res, designRows] = await Promise.all([
+        apiFetch<{ orders: OrderRow[]; customers: Array<{ id: number; nameAr: string; code: string }> }>('/api/orders'),
+        apiFetch<DesignRow[]>('/api/designs'),
+      ]);
       setOrders(res.orders);
       setCustomers(res.customers);
+      setDesigns(designRows);
       if (res.customers[0] && !customerId) setCustomerId(String(res.customers[0].id));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل الطلبيات');
@@ -173,13 +192,15 @@ export function OrdersView() {
               customFormulaFactor: factor,
               orderedQty,
               unit,
+              designId: designId ? Number(designId) : null,
             },
-            ...additionalItems,
+            ...additionalItems.map((item) => ({ ...item, designId: item.designId || null })),
           ],
         }),
       });
       setShowCreate(false);
       setProductName('');
+      setDesignId('');
       setAdditionalItems([]);
       await load();
     } catch (err) {
@@ -307,6 +328,16 @@ export function OrdersView() {
                 className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
               />
             </div>
+            <div className="md:col-span-2">
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">تصميم البند من مكتبة التصميمات</label>
+              <select value={designId} onChange={(e) => setDesignId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
+                <option value="">بدون تصميم مرتبط</option>
+                {designs.map((d) => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}
+              </select>
+              {designId && designs.find((d) => String(d.id) === designId)?.previewPath?.startsWith('http') && <img src={designs.find((d) => String(d.id) === designId)!.previewPath} alt="معاينة التصميم" className="mt-2 h-28 max-w-full rounded-md border object-contain bg-white" />}
+              {designId && !designs.find((d) => String(d.id) === designId)?.previewPath?.startsWith('http') && <p className="mt-1 text-[11px] text-amber-700">التصميم مرتبط، لكن معاينة الملف الخاص تحتاج رابط عرض آمن.</p>}
+              {!designs.length && <p className="mt-1 text-[11px] text-slate-500">مكتبة التصميمات لا تحتوي على تصميمات نشطة حاليًا.</p>}
+            </div>
             <div>
               <label className="block text-slate-600 dark:text-slate-400 mb-1">النوع</label>
               <select
@@ -397,6 +428,14 @@ export function OrdersView() {
                 <div className="md:col-span-2">
                   <label className="block text-slate-600 dark:text-slate-400 mb-1">اسم الصنف / التصميم</label>
                   <input required value={item.productName} onChange={(e) => updateAdditionalItem(index, { productName: e.target.value })} placeholder="اسم الصنف" className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1">تصميم البند</label>
+                  <select value={item.designId || ''} onChange={(e) => updateAdditionalItem(index, { designId: e.target.value ? Number(e.target.value) : null })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
+                    <option value="">بدون تصميم مرتبط</option>
+                    {designs.map((d) => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}
+                  </select>
+                  {item.designId && designs.find((d) => d.id === item.designId)?.previewPath?.startsWith('http') && <img src={designs.find((d) => d.id === item.designId)!.previewPath} alt="معاينة التصميم" className="mt-2 h-24 max-w-full rounded-md border object-contain bg-white" />}
                 </div>
                 <div>
                   <label className="block text-slate-600 dark:text-slate-400 mb-1">النوع</label>
@@ -491,6 +530,7 @@ export function OrdersView() {
                       {o.items.map((it) => (
                         <div key={it.id} className="text-slate-700 dark:text-slate-300">
                           <span className="font-medium">{it.productName}</span>
+                          {it.design && <div className="mt-1 flex items-center gap-2 text-[11px] text-indigo-700 dark:text-indigo-300"><span>التصميم: {it.design.designCode} — {it.design.nameAr}</span>{it.design.previewPath?.startsWith('http') && <img src={it.design.previewPath} alt={it.design.nameAr} className="h-12 w-12 rounded border object-contain bg-white" />}</div>}
                           <span className="text-slate-400 mx-1.5">·</span>
                           <span className="font-mono tabular-nums">{it.orderedQty} {it.unit}</span>
                           <span className="text-slate-400 mx-1.5">·</span>
