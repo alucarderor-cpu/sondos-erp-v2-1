@@ -912,7 +912,7 @@ apiRouter.patch('/employees/:id', requireAuth, requirePermission('employees.upda
 apiRouter.post('/holidays', requireAuth, requirePermission('attendance.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const { holidayDate, nameAr, substituteDate, notes } = req.body || {};
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(holidayDate || '')) || !String(nameAr || '').trim()) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(holidayDate || '')) || !String(nameAr || '').trim()) {
       return res.status(400).json({ error: 'تاريخ الإجازة واسمها مطلوبان' });
     }
     const [created] = await db.insert(holidays).values({
@@ -936,7 +936,7 @@ apiRouter.patch('/holidays/:id', requireAuth, requirePermission('attendance.mana
     const [existing] = await db.select().from(holidays).where(eq(holidays.id, id));
     if (!existing) return res.status(404).json({ error: 'الإجازة غير موجودة' });
     const { holidayDate, nameAr, substituteDate, notes, isActive } = req.body || {};
-    if (holidayDate !== undefined && !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(holidayDate))) return res.status(400).json({ error: 'تاريخ الإجازة غير صالح' });
+    if (holidayDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(holidayDate))) return res.status(400).json({ error: 'تاريخ الإجازة غير صالح' });
     if (nameAr !== undefined && !String(nameAr).trim()) return res.status(400).json({ error: 'اسم الإجازة مطلوب' });
     const [updated] = await db.update(holidays).set({
       holidayDate: holidayDate !== undefined ? String(holidayDate) : existing.holidayDate,
