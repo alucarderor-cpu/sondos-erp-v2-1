@@ -104,8 +104,8 @@ export function DesignsView() {
         </div>
         <label className="block text-xs space-y-1">
           {editing ? 'استبدال ملف التصميم (اختياري)' : 'ملف التصميم'}
-          <input type="file" required={!editing} accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} className="block w-full text-xs" />
-          <span className="text-[11px] text-slate-500">الأنواع المدعومة: JPG وPNG وWEBP وGIF وPDF — الحد الأقصى 10 ميجابايت</span>
+          <input type="file" required={!editing} accept=".jpg,.jpeg,.bmp,image/jpeg,image/bmp,image/x-ms-bmp,image/png,image/webp,image/gif,application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} className="block w-full text-xs" />
+          <span className="text-[11px] text-slate-500">الأنواع المدعومة: JPG وJPEG وBMP وPNG وWEBP وGIF وPDF — الحد الأقصى 10 ميجابايت</span>
           {editing?.fileName && !file && <span className="block text-[11px] text-slate-500">الملف الحالي: {editing.fileName}</span>}
         </label>
         <div className="flex gap-2">
