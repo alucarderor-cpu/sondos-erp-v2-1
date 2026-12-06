@@ -4,7 +4,7 @@ import { ErrorBanner, LoadingRows, PageHeader } from '../components/UiPrimitives
 import { RoleCode } from '../shared/rbac.ts';
 
 interface UsersPayload {
-  users: Array<{ id: number; uid: string; email: string; fullName: string; roleCode: RoleCode; roleNameAr: string; isActive: boolean }>;
+  users: Array<{ id: number; uid: string; email: string; fullName: string; phone: string; roleCode: RoleCode; roleNameAr: string; isActive: boolean }>;
   roles: Array<{ id: number; code: RoleCode; nameAr: string; description: string }>;
   permissions: Array<{ id: number; code: string; moduleAr: string; nameAr: string }>;
   rolePermissions: Array<{ roleId: number; permissionId: number }>;
@@ -106,6 +106,7 @@ export function UsersRolesView() {
               <tr key={u.id}>
                 <td className="py-2.5 px-4">
                   <input aria-label="اسم المستخدم" defaultValue={u.fullName} onBlur={e => { if (e.target.value.trim() && e.target.value !== u.fullName) saveUser(u, { fullName: e.target.value.trim(), phone: u.phone || '', isActive: u.isActive }); }} className="w-36 px-2 py-1 border rounded bg-transparent font-semibold" />
+                  <input aria-label="هاتف المستخدم" defaultValue={u.phone || ''} placeholder="الهاتف" onBlur={e => { if (e.target.value !== (u.phone || '')) saveUser(u, { fullName: u.fullName, phone: e.target.value, isActive: u.isActive }); }} className="w-36 px-2 py-1 mt-1 border rounded bg-transparent text-[10px]" />
                   <div className="text-[10px] text-slate-500 mt-1">{u.isActive ? 'نشط' : 'موقوف'}</div>
                 </td>
                 <td className="py-2.5 px-4 font-mono text-slate-500">{u.email}</td>
