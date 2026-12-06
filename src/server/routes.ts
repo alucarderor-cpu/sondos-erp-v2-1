@@ -2167,6 +2167,40 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       cuttingDaily.set(cut.cuttingDate, current);
     }
 
+    const machineDaily = new Map<string, { date: string; machineNumber: string; entriesCount: number; totalQuantity: number; operatingHours: number; downtimeMinutes: number }>();
+    const machineNames = new Map(allMachines.map((machine) => [machine.id, machine.machineNumber]));
+    for (const entry of activeProd) {
+      const machineNumber = machineNames.get(entry.machineId) ?? '';
+      const key = entry.productionDate + '|' + entry.machineId;
+      const current = machineDaily.get(key) ?? { date: entry.productionDate, machineNumber, entriesCount: 0, totalQuantity: 0, operatingHours: 0, downtimeMinutes: 0 };
+      current.entriesCount += 1;
+      current.totalQuantity += Number(entry.quantityProduced || 0);
+      current.operatingHours += Number(entry.operatingHours || 0);
+      current.downtimeMinutes += Number(entry.downtimeMinutes || 0);
+      machineDaily.set(key, current);
+    }
+
+    const shiftDaily = new Map<string, { date: string; shiftName: string; entriesCount: number; totalQuantity: number; totalBunt: number }>();
+    const shiftNames = new Map(allShifts.map((shift) => [shift.id, shift.nameAr]));
+    for (const entry of activeProd) {
+      const key = entry.productionDate + '|' + entry.shiftId;
+      const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftName: shiftNames.get(entry.shiftId) ?? '', entriesCount: 0, totalQuantity: 0, totalBunt: 0 };
+      current.entriesCount += 1;
+      current.totalQuantity += Number(entry.quantityProduced || 0);
+      current.totalBunt += allBunt.filter((calc) => calc.productionEntryId === entry.id && calc.status !== 'reversed').reduce((sum, calc) => sum + Number(calc.calculatedBunt || 0), 0);
+      shiftDaily.set(key, current);
+    }
+
+    const downtimeDaily = new Map<string, { date: string; reasonName: string; minutes: number; occurrences: number }>();
+    for (const entry of activeProd.filter((row) => Number(row.downtimeMinutes || 0) > 0)) {
+      const reasonName = entry.downtimeReasonId ? reasonMap.get(entry.downtimeReasonId)?.nameAr ?? 'سبب غير محدد' : 'غير محدد';
+      const key = entry.productionDate + '|' + reasonName;
+      const current = downtimeDaily.get(key) ?? { date: entry.productionDate, reasonName, minutes: 0, occurrences: 0 };
+      current.minutes += Number(entry.downtimeMinutes || 0);
+      current.occurrences += 1;
+      downtimeDaily.set(key, current);
+    }
+
     const workerDailyPerformance = allParticipants.flatMap((part) => {
       const entry = prodMap.get(part.productionEntryId);
       const employee = empMap.get(part.employeeId);
@@ -2175,6 +2209,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       return [{
         date: entry.productionDate,
         employeeId: employee.id,
+        machineId: entry.machineId,
         fullName: employee.fullName,
         roleType: employee.roleType,
         hours: Number(hours.toFixed(2)),
@@ -2197,6 +2232,9 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       byShift,
       workerPerformance,
       workerDailyPerformance,
+      machineDailySummary: Array.from(machineDaily.values()),
+      shiftDailySummary: Array.from(shiftDaily.values()),
+      downtimeDailySummary: Array.from(downtimeDaily.values()),
       downtimeBreakdown: Array.from(downtimeAgg.values()),
       dailySummary: Array.from(dailyAgg.values()).sort((a, b) => b.date.localeCompare(a.date)),
       orderDailySummary: Array.from(orderDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
