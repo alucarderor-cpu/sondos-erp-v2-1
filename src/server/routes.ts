@@ -78,8 +78,8 @@ async function uploadDesignFile(fileName: string, mimeType: string, base64: stri
   const storagePath = Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '-' + safeName;
   const bytes = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64');
   if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('حجم ملف التصميم يجب ألا يتجاوز 10 ميجابايت');
-  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
-  if (!allowed.includes(mimeType)) throw new Error('نوع الملف غير مدعوم. ارفع صورة JPG أو PNG أو WEBP أو GIF أو ملف PDF.');
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/x-ms-bmp', 'application/pdf'];
+  if (!allowed.includes(mimeType)) throw new Error('نوع الملف غير مدعوم. ارفع صورة JPG أو JPEG أو BMP أو PNG أو WEBP أو GIF أو ملف PDF.');
   const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
   const response = await fetch(supabaseUrl + '/storage/v1/object/design-files/' + encodedPath, {
     method: 'POST',
