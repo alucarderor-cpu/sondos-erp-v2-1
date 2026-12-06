@@ -2001,7 +2001,7 @@ apiRouter.post('/purchases/orders/:id/receive', requireAuth, requirePermission('
 // 11. Reports & Analytics + Excel Import
 apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBunt, allBatches] = await Promise.all([
+    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBunt, allBatches, allOrders, allOrderItems, allDesigns, allCutting, allHolidays] = await Promise.all([
       db.select().from(productionEntries),
       db.select().from(productionParticipants),
       db.select().from(employees),
@@ -2010,6 +2010,11 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       db.select().from(downtimeReasons),
       db.select().from(buntCalculations),
       db.select().from(importBatches).orderBy(desc(importBatches.id)),
+      db.select().from(orders),
+      db.select().from(orderItems),
+      db.select().from(designs),
+      db.select().from(cuttingEntries),
+      db.select().from(holidays),
     ]);
 
     const activeProd = allProd.filter((p) => p.status !== 'reversed');
@@ -2106,6 +2111,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         attributedQuantity: Number(w.attributedQuantity.toFixed(2)),
         attributedBunt: Number(w.attributedBunt.toFixed(2)),
         buntPerHour: w.totalHours > 0 ? Number((w.attributedBunt / w.totalHours).toFixed(3)) : 0,
+        quantityPerHour: w.totalHours > 0 ? Number((w.attributedQuantity / w.totalHours).toFixed(3)) : 0,
       }))
       .sort((a, b) => b.buntPerHour - a.buntPerHour);
 
@@ -2134,12 +2140,70 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       dailyAgg.set(entry.productionDate, cur);
     }
 
+    const orderDaily = new Map<string, { date: string; ordersCount: number; itemCount: number; orderedQuantity: number }>();
+    for (const order of allOrders) {
+      const current = orderDaily.get(order.orderDate) ?? { date: order.orderDate, ordersCount: 0, itemCount: 0, orderedQuantity: 0 };
+      current.ordersCount += 1;
+      const items = allOrderItems.filter((item) => item.orderId === order.id);
+      current.itemCount += items.length;
+      current.orderedQuantity += items.reduce((sum, item) => sum + Number(item.orderedQty || 0), 0);
+      orderDaily.set(order.orderDate, current);
+    }
+
+    const designDaily = new Map<string, { date: string; designsCount: number }>();
+    for (const design of allDesigns) {
+      const date = new Date(design.createdAt).toISOString().slice(0, 10);
+      const current = designDaily.get(date) ?? { date, designsCount: 0 };
+      current.designsCount += 1;
+      designDaily.set(date, current);
+    }
+
+    const cuttingDaily = new Map<string, { date: string; entriesCount: number; cutQuantity: number; wasteQuantity: number }>();
+    for (const cut of allCutting.filter((row) => row.status !== 'reversed')) {
+      const current = cuttingDaily.get(cut.cuttingDate) ?? { date: cut.cuttingDate, entriesCount: 0, cutQuantity: 0, wasteQuantity: 0 };
+      current.entriesCount += 1;
+      current.cutQuantity += Number(cut.cutQuantity || 0);
+      current.wasteQuantity += Number(cut.wasteQuantity || 0);
+      cuttingDaily.set(cut.cuttingDate, current);
+    }
+
+    const workerDailyPerformance = allParticipants.flatMap((part) => {
+      const entry = prodMap.get(part.productionEntryId);
+      const employee = empMap.get(part.employeeId);
+      if (!entry || !employee) return [];
+      const hours = Math.max(0, Number(part.hoursWorked || 0) + Number(part.overtimeHours || 0) - Number(entry.downtimeMinutes || 0) / 60);
+      return [{
+        date: entry.productionDate,
+        employeeId: employee.id,
+        fullName: employee.fullName,
+        roleType: employee.roleType,
+        hours: Number(hours.toFixed(2)),
+        quantity: Number(part.attributedQuantity || 0),
+        bunt: Number(part.attributedBunt || 0),
+      }];
+    });
+
+    const buntDaily = new Map<string, { date: string; totalBunt: number }>();
+    for (const calc of allBunt.filter((row) => row.status !== 'reversed')) {
+      const entry = prodMap.get(calc.productionEntryId);
+      if (!entry) continue;
+      const current = buntDaily.get(entry.productionDate) ?? { date: entry.productionDate, totalBunt: 0 };
+      current.totalBunt += Number(calc.calculatedBunt || 0);
+      buntDaily.set(entry.productionDate, current);
+    }
+
     res.json({
       byMachine,
       byShift,
       workerPerformance,
+      workerDailyPerformance,
       downtimeBreakdown: Array.from(downtimeAgg.values()),
       dailySummary: Array.from(dailyAgg.values()).sort((a, b) => b.date.localeCompare(a.date)),
+      orderDailySummary: Array.from(orderDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
+      designDailySummary: Array.from(designDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
+      cuttingDailySummary: Array.from(cuttingDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
+      buntDailySummary: Array.from(buntDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
+      holidayDates: allHolidays.filter((holiday) => holiday.isActive).map((holiday) => holiday.holidayDate),
       importBatches: allBatches,
     });
   } catch (error) {
