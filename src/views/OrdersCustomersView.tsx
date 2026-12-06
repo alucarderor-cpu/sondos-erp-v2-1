@@ -61,6 +61,43 @@ export function OrdersView() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<OrderRow | null>(null);
+  const [editCustomerId, setEditCustomerId] = useState('');
+  const [editOrderDate, setEditOrderDate] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const startEditingOrder = (order: OrderRow) => {
+    setEditingOrder(order);
+    setEditCustomerId(String(order.customerId));
+    setEditOrderDate(order.orderDate);
+    setEditDueDate(order.dueDate || '');
+    setEditNotes(order.notes || '');
+  };
+
+  const saveOrderHeader = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrder) return;
+    try {
+      setSavingEdit(true);
+      await apiFetch(`/api/orders/${editingOrder.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          customerId: Number(editCustomerId),
+          orderDate: editOrderDate,
+          dueDate: editDueDate,
+          notes: editNotes,
+        }),
+      });
+      setEditingOrder(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تعديل الطلبية');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const [customerId, setCustomerId] = useState('');
   const [orderDate, setOrderDate] = useState(new Date().toISOString().slice(0, 10));
@@ -190,6 +227,20 @@ export function OrdersView() {
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
+
+      {editingOrder && (
+        <form onSubmit={saveOrderHeader} className="bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-800 rounded-lg p-5 space-y-4">
+          <h3 className="text-sm font-semibold">تعديل بيانات الطلبية {editingOrder.orderNumber}</h3>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+            <div><label className="block mb-1 text-slate-600 dark:text-slate-400">العميل</label><select required value={editCustomerId} onChange={(e) => setEditCustomerId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.nameAr}</option>)}</select></div>
+            <div><label className="block mb-1 text-slate-600 dark:text-slate-400">تاريخ الطلبية</label><input type="date" required value={editOrderDate} onChange={(e) => setEditOrderDate(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
+            <div><label className="block mb-1 text-slate-600 dark:text-slate-400">تاريخ التسليم</label><input type="date" value={editDueDate} onChange={(e) => setEditDueDate(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
+            <div><label className="block mb-1 text-slate-600 dark:text-slate-400">ملاحظات</label><input value={editNotes} onChange={(e) => setEditNotes(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
+          </div>
+          <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingOrder(null)} className="px-3 py-2 border rounded-md">إلغاء</button><button disabled={savingEdit} type="submit" className="px-4 py-2 bg-teal-700 text-white rounded-md">{savingEdit ? 'جارٍ الحفظ...' : 'حفظ التعديلات'}</button></div>
+          <p className="text-[11px] text-amber-700 dark:text-amber-400">التعديل هنا لبيانات الطلبية الأساسية فقط؛ بنودها المرتبطة بسجلات التشغيل لا يتم تغييرها من هذه الشاشة.</p>
+        </form>
+      )}
 
       {showCreate && (
         <form
@@ -423,6 +474,7 @@ export function OrdersView() {
                   <th className="py-2.5 px-4">التاريخ والتسليم</th>
                   <th className="py-2.5 px-4">البنود ومعادلة البنط</th>
                   <th className="py-2.5 px-4">الحالة</th>
+                  {hasPermission('orders.update') && <th className="py-2.5 px-4">تعديل</th>}
                   {hasPermission('orders.manage') && <th className="py-2.5 px-4">تحويل المرحلة</th>}
                 </tr>
               </thead>
@@ -454,6 +506,11 @@ export function OrdersView() {
                     <td className="py-3 px-4">
                       <StatusLabel status={o.status} />
                     </td>
+                    {hasPermission('orders.update') && (
+                      <td className="py-3 px-4">
+                        <button type="button" disabled={['delivered', 'cancelled'].includes(o.status)} onClick={() => startEditingOrder(o)} className="px-3 py-1.5 border border-teal-600 text-teal-700 dark:text-teal-400 rounded-md disabled:opacity-40 disabled:cursor-not-allowed">تعديل البيانات</button>
+                      </td>
+                    )}
                     {hasPermission('orders.manage') && (
                       <td className="py-3 px-4">
                         <select
