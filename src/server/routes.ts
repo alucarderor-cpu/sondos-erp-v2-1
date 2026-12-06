@@ -311,6 +311,90 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
   }
 });
 
+apiRouter.patch('/orders/:id/items/:itemId', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
+  try {
+    const orderId = Number(req.params.id);
+    const itemId = Number(req.params.itemId);
+    if (!Number.isInteger(orderId) || !Number.isInteger(itemId)) return res.status(400).json({ error: 'رقم الطلبية أو البند غير صالح' });
+    const [order] = await db.select().from(orders).where(eq(orders.id, orderId));
+    if (!order) return res.status(404).json({ error: 'الطلبية غير موجودة' });
+    if (['delivered', 'cancelled'].includes(order.status)) return res.status(409).json({ error: 'لا يمكن تعديل بنود طلبية تم تسليمها أو إلغاؤها' });
+    const [existing] = await db.select().from(orderItems).where(and(eq(orderItems.id, itemId), eq(orderItems.orderId, orderId)));
+    if (!existing) return res.status(404).json({ error: 'بند الطلبية غير موجود' });
+    const [productionRef] = await db.select({ id: productionEntries.id }).from(productionEntries).where(eq(productionEntries.orderItemId, itemId)).limit(1);
+    const [cuttingRef] = await db.select({ id: cuttingEntries.id }).from(cuttingEntries).where(eq(cuttingEntries.orderItemId, itemId)).limit(1);
+    const [buntRef] = await db.select({ id: buntCalculations.id }).from(buntCalculations).where(eq(buntCalculations.orderItemId, itemId)).limit(1);
+    if (productionRef || cuttingRef || buntRef) return res.status(409).json({ error: 'لا يمكن تعديل هذا البند بعد ارتباطه بسجلات إنتاج أو قص أو حساب بنط. حافظنا على السجلات المرتبطة كما هي.' });
+
+    const { productName, carpetType, widthCm, lengthCm, densityPicks, customFormulaFactor, orderedQty, unit, notes, designId } = req.body;
+    const width = widthCm !== undefined ? Number(widthCm) : existing.widthCm;
+    const length = lengthCm !== undefined ? Number(lengthCm) : existing.lengthCm;
+    const density = densityPicks !== undefined ? Number(densityPicks) : existing.densityPicks;
+    const factor = customFormulaFactor !== undefined ? Number(customFormulaFactor) : existing.customFormulaFactor;
+    const quantity = orderedQty !== undefined ? Number(orderedQty) : existing.orderedQty;
+    if (![width, length, density, factor, quantity].every(Number.isFinite) || width <= 0 || length <= 0 || density <= 0 || factor <= 0 || quantity <= 0) {
+      return res.status(400).json({ error: 'راجع المقاس والكثافة والمعامل والكمية؛ يجب أن تكون قيمًا أكبر من صفر' });
+    }
+    const buntPerUnit = computeBuntPerUnit(width, length, density, factor);
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx.update(orderItems).set({
+        productName: productName !== undefined ? String(productName).trim() : existing.productName,
+        carpetType: carpetType !== undefined ? String(carpetType) : existing.carpetType,
+        widthCm: width,
+        lengthCm: length,
+        densityPicks: density,
+        customFormulaFactor: factor,
+        customFormulaLabel: `(${width} × ${length} × ${density} × ${factor}) ÷ 1000 = ${buntPerUnit}`,
+        orderedQty: quantity,
+        unit: unit !== undefined ? String(unit) : existing.unit,
+        buntPerUnit,
+        notes: notes !== undefined ? String(notes) : existing.notes,
+      }).where(eq(orderItems.id, itemId)).returning();
+      if (designId !== undefined) {
+        await tx.delete(orderDesigns).where(eq(orderDesigns.orderItemId, itemId));
+        const selected = Number(designId || 0);
+        if (selected > 0) {
+          const [activeDesign] = await tx.select({ id: designs.id }).from(designs).where(and(eq(designs.id, selected), eq(designs.status, 'active')));
+          if (!activeDesign) throw new Error('التصميم المحدد غير موجود أو غير نشط');
+          await tx.insert(orderDesigns).values({ orderId, orderItemId: itemId, designId: selected, linkedByUid: req.authContext!.uid });
+        }
+      }
+      return row;
+    });
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'order_items', recordId: itemId, summaryAr: `تعديل بند في الطلبية ${order.orderNumber}`, beforeData: existing, afterData: updated });
+    res.json(updated);
+  } catch (error) {
+    console.error('Update order item failed:', error);
+    res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر تعديل بند الطلبية' });
+  }
+});
+
+apiRouter.delete('/orders/:id/items/:itemId', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
+  try {
+    const orderId = Number(req.params.id);
+    const itemId = Number(req.params.itemId);
+    if (!Number.isInteger(orderId) || !Number.isInteger(itemId)) return res.status(400).json({ error: 'رقم الطلبية أو البند غير صالح' });
+    const [order] = await db.select().from(orders).where(eq(orders.id, orderId));
+    if (!order) return res.status(404).json({ error: 'الطلبية غير موجودة' });
+    if (['delivered', 'cancelled'].includes(order.status)) return res.status(409).json({ error: 'لا يمكن حذف بند من طلبية تم تسليمها أو إلغاؤها' });
+    const [existing] = await db.select().from(orderItems).where(and(eq(orderItems.id, itemId), eq(orderItems.orderId, orderId)));
+    if (!existing) return res.status(404).json({ error: 'بند الطلبية غير موجود' });
+    const [productionRef] = await db.select({ id: productionEntries.id }).from(productionEntries).where(eq(productionEntries.orderItemId, itemId)).limit(1);
+    const [cuttingRef] = await db.select({ id: cuttingEntries.id }).from(cuttingEntries).where(eq(cuttingEntries.orderItemId, itemId)).limit(1);
+    const [buntRef] = await db.select({ id: buntCalculations.id }).from(buntCalculations).where(eq(buntCalculations.orderItemId, itemId)).limit(1);
+    if (productionRef || cuttingRef || buntRef) return res.status(409).json({ error: 'لا يمكن حذف هذا البند لوجود سجلات إنتاج أو قص أو حساب بنط مرتبطة به. لم يتم حذف أي بيانات.' });
+    await db.transaction(async (tx) => {
+      await tx.delete(orderDesigns).where(eq(orderDesigns.orderItemId, itemId));
+      await tx.delete(orderItems).where(eq(orderItems.id, itemId));
+    });
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'DELETE', tableName: 'order_items', recordId: itemId, summaryAr: `حذف بند غير مستخدم من الطلبية ${order.orderNumber}`, beforeData: existing });
+    res.json({ success: true, deletedItemId: itemId });
+  } catch (error) {
+    console.error('Delete order item failed:', error);
+    res.status(500).json({ error: 'تعذر حذف بند الطلبية' });
+  }
+});
+
 apiRouter.patch('/orders/:id', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
