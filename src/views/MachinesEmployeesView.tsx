@@ -31,6 +31,10 @@ export function MachinesShiftsView() {
   const [newCategory, setNewCategory] = useState('mechanical');
   const [machineDrafts, setMachineDrafts] = useState<Record<number, MachineDraft>>({});
   const [savingMachineId, setSavingMachineId] = useState<number | null>(null);
+  const [showAddMachine, setShowAddMachine] = useState(false);
+  const [newMachine, setNewMachine] = useState({ machineNumber: '', nameAr: '', model: 'نول سجاد صناعي', maxWidthCm: '400', speed: '', speedUnit: 'لفة/دقيقة', reedSpec: '', gearSpec: '' });
+  const [showAddShift, setShowAddShift] = useState(false);
+  const [newShift, setNewShift] = useState({ code: '', nameAr: '', durationHours: '8', targetBunt: '36', startTime: '08:00', endTime: '16:00' });
 
   const load = async () => {
     try {
@@ -59,6 +63,26 @@ export function MachinesShiftsView() {
   useEffect(() => {
     load();
   }, []);
+
+  const addMachine = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/machines', { method: 'POST', body: JSON.stringify({ ...newMachine, maxWidthCm: Number(newMachine.maxWidthCm), speed: newMachine.speed === '' ? null : Number(newMachine.speed) }) });
+      setNewMachine({ machineNumber: '', nameAr: '', model: 'نول سجاد صناعي', maxWidthCm: '400', speed: '', speedUnit: 'لفة/دقيقة', reedSpec: '', gearSpec: '' });
+      setShowAddMachine(false);
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'تعذر إضافة الماكينة'); }
+  };
+
+  const addShift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/shifts', { method: 'POST', body: JSON.stringify({ ...newShift, durationHours: Number(newShift.durationHours), targetBunt: Number(newShift.targetBunt) }) });
+      setNewShift({ code: '', nameAr: '', durationHours: '8', targetBunt: '36', startTime: '08:00', endTime: '16:00' });
+      setShowAddShift(false);
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'تعذر إضافة الوردية'); }
+  };
 
   const updateMachine = async (id: number) => {
     const draft = machineDrafts[id];
@@ -117,14 +141,26 @@ export function MachinesShiftsView() {
     <div className="space-y-6">
       <PageHeader
         title="الماكينات والورديات وأسباب التوقف"
-        subtitle="الماكينات المعتمدة 101–110 · الورديات المرجعية (الأولى 8س/36 · الثانية 7س/32 · الثالثة 9س/41)"
+        subtitle="إدارة بيانات الماكينات والورديات وأسباب التوقف"
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
 
+      {hasPermission('machines.manage') && <div className="flex justify-end"><button type="button" onClick={() => setShowAddMachine(v => !v)} className="px-4 py-2 text-xs font-semibold bg-teal-700 text-white rounded-lg">{showAddMachine ? 'إلغاء' : 'إضافة ماكينة'}</button></div>}
+      {showAddMachine && <form onSubmit={addMachine} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+        <input required placeholder="رقم الماكينة" value={newMachine.machineNumber} onChange={e=>setNewMachine(v=>({...v,machineNumber:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
+        <input required placeholder="اسم الماكينة" value={newMachine.nameAr} onChange={e=>setNewMachine(v=>({...v,nameAr:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
+        <input placeholder="الموديل" value={newMachine.model} onChange={e=>setNewMachine(v=>({...v,model:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
+        <input type="number" min="1" placeholder="عرض النول سم" value={newMachine.maxWidthCm} onChange={e=>setNewMachine(v=>({...v,maxWidthCm:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
+        <input type="number" min="0" step="any" placeholder="السرعة" value={newMachine.speed} onChange={e=>setNewMachine(v=>({...v,speed:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
+        <input placeholder="وحدة السرعة" value={newMachine.speedUnit} onChange={e=>setNewMachine(v=>({...v,speedUnit:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
+        <input placeholder="المشط" value={newMachine.reedSpec} onChange={e=>setNewMachine(v=>({...v,reedSpec:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
+        <input placeholder="المسنن" value={newMachine.gearSpec} onChange={e=>setNewMachine(v=>({...v,gearSpec:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
+        <div className="col-span-2 md:col-span-4 flex justify-end"><button className="px-4 py-2 bg-teal-700 text-white rounded-md">حفظ الماكينة</button></div>
+      </form>}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">بيانات ماكينات النسج (101 – 110)</h2>
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">بيانات ماكينات النسج</h2>
           <p className="text-[11px] text-slate-500 mt-1">يمكن لمدير النظام تعديل المواصفات الفنية والحالة من نفس الجدول</p>
         </div>
         <div className="overflow-x-auto">
@@ -194,9 +230,19 @@ export function MachinesShiftsView() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
+          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">إعدادات الورديات</h2>
+            {hasPermission('shifts.manage') && <button type="button" onClick={()=>setShowAddShift(v=>!v)} className="px-3 py-1.5 bg-teal-700 text-white rounded-md">{showAddShift ? 'إلغاء' : 'إضافة وردية'}</button>}
           </div>
+          {showAddShift && <form onSubmit={addShift} className="p-4 grid grid-cols-2 gap-2 text-xs border-b">
+            <input required placeholder="الكود" value={newShift.code} onChange={e=>setNewShift(v=>({...v,code:e.target.value}))} className="p-2 border rounded-md bg-transparent"/>
+            <input required placeholder="اسم الوردية" value={newShift.nameAr} onChange={e=>setNewShift(v=>({...v,nameAr:e.target.value}))} className="p-2 border rounded-md bg-transparent"/>
+            <input required type="number" min="1" step="any" placeholder="عدد الساعات" value={newShift.durationHours} onChange={e=>setNewShift(v=>({...v,durationHours:e.target.value}))} className="p-2 border rounded-md bg-transparent"/>
+            <input required type="number" min="0" step="any" placeholder="مستهدف البنط" value={newShift.targetBunt} onChange={e=>setNewShift(v=>({...v,targetBunt:e.target.value}))} className="p-2 border rounded-md bg-transparent"/>
+            <input required type="time" value={newShift.startTime} onChange={e=>setNewShift(v=>({...v,startTime:e.target.value}))} className="p-2 border rounded-md bg-transparent"/>
+            <input required type="time" value={newShift.endTime} onChange={e=>setNewShift(v=>({...v,endTime:e.target.value}))} className="p-2 border rounded-md bg-transparent"/>
+            <button className="col-span-2 px-4 py-2 bg-teal-700 text-white rounded-md">حفظ الوردية</button>
+          </form>}
           <div className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
             {data.shifts.map((sh) => (
               <div key={sh.id} className="p-4 flex items-center justify-between gap-4">
