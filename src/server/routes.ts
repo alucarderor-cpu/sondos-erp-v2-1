@@ -273,6 +273,43 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
   }
 });
 
+apiRouter.patch('/orders/:id', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = await db.select().from(orders).where(eq(orders.id, id));
+    if (!existing[0]) return res.status(404).json({ error: 'الطلبية غير موجودة' });
+    if (['delivered', 'cancelled'].includes(existing[0].status)) {
+      return res.status(409).json({ error: 'لا يمكن تعديل طلبية تم تسليمها أو إلغاؤها' });
+    }
+    const { customerId, orderDate, dueDate, notes } = req.body;
+    if (customerId !== undefined && !Number.isInteger(Number(customerId))) {
+      return res.status(400).json({ error: 'العميل المحدد غير صالح' });
+    }
+    const updated = await db.update(orders).set({
+      customerId: customerId !== undefined ? Number(customerId) : existing[0].customerId,
+      orderDate: orderDate !== undefined ? String(orderDate) : existing[0].orderDate,
+      dueDate: dueDate !== undefined ? String(dueDate) : existing[0].dueDate,
+      notes: notes !== undefined ? String(notes) : existing[0].notes,
+      updatedAt: new Date(),
+    }).where(eq(orders.id, id)).returning();
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'UPDATE',
+      tableName: 'orders',
+      recordId: id,
+      summaryAr: `تعديل بيانات الطلبية ${existing[0].orderNumber}`,
+      beforeData: existing[0],
+      afterData: updated[0],
+    });
+    res.json(updated[0]);
+  } catch (error) {
+    console.error('Update order failed:', error);
+    res.status(500).json({ error: 'تعذر تعديل بيانات الطلبية' });
+  }
+});
+
 apiRouter.patch('/orders/:id/status', requireAuth, requirePermission('orders.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
