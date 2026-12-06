@@ -112,12 +112,14 @@ apiRouter.get('/me', requireAuth, async (req: AuthRequest, res: Response) => {
 // 2. Dashboard Overview
 apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allMachines, allShifts, allProd, allBunt, allOrders, allMaterials, allAudit] = await Promise.all([
+    const [allMachines, allShifts, allProd, allBunt, allOrders, allOrderItems, allCustomers, allMaterials, allAudit] = await Promise.all([
       db.select().from(machines).orderBy(machines.machineNumber),
       db.select().from(shifts).orderBy(shifts.code),
       db.select().from(productionEntries).orderBy(desc(productionEntries.id)),
       db.select().from(buntCalculations).orderBy(desc(buntCalculations.id)),
       db.select().from(orders).orderBy(desc(orders.id)),
+      db.select().from(orderItems),
+      db.select().from(customers),
       db.select().from(rawMaterials),
       db.select().from(auditLogs).orderBy(desc(auditLogs.id)).limit(8),
     ]);
@@ -132,6 +134,14 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
       .reduce((sum, b) => sum + Number(b.calculatedBunt || 0), 0);
     const lowStockMaterials = allMaterials.filter((m) => Number(m.currentStock) <= Number(m.minStockLevel));
     const activeMachines = allMachines.filter((m) => m.status === 'active');
+    const latestProductionDate = nonReversedProd.reduce((latest, p) => p.productionDate > latest ? p.productionDate : latest, '');
+    const latestDayEntries = latestProductionDate ? nonReversedProd.filter((p) => p.productionDate === latestProductionDate) : [];
+    const customerNames = new Map(allCustomers.map((c) => [c.id, c.nameAr]));
+    const latestOrders = allOrders.slice(0, 5).map((o) => ({
+      ...o,
+      customerName: customerNames.get(o.customerId) ?? 'عميل غير معروف',
+      items: allOrderItems.filter((item) => item.orderId === o.id),
+    }));
 
     res.json({
       kpis: {
@@ -147,7 +157,15 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
       },
       machines: allMachines,
       shifts: allShifts,
-      recentProduction: nonReversedProd.slice(0, 6),
+      recentProduction: [...nonReversedProd].sort((a, b) => b.productionDate.localeCompare(a.productionDate) || b.id - a.id).slice(0, 6),
+      latestProductionDay: {
+        date: latestProductionDate,
+        entriesCount: latestDayEntries.length,
+        totalQuantity: Number(latestDayEntries.reduce((sum, p) => sum + Number(p.quantityProduced || 0), 0).toFixed(2)),
+        machineCount: new Set(latestDayEntries.map((p) => p.machineId)).size,
+        totalDowntimeMinutes: latestDayEntries.reduce((sum, p) => sum + Number(p.downtimeMinutes || 0), 0),
+      },
+      latestOrders,
       lowStockMaterials,
       recentAudit: allAudit,
     });
