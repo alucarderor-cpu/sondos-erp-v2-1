@@ -39,6 +39,7 @@ interface OrderItemRow {
   unit: string;
   buntPerUnit: number;
   design?: DesignRow | null;
+  notes?: string;
 }
 
 interface AdditionalOrderItemDraft {
@@ -80,6 +81,12 @@ export function OrdersView() {
   const [editDueDate, setEditDueDate] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [editingItem, setEditingItem] = useState<{ orderId: number; item: OrderItemRow } | null>(null);
+  const [itemDraft, setItemDraft] = useState({ productName: '', carpetType: 'سجاد', widthCm: 200, lengthCm: 300, densityPicks: 48, customFormulaFactor: 0.0005, orderedQty: 1, unit: 'قطعة', notes: '', designId: '' });
+  const [savingItem, setSavingItem] = useState(false);
+  const startEditingItem = (orderId: number, item: OrderItemRow) => { setEditingItem({ orderId, item }); setItemDraft({ productName: item.productName, carpetType: item.carpetType, widthCm: item.widthCm, lengthCm: item.lengthCm, densityPicks: item.densityPicks, customFormulaFactor: item.customFormulaFactor, orderedQty: item.orderedQty, unit: item.unit, notes: item.notes || '', designId: item.design ? String(item.design.id) : '' }); };
+  const saveOrderItem = async (e: React.FormEvent) => { e.preventDefault(); if (!editingItem) return; try { setSavingItem(true); await apiFetch('/api/orders/' + editingItem.orderId + '/items/' + editingItem.item.id, { method: 'PATCH', body: JSON.stringify({ ...itemDraft, designId: itemDraft.designId ? Number(itemDraft.designId) : null }) }); setEditingItem(null); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر تعديل بند الطلبية'); } finally { setSavingItem(false); } };
+  const deleteOrderItem = async (orderId: number, item: OrderItemRow) => { if (!window.confirm('تأكيد حذف البند ' + item.productName + '؟ لن يتم الحذف إذا كان مرتبطًا بإنتاج أو قص أو حساب بنط.')) return; try { await apiFetch('/api/orders/' + orderId + '/items/' + item.id, { method: 'DELETE' }); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حذف بند الطلبية'); } };
 
   const startEditingOrder = (order: OrderRow) => {
     setEditingOrder(order);
@@ -260,6 +267,26 @@ export function OrdersView() {
           </div>
           <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingOrder(null)} className="px-3 py-2 border rounded-md">إلغاء</button><button disabled={savingEdit} type="submit" className="px-4 py-2 bg-teal-700 text-white rounded-md">{savingEdit ? 'جارٍ الحفظ...' : 'حفظ التعديلات'}</button></div>
           <p className="text-[11px] text-amber-700 dark:text-amber-400">التعديل هنا لبيانات الطلبية الأساسية فقط؛ بنودها المرتبطة بسجلات التشغيل لا يتم تغييرها من هذه الشاشة.</p>
+        </form>
+      )}
+
+      {editingItem && (
+        <form onSubmit={saveOrderItem} className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 rounded-lg p-5 space-y-3">
+          <h3 className="text-sm font-semibold">تعديل البند {editingItem.item.itemCode} — {editingItem.item.productName}</h3>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+            <label>اسم الصنف<input required value={itemDraft.productName} onChange={e => setItemDraft(p => ({...p, productName:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
+            <label>النوع<select value={itemDraft.carpetType} onChange={e => setItemDraft(p => ({...p, carpetType:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option>سجاد</option><option>موكيت</option><option>مشاية</option></select></label>
+            <label>العرض (سم)<input type="number" min="1" required value={itemDraft.widthCm} onChange={e => setItemDraft(p => ({...p, widthCm:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
+            <label>الطول (سم)<input type="number" min="1" required value={itemDraft.lengthCm} onChange={e => setItemDraft(p => ({...p, lengthCm:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
+            <label>الكثافة<input type="number" min="1" required value={itemDraft.densityPicks} onChange={e => setItemDraft(p => ({...p, densityPicks:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
+            <label>معامل المعادلة<input type="number" min="0.000001" step="any" required value={itemDraft.customFormulaFactor} onChange={e => setItemDraft(p => ({...p, customFormulaFactor:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
+            <label>الكمية<input type="number" min="1" required value={itemDraft.orderedQty} onChange={e => setItemDraft(p => ({...p, orderedQty:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
+            <label>الوحدة<select value={itemDraft.unit} onChange={e => setItemDraft(p => ({...p, unit:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="قطعة">قطعة</option><option value="متر">متر</option></select></label>
+            <label className="md:col-span-2">التصميم<select value={itemDraft.designId} onChange={e => setItemDraft(p => ({...p, designId:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="">بدون تصميم</option>{designs.map(d => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}</select></label>
+            <label className="md:col-span-2">ملاحظات<input value={itemDraft.notes} onChange={e => setItemDraft(p => ({...p, notes:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
+          </div>
+          <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingItem(null)} className="px-3 py-2 border rounded-md">إلغاء</button><button disabled={savingItem} type="submit" className="px-4 py-2 bg-teal-700 text-white rounded-md">{savingItem ? 'جارٍ الحفظ...' : 'حفظ البند'}</button></div>
+          <p className="text-[11px] text-amber-700">لو البند مرتبط بإنتاج أو قص أو حساب بنط، الخادم سيرفض التعديل حفاظًا على السجلات.</p>
         </form>
       )}
 
@@ -528,7 +555,7 @@ export function OrdersView() {
                     </td>
                     <td className="py-3 px-4 space-y-1">
                       {o.items.map((it) => (
-                        <div key={it.id} className="text-slate-700 dark:text-slate-300">
+                        <div key={it.id} className="text-slate-700 dark:text-slate-300 border-b border-slate-100 dark:border-slate-800 last:border-0 pb-2 mb-2">
                           <span className="font-medium">{it.productName}</span>
                           {it.design && <div className="mt-1 flex items-center gap-2 text-[11px] text-indigo-700 dark:text-indigo-300"><span>التصميم: {it.design.designCode} — {it.design.nameAr}</span>{it.design.previewPath?.startsWith('http') && <img src={it.design.previewPath} alt={it.design.nameAr} className="h-12 w-12 rounded border object-contain bg-white" />}</div>}
                           <span className="text-slate-400 mx-1.5">·</span>
@@ -537,7 +564,7 @@ export function OrdersView() {
                           <span className="font-mono tabular-nums text-teal-700 dark:text-teal-400 font-semibold">
                             {it.buntPerUnit} بنط/{it.unit}
                           </span>
-                          <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                          {hasPermission('orders.update') && !['delivered', 'cancelled'].includes(o.status) && <div className="mt-1 flex gap-2"><button type="button" onClick={() => startEditingItem(o.id, it)} className="text-[11px] text-teal-700 hover:underline">تعديل البند</button><button type="button" onClick={() => deleteOrderItem(o.id, it)} className="text-[11px] text-rose-700 hover:underline">حذف البند</button></div>}<div className="text-[11px] text-slate-500 font-mono tabular-nums">
                             {it.widthCm}×{it.lengthCm} سم · كثافة {it.densityPicks} · معامل {it.customFormulaFactor}
                           </div>
                         </div>
