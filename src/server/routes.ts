@@ -13,6 +13,7 @@ import {
   designs,
   employeeRoles,
   employees,
+  holidays,
   importBatches,
   importRows,
   inventoryTransactions,
@@ -801,12 +802,13 @@ apiRouter.get('/employees/reference', requireAuth, async (req: AuthRequest, res:
 
 apiRouter.get('/employees', requireAuth, requirePermission('employees.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allEmployees, allRoles, allShifts, allMachines, allAttendance] = await Promise.all([
+    const [allEmployees, allRoles, allShifts, allMachines, allAttendance, allHolidays] = await Promise.all([
       db.select().from(employees).orderBy(employees.id),
       db.select().from(employeeRoles),
       db.select().from(shifts),
       db.select().from(machines).orderBy(machines.machineNumber),
       db.select().from(attendanceRecords).orderBy(desc(attendanceRecords.id)).limit(100),
+      db.select().from(holidays).orderBy(desc(holidays.holidayDate)),
     ]);
     res.json({
       employees: allEmployees,
@@ -814,6 +816,7 @@ apiRouter.get('/employees', requireAuth, requirePermission('employees.view'), as
       shifts: allShifts,
       machines: allMachines,
       attendance: allAttendance,
+      holidays: allHolidays,
     });
   } catch (error) {
     console.error('Fetch employees failed:', error);
@@ -903,6 +906,51 @@ apiRouter.patch('/employees/:id', requireAuth, requirePermission('employees.upda
   } catch (error) {
     console.error('Update employee failed:', error);
     res.status(500).json({ error: 'تعذر تحديث بيانات الموظف' });
+  }
+});
+
+apiRouter.post('/holidays', requireAuth, requirePermission('attendance.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { holidayDate, nameAr, substituteDate, notes } = req.body || {};
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(holidayDate || '')) || !String(nameAr || '').trim()) {
+      return res.status(400).json({ error: 'تاريخ الإجازة واسمها مطلوبان' });
+    }
+    const [created] = await db.insert(holidays).values({
+      holidayDate: String(holidayDate),
+      nameAr: String(nameAr).trim(),
+      substituteDate: substituteDate ? String(substituteDate) : null,
+      notes: String(notes || ''),
+      createdByUid: req.authContext!.uid,
+    }).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'CREATE', tableName: 'holidays', recordId: created.id, summaryAr: 'إضافة إجازة: ' + created.nameAr, afterData: created });
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('Create holiday failed:', error);
+    res.status(500).json({ error: 'تعذر إضافة الإجازة' });
+  }
+});
+
+apiRouter.patch('/holidays/:id', requireAuth, requirePermission('attendance.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(holidays).where(eq(holidays.id, id));
+    if (!existing) return res.status(404).json({ error: 'الإجازة غير موجودة' });
+    const { holidayDate, nameAr, substituteDate, notes, isActive } = req.body || {};
+    if (holidayDate !== undefined && !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(holidayDate))) return res.status(400).json({ error: 'تاريخ الإجازة غير صالح' });
+    if (nameAr !== undefined && !String(nameAr).trim()) return res.status(400).json({ error: 'اسم الإجازة مطلوب' });
+    const [updated] = await db.update(holidays).set({
+      holidayDate: holidayDate !== undefined ? String(holidayDate) : existing.holidayDate,
+      nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
+      substituteDate: substituteDate !== undefined ? (substituteDate ? String(substituteDate) : null) : existing.substituteDate,
+      notes: notes !== undefined ? String(notes) : existing.notes,
+      isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
+      updatedAt: new Date(),
+    }).where(eq(holidays.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'holidays', recordId: id, summaryAr: 'تعديل الإجازة: ' + updated.nameAr, beforeData: existing, afterData: updated });
+    res.json(updated);
+  } catch (error) {
+    console.error('Update holiday failed:', error);
+    res.status(500).json({ error: 'تعذر تعديل الإجازة' });
   }
 });
 
