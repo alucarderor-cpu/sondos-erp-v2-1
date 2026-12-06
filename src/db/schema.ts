@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   doublePrecision,
   integer,
@@ -177,6 +178,33 @@ export const orderItems = pgTable('order_items', {
   unit: text('unit').notNull().default('قطعة'),
   buntPerUnit: doublePrecision('bunt_per_unit').notNull().default(0),
   notes: text('notes').default(''),
+});
+
+// التصميمات وربط كل تصميم ببند طلبية محدد
+export const designs = pgTable('designs', {
+  id: bigint('id', { mode: 'number' }).primaryKey(),
+  designCode: text('design_code').notNull(),
+  nameAr: text('name_ar').notNull(),
+  description: text('description').notNull().default(''),
+  storagePath: text('storage_path').notNull().default(''),
+  previewPath: text('preview_path').notNull().default(''),
+  fileName: text('file_name').notNull().default(''),
+  mimeType: text('mime_type').notNull().default(''),
+  status: text('status').notNull().default('active'),
+  notes: text('notes').notNull().default(''),
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+export const orderDesigns = pgTable('order_designs', {
+  id: bigint('id', { mode: 'number' }).primaryKey(),
+  orderId: integer('order_id').notNull().references(() => orders.id),
+  orderItemId: integer('order_item_id').references(() => orderItems.id),
+  designId: bigint('design_id', { mode: 'number' }).notNull().references(() => designs.id),
+  notes: text('notes').notNull().default(''),
+  linkedByUid: text('linked_by_uid'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
 // 4. الإنتاج والنسج والبنط والقص (Production, Bunt, Cutting)
