@@ -251,8 +251,13 @@ apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (
       previewPath: designs.previewPath, fileName: designs.fileName,
       mimeType: designs.mimeType, status: designs.status,
     }).from(designs).where(eq(designs.status, 'active')).orderBy(desc(designs.id));
+    const linkedCustomers = await db.select({ designId: orderDesigns.designId, customerId: orders.customerId })
+      .from(orderDesigns).innerJoin(orders, eq(orderDesigns.orderId, orders.id));
+    const customerByDesign = new Map<number, number>();
+    for (const link of linkedCustomers) if (!customerByDesign.has(link.designId)) customerByDesign.set(link.designId, link.customerId);
     const withPreviews = await Promise.all(rows.map(async (row) => ({
-      ...row, previewPath: row.storagePath ? await createDesignSignedUrl(row.storagePath) : row.previewPath,
+      ...row, linkedCustomerId: customerByDesign.get(row.id) ?? null,
+      previewPath: row.storagePath ? await createDesignSignedUrl(row.storagePath) : row.previewPath,
     })));
     res.json(withPreviews);
   } catch (error) {
