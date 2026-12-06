@@ -182,7 +182,7 @@ export const orderItems = pgTable('order_items', {
 
 // التصميمات وربط كل تصميم ببند طلبية محدد
 export const designs = pgTable('designs', {
-  id: bigint('id', { mode: 'number' }).primaryKey(),
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   designCode: text('design_code').notNull(),
   nameAr: text('name_ar').notNull(),
   description: text('description').notNull().default(''),
@@ -198,7 +198,7 @@ export const designs = pgTable('designs', {
 });
 
 export const orderDesigns = pgTable('order_designs', {
-  id: bigint('id', { mode: 'number' }).primaryKey(),
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   orderId: integer('order_id').notNull().references(() => orders.id),
   orderItemId: integer('order_item_id').references(() => orderItems.id),
   designId: bigint('design_id', { mode: 'number' }).notNull().references(() => designs.id),
