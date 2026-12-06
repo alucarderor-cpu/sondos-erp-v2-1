@@ -2096,7 +2096,11 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       };
       existing.entriesCount += 1;
       existing.machineIds.add(entry.machineId);
-      existing.totalHours += Number(part.hoursWorked || 0) + Number(part.overtimeHours || 0);
+      // Net productive time excludes this machine/shift's recorded downtime.
+      // Keep worker summary and daily detail on the same denominator.
+      const grossHours = Number(part.hoursWorked || 0) + Number(part.overtimeHours || 0);
+      const netHours = Math.max(0, grossHours - Number(entry.downtimeMinutes || 0) / 60);
+      existing.totalHours += netHours;
       existing.overtimeHours += Number(part.overtimeHours || 0);
       existing.attributedQuantity += Number(part.attributedQuantity || 0);
       existing.attributedBunt += Number(part.attributedBunt || 0);
