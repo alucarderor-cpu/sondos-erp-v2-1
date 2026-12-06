@@ -1,0 +1,1877 @@
+import { Router } from 'express';
+import type { Response } from 'express';
+import { desc, eq, inArray, sql } from 'drizzle-orm';
+import { db } from '../db/index.ts';
+import {
+  appRoles,
+  attendanceRecords,
+  auditLogs,
+  buntCalculations,
+  customers,
+  cuttingEntries,
+  downtimeReasons,
+  employeeRoles,
+  employees,
+  importBatches,
+  importRows,
+  inventoryTransactions,
+  machines,
+  orderItems,
+  orders,
+  permissions,
+  productionEntries,
+  productionParticipants,
+  profiles,
+  purchaseOrderItems,
+  purchaseOrders,
+  rawMaterials,
+  rolePermissions,
+  shifts,
+  suppliers,
+  userRoles,
+  warehouses,
+} from '../db/schema.ts';
+import { writeAuditLog } from '../db/audit.ts';
+import { requireAuth, requirePermission } from '../middleware/auth.ts';
+import type { AuthRequest } from '../middleware/auth.ts';
+import { APP_ROLES } from '../shared/rbac.ts';
+import type { RoleCode } from '../shared/rbac.ts';
+
+export const apiRouter = Router();
+
+function computeBuntPerUnit(widthCm: number, lengthCm: number, densityPicks: number, factor: number): number {
+  const val = (widthCm * lengthCm * densityPicks * factor) / 1000;
+  return Number(val.toFixed(4));
+}
+
+// 1. Auth Profile & Session Info
+apiRouter.get('/me', requireAuth, async (req: AuthRequest, res: Response) => {
+  res.json({
+    user: req.authContext,
+    roles: APP_ROLES,
+  });
+});
+
+// 2. Dashboard Overview
+apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [allMachines, allShifts, allProd, allBunt, allOrders, allMaterials, allAudit] = await Promise.all([
+      db.select().from(machines).orderBy(machines.machineNumber),
+      db.select().from(shifts).orderBy(shifts.code),
+      db.select().from(productionEntries).orderBy(desc(productionEntries.id)),
+      db.select().from(buntCalculations).orderBy(desc(buntCalculations.id)),
+      db.select().from(orders).orderBy(desc(orders.id)),
+      db.select().from(rawMaterials),
+      db.select().from(auditLogs).orderBy(desc(auditLogs.id)).limit(8),
+    ]);
+
+    const nonReversedProd = allProd.filter((p) => p.status !== 'reversed');
+    const totalProduced = nonReversedProd.reduce((sum, p) => sum + Number(p.quantityProduced || 0), 0);
+    const approvedProdCount = nonReversedProd.filter((p) => p.status === 'approved').length;
+    const pendingApprovalCount = nonReversedProd.filter((p) => p.status === 'ready_for_approval').length;
+    const duplicateFlaggedCount = nonReversedProd.filter((p) => p.isDuplicateCandidate).length;
+    const totalApprovedBunt = allBunt
+      .filter((b) => b.status === 'approved')
+      .reduce((sum, b) => sum + Number(b.calculatedBunt || 0), 0);
+    const lowStockMaterials = allMaterials.filter((m) => Number(m.currentStock) <= Number(m.minStockLevel));
+    const activeMachines = allMachines.filter((m) => m.status === 'active');
+
+    res.json({
+      kpis: {
+        totalProduced: Number(totalProduced.toFixed(2)),
+        totalApprovedBunt: Number(totalApprovedBunt.toFixed(2)),
+        activeMachinesCount: activeMachines.length,
+        totalMachinesCount: allMachines.length,
+        pendingApprovalCount,
+        approvedProdCount,
+        duplicateFlaggedCount,
+        activeOrdersCount: allOrders.filter((o) => !['delivered', 'cancelled'].includes(o.status)).length,
+        lowStockCount: lowStockMaterials.length,
+      },
+      machines: allMachines,
+      shifts: allShifts,
+      recentProduction: nonReversedProd.slice(0, 6),
+      lowStockMaterials,
+      recentAudit: allAudit,
+    });
+  } catch (error) {
+    console.error('Dashboard error:', error);
+    res.status(500).json({ error: 'تعذر تحميل بيانات لوحة التحكم' });
+  }
+});
+
+// 3. Customers & Orders
+apiRouter.get('/customers', requireAuth, requirePermission('customers.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const rows = await db.select().from(customers).orderBy(desc(customers.id));
+    res.json(rows);
+  } catch (error) {
+    console.error('Fetch customers failed:', error);
+    res.status(500).json({ error: 'تعذر جلب العملاء' });
+  }
+});
+
+apiRouter.post('/customers', requireAuth, requirePermission('customers.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { nameAr, phone, email, address, notes } = req.body;
+    if (!nameAr || !String(nameAr).trim()) {
+      return res.status(400).json({ error: 'اسم العميل مطلوب' });
+    }
+    const code = `CUS-${Date.now().toString().slice(-5)}`;
+    const inserted = await db
+      .insert(customers)
+      .values({
+        code,
+        nameAr: String(nameAr).trim(),
+        phone: String(phone || ''),
+        email: String(email || ''),
+        address: String(address || ''),
+        notes: String(notes || ''),
+      })
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CREATE',
+      tableName: 'customers',
+      recordId: inserted[0]!.id,
+      summaryAr: `إضافة عميل جديد: ${inserted[0]!.nameAr}`,
+      afterData: inserted[0],
+    });
+
+    res.status(201).json(inserted[0]);
+  } catch (error) {
+    console.error('Create customer failed:', error);
+    res.status(500).json({ error: 'تعذر إضافة العميل' });
+  }
+});
+
+apiRouter.patch('/customers/:id', requireAuth, requirePermission('customers.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = await db.select().from(customers).where(eq(customers.id, id));
+    if (!existing[0]) return res.status(404).json({ error: 'العميل غير موجود' });
+
+    const { nameAr, phone, email, address, isActive, notes } = req.body;
+    const updated = await db
+      .update(customers)
+      .set({
+        nameAr: nameAr !== undefined ? String(nameAr).trim() : existing[0].nameAr,
+        phone: phone !== undefined ? String(phone) : existing[0].phone,
+        email: email !== undefined ? String(email) : existing[0].email,
+        address: address !== undefined ? String(address) : existing[0].address,
+        isActive: isActive !== undefined ? Boolean(isActive) : existing[0].isActive,
+        notes: notes !== undefined ? String(notes) : existing[0].notes,
+      })
+      .where(eq(customers.id, id))
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'UPDATE',
+      tableName: 'customers',
+      recordId: id,
+      summaryAr: `تحديث بيانات العميل: ${updated[0]!.nameAr}`,
+      beforeData: existing[0],
+      afterData: updated[0],
+    });
+
+    res.json(updated[0]);
+  } catch (error) {
+    console.error('Update customer failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث العميل' });
+  }
+});
+
+apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [allOrders, allItems, allCustomers] = await Promise.all([
+      db.select().from(orders).orderBy(desc(orders.id)),
+      db.select().from(orderItems),
+      db.select({ id: customers.id, nameAr: customers.nameAr, code: customers.code }).from(customers),
+    ]);
+    const custMap = new Map(allCustomers.map((c) => [c.id, c]));
+    const enriched = allOrders.map((o) => ({
+      ...o,
+      customerName: custMap.get(o.customerId)?.nameAr ?? 'عميل',
+      items: allItems.filter((i) => i.orderId === o.id),
+    }));
+    res.json({ orders: enriched, customers: allCustomers });
+  } catch (error) {
+    console.error('Fetch orders failed:', error);
+    res.status(500).json({ error: 'تعذر جلب الطلبيات' });
+  }
+});
+
+apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { customerId, orderDate, dueDate, notes, items } = req.body;
+    if (!customerId || !orderDate || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'يرجى تحديد العميل والتاريخ وبند واحد على الأقل' });
+    }
+    const orderNumber = `ORD-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+    const created = await db.transaction(async (tx) => {
+      const [ord] = await tx
+        .insert(orders)
+        .values({
+          orderNumber,
+          customerId: Number(customerId),
+          orderDate: String(orderDate),
+          dueDate: String(dueDate || ''),
+          status: 'confirmed',
+          notes: String(notes || ''),
+          createdByUid: req.authContext!.uid,
+        })
+        .returning();
+
+      const itemRows = items.map((it: Record<string, unknown>, idx: number) => {
+        const widthCm = Number(it.widthCm || 200);
+        const lengthCm = Number(it.lengthCm || 300);
+        const densityPicks = Number(it.densityPicks || 48);
+        const factor = Number(it.customFormulaFactor || 0.0005);
+        const buntPerUnit = computeBuntPerUnit(widthCm, lengthCm, densityPicks, factor);
+        return {
+          orderId: ord!.id,
+          itemCode: `ITM-${String(idx + 1).padStart(2, '0')}`,
+          productName: String(it.productName || 'صنف سجاد'),
+          carpetType: String(it.carpetType || 'سجاد'),
+          widthCm,
+          lengthCm,
+          densityPicks,
+          customFormulaFactor: factor,
+          customFormulaLabel: `(${widthCm} × ${lengthCm} × ${densityPicks} × ${factor}) ÷ 1000 = ${buntPerUnit}`,
+          orderedQty: Number(it.orderedQty || 1),
+          unit: String(it.unit || 'قطعة'),
+          buntPerUnit,
+          notes: String(it.notes || ''),
+        };
+      });
+
+      const insertedItems = await tx.insert(orderItems).values(itemRows).returning();
+      return { ...ord!, items: insertedItems };
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CREATE',
+      tableName: 'orders',
+      recordId: created.id,
+      summaryAr: `إنشاء طلبية جديدة ${created.orderNumber} مع معادلات البنط`,
+      afterData: created,
+    });
+
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('Create order failed:', error);
+    res.status(500).json({ error: 'تعذر إنشاء الطلبية' });
+  }
+});
+
+apiRouter.patch('/orders/:id/status', requireAuth, requirePermission('orders.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const { status, notes } = req.body;
+    const validStatuses = ['draft', 'confirmed', 'in_production', 'cutting', 'ready', 'delivered', 'cancelled'];
+    if (!validStatuses.includes(status)) {
+      return res.status(400).json({ error: 'حالة الطلبية غير صالحة' });
+    }
+    const existing = await db.select().from(orders).where(eq(orders.id, id));
+    if (!existing[0]) return res.status(404).json({ error: 'الطلبية غير موجودة' });
+
+    const updated = await db
+      .update(orders)
+      .set({
+        status,
+        notes: notes !== undefined ? String(notes) : existing[0].notes,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, id))
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'STATUS_CHANGE',
+      tableName: 'orders',
+      recordId: id,
+      summaryAr: `تغيير حالة الطلبية ${existing[0].orderNumber} إلى ${status}`,
+      beforeData: existing[0],
+      afterData: updated[0],
+    });
+
+    res.json(updated[0]);
+  } catch (error) {
+    console.error('Order status change failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث حالة الطلبية' });
+  }
+});
+
+// 4. Machines, Shifts & Downtime Reasons
+apiRouter.get('/machines', requireAuth, requirePermission('machines.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [allMachines, allShifts, allReasons] = await Promise.all([
+      db.select().from(machines).orderBy(machines.machineNumber),
+      db.select().from(shifts).orderBy(shifts.code),
+      db.select().from(downtimeReasons).orderBy(downtimeReasons.id),
+    ]);
+    res.json({ machines: allMachines, shifts: allShifts, downtimeReasons: allReasons });
+  } catch (error) {
+    console.error('Fetch machines failed:', error);
+    res.status(500).json({ error: 'تعذر جلب الماكينات والورديات' });
+  }
+});
+
+apiRouter.patch('/machines/:id', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = await db.select().from(machines).where(eq(machines.id, id));
+    if (!existing[0]) return res.status(404).json({ error: 'الماكينة غير موجودة' });
+
+    const { status, model, maxWidthCm, notes } = req.body;
+    const updated = await db
+      .update(machines)
+      .set({
+        status: status || existing[0].status,
+        model: model !== undefined ? String(model) : existing[0].model,
+        maxWidthCm: maxWidthCm !== undefined ? Number(maxWidthCm) : existing[0].maxWidthCm,
+        notes: notes !== undefined ? String(notes) : existing[0].notes,
+        updatedAt: new Date(),
+      })
+      .where(eq(machines.id, id))
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'UPDATE',
+      tableName: 'machines',
+      recordId: id,
+      summaryAr: `تحديث حالة الماكينة ${existing[0].machineNumber} إلى ${updated[0]!.status}`,
+      beforeData: existing[0],
+      afterData: updated[0],
+    });
+
+    res.json(updated[0]);
+  } catch (error) {
+    console.error('Update machine failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث بيانات الماكينة' });
+  }
+});
+
+apiRouter.patch('/shifts/:id', requireAuth, requirePermission('shifts.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = await db.select().from(shifts).where(eq(shifts.id, id));
+    if (!existing[0]) return res.status(404).json({ error: 'الوردية غير موجودة' });
+
+    const { durationHours, targetBunt, startTime, endTime } = req.body;
+    const updated = await db
+      .update(shifts)
+      .set({
+        durationHours: durationHours !== undefined ? Number(durationHours) : existing[0].durationHours,
+        targetBunt: targetBunt !== undefined ? Number(targetBunt) : existing[0].targetBunt,
+        startTime: startTime || existing[0].startTime,
+        endTime: endTime || existing[0].endTime,
+      })
+      .where(eq(shifts.id, id))
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'UPDATE',
+      tableName: 'shifts',
+      recordId: id,
+      summaryAr: `تحديث إعدادات ${existing[0].nameAr}`,
+      beforeData: existing[0],
+      afterData: updated[0],
+    });
+
+    res.json(updated[0]);
+  } catch (error) {
+    console.error('Update shift failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث الوردية' });
+  }
+});
+
+apiRouter.post('/downtime-reasons', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { nameAr, category } = req.body;
+    if (!nameAr || !String(nameAr).trim()) return res.status(400).json({ error: 'اسم سبب التوقف مطلوب' });
+    const code = `DT-${Date.now().toString().slice(-4)}`;
+    const inserted = await db
+      .insert(downtimeReasons)
+      .values({ code, nameAr: String(nameAr).trim(), category: String(category || 'mechanical') })
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CREATE',
+      tableName: 'downtime_reasons',
+      recordId: inserted[0]!.id,
+      summaryAr: `إضافة سبب توقف جديد: ${inserted[0]!.nameAr}`,
+      afterData: inserted[0],
+    });
+
+    res.status(201).json(inserted[0]);
+  } catch (error) {
+    console.error('Create downtime reason failed:', error);
+    res.status(500).json({ error: 'تعذر إضافة سبب التوقف' });
+  }
+});
+
+// 5. Employees & Attendance
+apiRouter.get('/employees/reference', requireAuth, async (req: AuthRequest, res: Response) => {
+  const perms = req.authContext!.permissions;
+  if (!perms.includes('production.view') && !perms.includes('cutting.view') && !perms.includes('employees.view')) {
+    return res.status(403).json({ error: 'غير مصرح بالوصول لقائمة الطاقم' });
+  }
+  try {
+    const list = await db
+      .select({ id: employees.id, code: employees.code, fullName: employees.fullName, roleType: employees.roleType, isActive: employees.isActive })
+      .from(employees)
+      .orderBy(employees.id);
+    res.json(list);
+  } catch (error) {
+    console.error('Fetch employee reference failed:', error);
+    res.status(500).json({ error: 'تعذر جلب الموظفين' });
+  }
+});
+
+apiRouter.get('/employees', requireAuth, requirePermission('employees.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [allEmployees, allRoles, allShifts, allMachines, allAttendance] = await Promise.all([
+      db.select().from(employees).orderBy(employees.id),
+      db.select().from(employeeRoles),
+      db.select().from(shifts),
+      db.select().from(machines).orderBy(machines.machineNumber),
+      db.select().from(attendanceRecords).orderBy(desc(attendanceRecords.id)).limit(100),
+    ]);
+    res.json({
+      employees: allEmployees,
+      employeeRoles: allRoles,
+      shifts: allShifts,
+      machines: allMachines,
+      attendance: allAttendance,
+    });
+  } catch (error) {
+    console.error('Fetch employees failed:', error);
+    res.status(500).json({ error: 'تعذر جلب بيانات الموظفين والحضور' });
+  }
+});
+
+apiRouter.post('/employees', requireAuth, requirePermission('employees.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { fullName, roleType, phone, defaultShiftId, notes } = req.body;
+    const exactName = String(fullName || '').trim();
+    if (!exactName) return res.status(400).json({ error: 'الاسم الكامل مطلوب' });
+
+    const existingExact = await db.select().from(employees).where(eq(employees.fullName, exactName));
+    if (existingExact[0]) {
+      return res.status(409).json({ error: 'يوجد موظف مسجل بهذا الاسم المطابق تمامًا بالفعل' });
+    }
+
+    const roleRows = await db.select().from(employeeRoles).where(eq(employeeRoles.code, String(roleType || 'weaver')));
+    const code = `EMP-${Date.now().toString().slice(-5)}`;
+    const inserted = await db
+      .insert(employees)
+      .values({
+        code,
+        fullName: exactName,
+        roleId: roleRows[0]?.id ?? null,
+        roleType: String(roleType || 'weaver'),
+        phone: String(phone || ''),
+        defaultShiftId: defaultShiftId ? Number(defaultShiftId) : null,
+        notes: String(notes || ''),
+      })
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CREATE',
+      tableName: 'employees',
+      recordId: inserted[0]!.id,
+      summaryAr: `إضافة موظف جديد: ${inserted[0]!.fullName}`,
+      afterData: inserted[0],
+    });
+
+    res.status(201).json(inserted[0]);
+  } catch (error) {
+    console.error('Create employee failed:', error);
+    res.status(500).json({ error: 'تعذر إضافة الموظف' });
+  }
+});
+
+apiRouter.patch('/employees/:id', requireAuth, requirePermission('employees.update'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = await db.select().from(employees).where(eq(employees.id, id));
+    if (!existing[0]) return res.status(404).json({ error: 'الموظف غير موجود' });
+
+    const { roleType, phone, defaultShiftId, isActive, notes } = req.body;
+    const updated = await db
+      .update(employees)
+      .set({
+        roleType: roleType || existing[0].roleType,
+        phone: phone !== undefined ? String(phone) : existing[0].phone,
+        defaultShiftId: defaultShiftId !== undefined ? (defaultShiftId ? Number(defaultShiftId) : null) : existing[0].defaultShiftId,
+        isActive: isActive !== undefined ? Boolean(isActive) : existing[0].isActive,
+        notes: notes !== undefined ? String(notes) : existing[0].notes,
+      })
+      .where(eq(employees.id, id))
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'UPDATE',
+      tableName: 'employees',
+      recordId: id,
+      summaryAr: `تحديث بيانات الموظف: ${existing[0].fullName}`,
+      beforeData: existing[0],
+      afterData: updated[0],
+    });
+
+    res.json(updated[0]);
+  } catch (error) {
+    console.error('Update employee failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث بيانات الموظف' });
+  }
+});
+
+apiRouter.post('/attendance', requireAuth, requirePermission('attendance.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { employeeId, workDate, shiftId, machineId, transferredFromMachineId, status, regularHours, overtimeHours, downtimeMinutes, notes } = req.body;
+    if (!employeeId || !workDate || !shiftId) {
+      return res.status(400).json({ error: 'الموظف والتاريخ والوردية حقول مطلوبة' });
+    }
+    const inserted = await db
+      .insert(attendanceRecords)
+      .values({
+        employeeId: Number(employeeId),
+        workDate: String(workDate),
+        shiftId: Number(shiftId),
+        machineId: machineId ? Number(machineId) : null,
+        transferredFromMachineId: transferredFromMachineId ? Number(transferredFromMachineId) : null,
+        status: String(status || 'present'),
+        regularHours: Number(regularHours ?? 8),
+        overtimeHours: Number(overtimeHours ?? 0),
+        downtimeMinutes: Number(downtimeMinutes ?? 0),
+        notes: String(notes || ''),
+        createdByUid: req.authContext!.uid,
+      })
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CREATE',
+      tableName: 'attendance_records',
+      recordId: inserted[0]!.id,
+      summaryAr: `تسجيل حضور وردية بتاريخ ${workDate}`,
+      afterData: inserted[0],
+    });
+
+    res.status(201).json(inserted[0]);
+  } catch (error) {
+    console.error('Create attendance failed:', error);
+    res.status(500).json({ error: 'تعذر تسجيل الحضور' });
+  }
+});
+
+// 6. Production & Weaving (with 4-Condition Completion Gate, Equal Split, Duplicate Detection, Approval & Reversal)
+apiRouter.get('/production', requireAuth, requirePermission('production.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [entries, participants, allMachines, allShifts, allOrders, allItems, allReasons, allEmployees] = await Promise.all([
+      db.select().from(productionEntries).orderBy(desc(productionEntries.id)),
+      db.select().from(productionParticipants),
+      db.select().from(machines).orderBy(machines.machineNumber),
+      db.select().from(shifts).orderBy(shifts.code),
+      db.select().from(orders),
+      db.select().from(orderItems),
+      db.select().from(downtimeReasons),
+      db.select({ id: employees.id, code: employees.code, fullName: employees.fullName, roleType: employees.roleType }).from(employees),
+    ]);
+
+    const empMap = new Map(allEmployees.map((e) => [e.id, e]));
+    const machineMap = new Map(allMachines.map((m) => [m.id, m]));
+    const shiftMap = new Map(allShifts.map((s) => [s.id, s]));
+    const orderMap = new Map(allOrders.map((o) => [o.id, o]));
+    const itemMap = new Map(allItems.map((i) => [i.id, i]));
+    const reasonMap = new Map(allReasons.map((r) => [r.id, r]));
+
+    const enriched = entries.map((e) => {
+      const entryParticipants = participants
+        .filter((p) => p.productionEntryId === e.id)
+        .map((p) => ({
+          ...p,
+          employeeName: empMap.get(p.employeeId)?.fullName ?? 'غير معروف',
+        }));
+
+      const criteria = {
+        hasQuantity: Number(e.quantityProduced) > 0,
+        hasOrderLink: Boolean(e.orderId && e.orderItemId),
+        hasCrew: entryParticipants.length > 0,
+        hasHours: Number(e.operatingHours) > 0,
+      };
+
+      return {
+        ...e,
+        machineNumber: machineMap.get(e.machineId)?.machineNumber ?? '',
+        shiftName: shiftMap.get(e.shiftId)?.nameAr ?? '',
+        orderNumber: e.orderId ? orderMap.get(e.orderId)?.orderNumber ?? '' : '',
+        productName: e.orderItemId ? itemMap.get(e.orderItemId)?.productName ?? '' : '',
+        buntPerUnit: e.orderItemId ? itemMap.get(e.orderItemId)?.buntPerUnit ?? 0 : 0,
+        downtimeReasonName: e.downtimeReasonId ? reasonMap.get(e.downtimeReasonId)?.nameAr ?? '' : '',
+        participants: entryParticipants,
+        criteria,
+      };
+    });
+
+    res.json({
+      entries: enriched,
+      machines: allMachines,
+      shifts: allShifts,
+      orders: allOrders.map((o) => ({ ...o, items: allItems.filter((i) => i.orderId === o.id) })),
+      downtimeReasons: allReasons,
+      employees: allEmployees,
+    });
+  } catch (error) {
+    console.error('Fetch production failed:', error);
+    res.status(500).json({ error: 'تعذر جلب سجلات الإنتاج' });
+  }
+});
+
+apiRouter.post('/production', requireAuth, requirePermission('production.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const {
+      productionDate,
+      machineId,
+      shiftId,
+      orderId,
+      orderItemId,
+      quantityProduced,
+      operatingHours,
+      downtimeMinutes,
+      downtimeReasonId,
+      notes,
+      participants,
+    } = req.body;
+
+    if (!productionDate || !machineId || !shiftId) {
+      return res.status(400).json({ error: 'التاريخ والماكينة والوردية حقول أساسية مطلوبة' });
+    }
+
+    const [machineRow] = await db.select().from(machines).where(eq(machines.id, Number(machineId)));
+    const [shiftRow] = await db.select().from(shifts).where(eq(shifts.id, Number(shiftId)));
+    if (!machineRow || !shiftRow) {
+      return res.status(400).json({ error: 'الماكينة أو الوردية المحددة غير موجودة' });
+    }
+
+    const duplicateGroupKey = `${productionDate}|${machineRow.machineNumber}|${shiftRow.code}`;
+    const existingSameGroup = await db
+      .select()
+      .from(productionEntries)
+      .where(eq(productionEntries.duplicateGroupKey, duplicateGroupKey));
+    const activeSameGroup = existingSameGroup.filter((r) => r.status !== 'reversed');
+    const isDuplicateCandidate = activeSameGroup.length > 0;
+
+    const qty = Number(quantityProduced || 0);
+    const opHours = Number(operatingHours || 0);
+    const crewList: Array<{ employeeId: number; participantRole: string; hoursWorked: number; overtimeHours: number }> =
+      Array.isArray(participants) ? participants : [];
+
+    let unit = 'قطعة';
+    let buntPerUnit = 0;
+    if (orderItemId) {
+      const [itemRow] = await db.select().from(orderItems).where(eq(orderItems.id, Number(orderItemId)));
+      if (itemRow) {
+        unit = itemRow.unit;
+        buntPerUnit = itemRow.buntPerUnit;
+      }
+    }
+
+    const all4Met = qty > 0 && Boolean(orderId && orderItemId) && crewList.length > 0 && opHours > 0;
+    const status = all4Met ? 'ready_for_approval' : 'draft';
+    const entryNumber = `PRD-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
+
+    const created = await db.transaction(async (tx) => {
+      if (isDuplicateCandidate) {
+        const idsToFlag = activeSameGroup.map((r) => r.id);
+        await tx
+          .update(productionEntries)
+          .set({ isDuplicateCandidate: true })
+          .where(inArray(productionEntries.id, idsToFlag));
+      }
+
+      const [entry] = await tx
+        .insert(productionEntries)
+        .values({
+          entryNumber,
+          productionDate: String(productionDate),
+          machineId: Number(machineId),
+          shiftId: Number(shiftId),
+          orderId: orderId ? Number(orderId) : null,
+          orderItemId: orderItemId ? Number(orderItemId) : null,
+          quantityProduced: qty,
+          unit,
+          operatingHours: opHours,
+          downtimeMinutes: Number(downtimeMinutes || 0),
+          downtimeReasonId: downtimeReasonId ? Number(downtimeReasonId) : null,
+          status,
+          isDuplicateCandidate,
+          duplicateGroupKey,
+          notes: String(notes || ''),
+          createdByUid: req.authContext!.uid,
+        })
+        .returning();
+
+      if (crewList.length > 0) {
+        const n = crewList.length;
+        const shareRatio = Number((1 / n).toFixed(4));
+        const totalBunt = qty * buntPerUnit;
+        const participantRows = crewList.map((p) => ({
+          productionEntryId: entry!.id,
+          employeeId: Number(p.employeeId),
+          participantRole: String(p.participantRole || 'weaver'),
+          hoursWorked: Number(p.hoursWorked || opHours || shiftRow.durationHours),
+          overtimeHours: Number(p.overtimeHours || 0),
+          shareRatio,
+          attributedQuantity: Number((qty / n).toFixed(3)),
+          attributedBunt: Number((totalBunt / n).toFixed(3)),
+        }));
+        await tx.insert(productionParticipants).values(participantRows);
+      }
+
+      return entry!;
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CREATE',
+      tableName: 'production_entries',
+      recordId: created.id,
+      summaryAr: `تسجيل إنتاج ${created.entryNumber} (ماكينة ${machineRow.machineNumber} - ${shiftRow.nameAr})${isDuplicateCandidate ? ' [تنبيه تكرار للمراجعة]' : ''}`,
+      afterData: created,
+    });
+
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('Create production failed:', error);
+    res.status(500).json({ error: 'تعذر حفظ سجل الإنتاج' });
+  }
+});
+
+// Dedicated Approve Function (approve_production_entry)
+apiRouter.post('/production/:id/approve', requireAuth, requirePermission('production.approve'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [entry] = await db.select().from(productionEntries).where(eq(productionEntries.id, id));
+    if (!entry) return res.status(404).json({ error: 'سجل الإنتاج غير موجود' });
+    if (entry.status === 'approved') return res.status(400).json({ error: 'السجل معتمد بالفعل' });
+    if (entry.status === 'reversed') return res.status(400).json({ error: 'لا يمكن اعتماد سجل معكوس' });
+
+    const crew = await db.select().from(productionParticipants).where(eq(productionParticipants.productionEntryId, id));
+
+    const missing: string[] = [];
+    if (!(Number(entry.quantityProduced) > 0)) missing.push('الكمية المنتجة');
+    if (!entry.orderId || !entry.orderItemId) missing.push('الربط بطلبية وبند محدد');
+    if (crew.length === 0) missing.push('طاقم النساجين والمساعدين');
+    if (!(Number(entry.operatingHours) > 0)) missing.push('ساعات التشغيل للوردية');
+
+    if (missing.length > 0) {
+      return res.status(400).json({
+        error: `لا يمكن اعتماد السجل قبل استيفاء الشروط الأربعة: ${missing.join('، ')}`,
+      });
+    }
+
+    const [itemRow] = await db.select().from(orderItems).where(eq(orderItems.id, entry.orderItemId!));
+    if (!itemRow) return res.status(400).json({ error: 'بند الطلبية غير موجود' });
+
+    const updated = await db.transaction(async (tx) => {
+      const [approved] = await tx
+        .update(productionEntries)
+        .set({
+          status: 'approved',
+          approvedByUid: req.authContext!.uid,
+          approvedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(productionEntries.id, id))
+        .returning();
+
+      // Auto-create Bunt calculation draft if not exists
+      const existingBunt = await tx
+        .select()
+        .from(buntCalculations)
+        .where(eq(buntCalculations.productionEntryId, id));
+
+      if (existingBunt.length === 0) {
+        const calcBunt = Number((entry.quantityProduced * itemRow.buntPerUnit).toFixed(3));
+        await tx.insert(buntCalculations).values({
+          calculationNumber: `BNT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`,
+          productionEntryId: id,
+          orderItemId: itemRow.id,
+          widthCm: itemRow.widthCm,
+          lengthCm: itemRow.lengthCm,
+          densityPicks: itemRow.densityPicks,
+          formulaFactor: itemRow.customFormulaFactor,
+          quantityProduced: entry.quantityProduced,
+          calculatedBunt: calcBunt,
+          status: 'draft',
+          createdByUid: req.authContext!.uid,
+        });
+      }
+
+      return approved!;
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'APPROVE_PRODUCTION',
+      tableName: 'production_entries',
+      recordId: id,
+      summaryAr: `اعتماد سجل الإنتاج ${entry.entryNumber}`,
+      beforeData: entry,
+      afterData: updated,
+    });
+
+    res.json(updated);
+  } catch (error) {
+    console.error('Approve production failed:', error);
+    res.status(500).json({ error: 'تعذر اعتماد سجل الإنتاج' });
+  }
+});
+
+// Reversal / Correction instead of Hard Delete
+apiRouter.post('/production/:id/reverse', requireAuth, requirePermission('production.update'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const { correctionReason } = req.body;
+    if (!correctionReason || !String(correctionReason).trim()) {
+      return res.status(400).json({ error: 'يجب إدخال سبب التصحيح/العكس لتوثيق الحركة' });
+    }
+
+    const [entry] = await db.select().from(productionEntries).where(eq(productionEntries.id, id));
+    if (!entry) return res.status(404).json({ error: 'السجل غير موجود' });
+    if (entry.status === 'reversed') return res.status(400).json({ error: 'تم عكس هذا السجل مسبقًا' });
+
+    const result = await db.transaction(async (tx) => {
+      const [reversedOrig] = await tx
+        .update(productionEntries)
+        .set({
+          status: 'reversed',
+          correctionReason: String(correctionReason).trim(),
+          updatedAt: new Date(),
+        })
+        .where(eq(productionEntries.id, id))
+        .returning();
+
+      const [reversalEntry] = await tx
+        .insert(productionEntries)
+        .values({
+          entryNumber: `REV-${entry.entryNumber}`,
+          productionDate: entry.productionDate,
+          machineId: entry.machineId,
+          shiftId: entry.shiftId,
+          orderId: entry.orderId,
+          orderItemId: entry.orderItemId,
+          quantityProduced: -Number(entry.quantityProduced),
+          unit: entry.unit,
+          operatingHours: 0,
+          downtimeMinutes: 0,
+          status: 'reversed',
+          reversalOfId: entry.id,
+          correctionReason: String(correctionReason).trim(),
+          notes: `حركة عكسية موثقة للسجل ${entry.entryNumber}`,
+          createdByUid: req.authContext!.uid,
+        })
+        .returning();
+
+      return { original: reversedOrig, reversal: reversalEntry };
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'REVERSE_PRODUCTION',
+      tableName: 'production_entries',
+      recordId: id,
+      summaryAr: `عكس سجل الإنتاج ${entry.entryNumber} — السبب: ${correctionReason}`,
+      beforeData: entry,
+      afterData: result,
+    });
+
+    res.json(result);
+  } catch (error) {
+    console.error('Reverse production failed:', error);
+    res.status(500).json({ error: 'تعذر تنفيذ الحركة العكسية' });
+  }
+});
+
+// 7. Bunt Calculations (Dedicated review & approve workflow)
+apiRouter.get('/bunt', requireAuth, requirePermission('bunt.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [calcs, prod, items, allOrders] = await Promise.all([
+      db.select().from(buntCalculations).orderBy(desc(buntCalculations.id)),
+      db.select().from(productionEntries),
+      db.select().from(orderItems),
+      db.select().from(orders),
+    ]);
+    const prodMap = new Map(prod.map((p) => [p.id, p]));
+    const itemMap = new Map(items.map((i) => [i.id, i]));
+    const orderMap = new Map(allOrders.map((o) => [o.id, o]));
+
+    const enriched = calcs.map((b) => {
+      const p = prodMap.get(b.productionEntryId);
+      const it = itemMap.get(b.orderItemId);
+      const ord = it ? orderMap.get(it.orderId) : undefined;
+      return {
+        ...b,
+        entryNumber: p?.entryNumber ?? '',
+        productionDate: p?.productionDate ?? '',
+        orderNumber: ord?.orderNumber ?? '',
+        productName: it?.productName ?? '',
+      };
+    });
+
+    res.json({ calculations: enriched, productionEntries: prod.filter((p) => p.status !== 'reversed'), orderItems: items });
+  } catch (error) {
+    console.error('Fetch bunt failed:', error);
+    res.status(500).json({ error: 'تعذر جلب حسابات البنط' });
+  }
+});
+
+apiRouter.post('/bunt', requireAuth, requirePermission('bunt.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { productionEntryId, orderItemId, reviewNotes } = req.body;
+    const [prod] = await db.select().from(productionEntries).where(eq(productionEntries.id, Number(productionEntryId)));
+    const [item] = await db.select().from(orderItems).where(eq(orderItems.id, Number(orderItemId)));
+    if (!prod || !item) return res.status(400).json({ error: 'سجل الإنتاج أو بند الطلبية غير موجود' });
+
+    const buntPerUnit = computeBuntPerUnit(item.widthCm, item.lengthCm, item.densityPicks, item.customFormulaFactor);
+    const calculatedBunt = Number((prod.quantityProduced * buntPerUnit).toFixed(3));
+    const inserted = await db
+      .insert(buntCalculations)
+      .values({
+        calculationNumber: `BNT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`,
+        productionEntryId: prod.id,
+        orderItemId: item.id,
+        widthCm: item.widthCm,
+        lengthCm: item.lengthCm,
+        densityPicks: item.densityPicks,
+        formulaFactor: item.customFormulaFactor,
+        quantityProduced: prod.quantityProduced,
+        calculatedBunt,
+        status: 'draft',
+        reviewNotes: String(reviewNotes || ''),
+        createdByUid: req.authContext!.uid,
+      })
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CREATE',
+      tableName: 'bunt_calculations',
+      recordId: inserted[0]!.id,
+      summaryAr: `حساب بنط جديد ${inserted[0]!.calculationNumber} بقيمة ${calculatedBunt}`,
+      afterData: inserted[0],
+    });
+
+    res.status(201).json(inserted[0]);
+  } catch (error) {
+    console.error('Create bunt failed:', error);
+    res.status(500).json({ error: 'تعذر إنشاء حساب البنط' });
+  }
+});
+
+apiRouter.post('/bunt/:id/review', requireAuth, requirePermission('bunt.review'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(buntCalculations).where(eq(buntCalculations.id, id));
+    if (!existing) return res.status(404).json({ error: 'سجل البنط غير موجود' });
+    if (existing.status !== 'draft') return res.status(400).json({ error: 'يمكن مراجعة السجلات في حالة المسودة فقط' });
+
+    const updated = await db
+      .update(buntCalculations)
+      .set({
+        status: 'reviewed',
+        reviewNotes: req.body.reviewNotes ? String(req.body.reviewNotes) : existing.reviewNotes,
+        reviewedByUid: req.authContext!.uid,
+        reviewedAt: new Date(),
+      })
+      .where(eq(buntCalculations.id, id))
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'REVIEW_BUNT',
+      tableName: 'bunt_calculations',
+      recordId: id,
+      summaryAr: `مراجعة حساب البنط ${existing.calculationNumber}`,
+      beforeData: existing,
+      afterData: updated[0],
+    });
+
+    res.json(updated[0]);
+  } catch (error) {
+    console.error('Review bunt failed:', error);
+    res.status(500).json({ error: 'تعذر مراجعة حساب البنط' });
+  }
+});
+
+apiRouter.post('/bunt/:id/approve', requireAuth, requirePermission('bunt.approve'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(buntCalculations).where(eq(buntCalculations.id, id));
+    if (!existing) return res.status(404).json({ error: 'سجل البنط غير موجود' });
+    if (existing.status !== 'reviewed') return res.status(400).json({ error: 'يجب مراجعة حساب البنط أولًا قبل الاعتماد النهائي' });
+
+    const updated = await db.transaction(async (tx) => {
+      const [approved] = await tx
+        .update(buntCalculations)
+        .set({
+          status: 'approved',
+          approvedByUid: req.authContext!.uid,
+          approvedAt: new Date(),
+        })
+        .where(eq(buntCalculations.id, id))
+        .returning();
+
+      // Distribute calculated bunt equally across participants of the production entry (no double counting)
+      const participants = await tx
+        .select()
+        .from(productionParticipants)
+        .where(eq(productionParticipants.productionEntryId, existing.productionEntryId));
+
+      if (participants.length > 0) {
+        const perPersonBunt = Number((existing.calculatedBunt / participants.length).toFixed(3));
+        await tx
+          .update(productionParticipants)
+          .set({ attributedBunt: perPersonBunt })
+          .where(eq(productionParticipants.productionEntryId, existing.productionEntryId));
+      }
+
+      return approved!;
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'APPROVE_BUNT',
+      tableName: 'bunt_calculations',
+      recordId: id,
+      summaryAr: `اعتماد نهائي لحساب البنط ${existing.calculationNumber} وتوزيعه بالتساوي على الطاقم`,
+      beforeData: existing,
+      afterData: updated,
+    });
+
+    res.json(updated);
+  } catch (error) {
+    console.error('Approve bunt failed:', error);
+    res.status(500).json({ error: 'تعذر اعتماد حساب البنط' });
+  }
+});
+
+// 8. Cutting
+apiRouter.get('/cutting', requireAuth, requirePermission('cutting.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [entries, allOrders, allItems, allEmps] = await Promise.all([
+      db.select().from(cuttingEntries).orderBy(desc(cuttingEntries.id)),
+      db.select().from(orders),
+      db.select().from(orderItems),
+      db.select({ id: employees.id, fullName: employees.fullName, roleType: employees.roleType }).from(employees),
+    ]);
+    const orderMap = new Map(allOrders.map((o) => [o.id, o]));
+    const itemMap = new Map(allItems.map((i) => [i.id, i]));
+    const empMap = new Map(allEmps.map((e) => [e.id, e]));
+
+    const enriched = entries.map((c) => ({
+      ...c,
+      orderNumber: orderMap.get(c.orderId)?.orderNumber ?? '',
+      productName: itemMap.get(c.orderItemId)?.productName ?? '',
+      operatorName: c.operatorEmployeeId ? empMap.get(c.operatorEmployeeId)?.fullName ?? '' : '',
+    }));
+
+    res.json({
+      entries: enriched,
+      orders: allOrders.map((o) => ({ ...o, items: allItems.filter((i) => i.orderId === o.id) })),
+      operators: allEmps,
+    });
+  } catch (error) {
+    console.error('Fetch cutting failed:', error);
+    res.status(500).json({ error: 'تعذر جلب سجلات القص' });
+  }
+});
+
+apiRouter.post('/cutting', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { cuttingDate, orderId, orderItemId, operatorEmployeeId, cutQuantity, wasteQuantity, unit, notes } = req.body;
+    if (!cuttingDate || !orderId || !orderItemId || !(Number(cutQuantity) > 0)) {
+      return res.status(400).json({ error: 'بيانات القص غير مكتملة' });
+    }
+    const cuttingNumber = `CUT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
+    const inserted = await db
+      .insert(cuttingEntries)
+      .values({
+        cuttingNumber,
+        cuttingDate: String(cuttingDate),
+        orderId: Number(orderId),
+        orderItemId: Number(orderItemId),
+        operatorEmployeeId: operatorEmployeeId ? Number(operatorEmployeeId) : null,
+        cutQuantity: Number(cutQuantity),
+        wasteQuantity: Number(wasteQuantity || 0),
+        unit: String(unit || 'قطعة'),
+        status: 'completed',
+        notes: String(notes || ''),
+        createdByUid: req.authContext!.uid,
+      })
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CREATE',
+      tableName: 'cutting_entries',
+      recordId: inserted[0]!.id,
+      summaryAr: `تسجيل عملية قص ${cuttingNumber} بكمية ${cutQuantity}`,
+      afterData: inserted[0],
+    });
+
+    res.status(201).json(inserted[0]);
+  } catch (error) {
+    console.error('Create cutting failed:', error);
+    res.status(500).json({ error: 'تعذر تسجيل عملية القص' });
+  }
+});
+
+// 9. Inventory & Raw Materials
+apiRouter.get('/inventory', requireAuth, requirePermission('inventory.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [allWarehouses, allMaterials, allTxs] = await Promise.all([
+      db.select().from(warehouses).orderBy(warehouses.id),
+      db.select().from(rawMaterials).orderBy(rawMaterials.id),
+      db.select().from(inventoryTransactions).orderBy(desc(inventoryTransactions.id)).limit(100),
+    ]);
+    const whMap = new Map(allWarehouses.map((w) => [w.id, w.nameAr]));
+    const matMap = new Map(allMaterials.map((m) => [m.id, m]));
+
+    res.json({
+      warehouses: allWarehouses,
+      materials: allMaterials.map((m) => ({ ...m, warehouseName: whMap.get(m.warehouseId) ?? '' })),
+      transactions: allTxs.map((t) => ({
+        ...t,
+        warehouseName: whMap.get(t.warehouseId) ?? '',
+        materialName: matMap.get(t.materialId)?.nameAr ?? '',
+        materialUnit: matMap.get(t.materialId)?.unit ?? '',
+      })),
+    });
+  } catch (error) {
+    console.error('Fetch inventory failed:', error);
+    res.status(500).json({ error: 'تعذر جلب بيانات المخزون' });
+  }
+});
+
+apiRouter.post('/inventory/materials', requireAuth, requirePermission('inventory.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { sku, nameAr, category, unit, minStockLevel, currentStock, warehouseId, unitCost } = req.body;
+    if (!nameAr || !warehouseId) return res.status(400).json({ error: 'اسم الخامة والمخزن مطلوبان' });
+    const finalSku = String(sku || `RM-${Date.now().toString().slice(-5)}`);
+    const inserted = await db
+      .insert(rawMaterials)
+      .values({
+        sku: finalSku,
+        nameAr: String(nameAr).trim(),
+        category: String(category || 'خيوط'),
+        unit: String(unit || 'كجم'),
+        minStockLevel: Number(minStockLevel || 50),
+        currentStock: Number(currentStock || 0),
+        warehouseId: Number(warehouseId),
+        unitCost: Number(unitCost || 0),
+      })
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CREATE',
+      tableName: 'raw_materials',
+      recordId: inserted[0]!.id,
+      summaryAr: `إضافة خامة جديدة: ${inserted[0]!.nameAr}`,
+      afterData: inserted[0],
+    });
+
+    res.status(201).json(inserted[0]);
+  } catch (error) {
+    console.error('Create raw material failed:', error);
+    res.status(500).json({ error: 'تعذر إضافة الخامة' });
+  }
+});
+
+apiRouter.post('/inventory/transactions', requireAuth, requirePermission('inventory.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { warehouseId, materialId, txType, quantity, reason, txDate, reversalOfId } = req.body;
+    const qty = Number(quantity || 0);
+    if (!warehouseId || !materialId || !txType || !(qty > 0)) {
+      return res.status(400).json({ error: 'بيانات حركة المخزون غير مكتملة' });
+    }
+
+    const [mat] = await db.select().from(rawMaterials).where(eq(rawMaterials.id, Number(materialId)));
+    if (!mat) return res.status(404).json({ error: 'الخامة غير موجودة' });
+
+    const delta = txType === 'out' ? -qty : qty;
+    if (mat.currentStock + delta < 0) {
+      return res.status(400).json({ error: 'الرصيد الحالي لا يكفي لإتمام حركة الصرف' });
+    }
+
+    const txNumber = `TX-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
+    const result = await db.transaction(async (tx) => {
+      const [invTx] = await tx
+        .insert(inventoryTransactions)
+        .values({
+          txNumber,
+          warehouseId: Number(warehouseId),
+          materialId: Number(materialId),
+          txType: String(txType),
+          quantity: qty,
+          referenceType: reversalOfId ? 'reversal' : 'manual',
+          referenceId: reversalOfId ? String(reversalOfId) : '',
+          reversalOfId: reversalOfId ? Number(reversalOfId) : null,
+          reason: String(reason || ''),
+          performedByUid: req.authContext!.uid,
+          txDate: String(txDate || new Date().toISOString().slice(0, 10)),
+        })
+        .returning();
+
+      await tx
+        .update(rawMaterials)
+        .set({
+          currentStock: sql`${rawMaterials.currentStock} + ${delta}`,
+          updatedAt: new Date(),
+        })
+        .where(eq(rawMaterials.id, Number(materialId)));
+
+      return invTx!;
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'INVENTORY_TX',
+      tableName: 'inventory_transactions',
+      recordId: result.id,
+      summaryAr: `حركة مخزون (${txType}) للخامة ${mat.nameAr} بكمية ${qty}`,
+      afterData: result,
+    });
+
+    res.status(201).json(result);
+  } catch (error) {
+    console.error('Inventory tx failed:', error);
+    res.status(500).json({ error: 'تعذر تسجيل حركة المخزون' });
+  }
+});
+
+// 10. Purchases & Suppliers
+apiRouter.get('/purchases', requireAuth, requirePermission('purchases.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [allSuppliers, allPOs, allPoItems, allMaterials, allWarehouses] = await Promise.all([
+      db.select().from(suppliers).orderBy(desc(suppliers.id)),
+      db.select().from(purchaseOrders).orderBy(desc(purchaseOrders.id)),
+      db.select().from(purchaseOrderItems),
+      db.select().from(rawMaterials),
+      db.select().from(warehouses),
+    ]);
+    const supMap = new Map(allSuppliers.map((s) => [s.id, s.nameAr]));
+    const whMap = new Map(allWarehouses.map((w) => [w.id, w.nameAr]));
+    const matMap = new Map(allMaterials.map((m) => [m.id, m]));
+
+    res.json({
+      suppliers: allSuppliers,
+      materials: allMaterials,
+      warehouses: allWarehouses,
+      purchaseOrders: allPOs.map((po) => ({
+        ...po,
+        supplierName: supMap.get(po.supplierId) ?? '',
+        warehouseName: whMap.get(po.warehouseId) ?? '',
+        items: allPoItems
+          .filter((i) => i.purchaseOrderId === po.id)
+          .map((i) => ({ ...i, materialName: matMap.get(i.materialId)?.nameAr ?? '' })),
+      })),
+    });
+  } catch (error) {
+    console.error('Fetch purchases failed:', error);
+    res.status(500).json({ error: 'تعذر جلب المشتريات والموردين' });
+  }
+});
+
+apiRouter.post('/purchases/suppliers', requireAuth, requirePermission('purchases.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { nameAr, contactPerson, phone, email, address } = req.body;
+    if (!nameAr) return res.status(400).json({ error: 'اسم المورد مطلوب' });
+    const code = `SUP-${Date.now().toString().slice(-4)}`;
+    const inserted = await db
+      .insert(suppliers)
+      .values({
+        code,
+        nameAr: String(nameAr).trim(),
+        contactPerson: String(contactPerson || ''),
+        phone: String(phone || ''),
+        email: String(email || ''),
+        address: String(address || ''),
+      })
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CREATE',
+      tableName: 'suppliers',
+      recordId: inserted[0]!.id,
+      summaryAr: `إضافة مورد جديد: ${inserted[0]!.nameAr}`,
+      afterData: inserted[0],
+    });
+
+    res.status(201).json(inserted[0]);
+  } catch (error) {
+    console.error('Create supplier failed:', error);
+    res.status(500).json({ error: 'تعذر إضافة المورد' });
+  }
+});
+
+apiRouter.post('/purchases/orders', requireAuth, requirePermission('purchases.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { supplierId, warehouseId, orderDate, expectedDate, notes, items } = req.body;
+    if (!supplierId || !warehouseId || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'بيانات أمر الشراء غير مكتملة' });
+    }
+    const poNumber = `PO-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
+    const totalAmount = items.reduce((s: number, it: Record<string, unknown>) => s + Number(it.quantityOrdered || 0) * Number(it.unitCost || 0), 0);
+
+    const created = await db.transaction(async (tx) => {
+      const [po] = await tx
+        .insert(purchaseOrders)
+        .values({
+          poNumber,
+          supplierId: Number(supplierId),
+          warehouseId: Number(warehouseId),
+          orderDate: String(orderDate || new Date().toISOString().slice(0, 10)),
+          expectedDate: String(expectedDate || ''),
+          status: 'ordered',
+          totalAmount,
+          notes: String(notes || ''),
+          createdByUid: req.authContext!.uid,
+        })
+        .returning();
+
+      const rows = items.map((it: Record<string, unknown>) => {
+        const qty = Number(it.quantityOrdered || 0);
+        const cost = Number(it.unitCost || 0);
+        return {
+          purchaseOrderId: po!.id,
+          materialId: Number(it.materialId),
+          quantityOrdered: qty,
+          quantityReceived: 0,
+          unitCost: cost,
+          lineTotal: qty * cost,
+        };
+      });
+      await tx.insert(purchaseOrderItems).values(rows);
+      return po!;
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CREATE',
+      tableName: 'purchase_orders',
+      recordId: created.id,
+      summaryAr: `إنشاء أمر شراء ${poNumber} بإجمالي ${totalAmount}`,
+      afterData: created,
+    });
+
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('Create PO failed:', error);
+    res.status(500).json({ error: 'تعذر إنشاء أمر الشراء' });
+  }
+});
+
+apiRouter.post('/purchases/orders/:id/receive', requireAuth, requirePermission('purchases.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [po] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, id));
+    if (!po) return res.status(404).json({ error: 'أمر الشراء غير موجود' });
+    if (po.status === 'received') return res.status(400).json({ error: 'تم استلام أمر الشراء بالفعل' });
+
+    const items = await db.select().from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, id));
+
+    await db.transaction(async (tx) => {
+      await tx.update(purchaseOrders).set({ status: 'received' }).where(eq(purchaseOrders.id, id));
+      for (const item of items) {
+        await tx
+          .update(purchaseOrderItems)
+          .set({ quantityReceived: item.quantityOrdered })
+          .where(eq(purchaseOrderItems.id, item.id));
+
+        await tx
+          .update(rawMaterials)
+          .set({
+            currentStock: sql`${rawMaterials.currentStock} + ${item.quantityOrdered}`,
+            updatedAt: new Date(),
+          })
+          .where(eq(rawMaterials.id, item.materialId));
+
+        await tx.insert(inventoryTransactions).values({
+          txNumber: `TX-PO-${po.id}-${item.id}-${Date.now().toString().slice(-3)}`,
+          warehouseId: po.warehouseId,
+          materialId: item.materialId,
+          txType: 'in',
+          quantity: item.quantityOrdered,
+          referenceType: 'purchase_order',
+          referenceId: po.poNumber,
+          reason: `استلام أمر شراء ${po.poNumber}`,
+          performedByUid: req.authContext!.uid,
+          txDate: new Date().toISOString().slice(0, 10),
+        });
+      }
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'RECEIVE_PO',
+      tableName: 'purchase_orders',
+      recordId: id,
+      summaryAr: `استلام أمر الشراء ${po.poNumber} وإضافة الكميات إلى المخزون`,
+      beforeData: po,
+    });
+
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Receive PO failed:', error);
+    res.status(500).json({ error: 'تعذر استلام أمر الشراء' });
+  }
+});
+
+// 11. Reports & Analytics + Excel Import
+apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBunt, allBatches] = await Promise.all([
+      db.select().from(productionEntries),
+      db.select().from(productionParticipants),
+      db.select().from(employees),
+      db.select().from(machines).orderBy(machines.machineNumber),
+      db.select().from(shifts).orderBy(shifts.code),
+      db.select().from(downtimeReasons),
+      db.select().from(buntCalculations),
+      db.select().from(importBatches).orderBy(desc(importBatches.id)),
+    ]);
+
+    const activeProd = allProd.filter((p) => p.status !== 'reversed');
+    const prodMap = new Map(activeProd.map((p) => [p.id, p]));
+    const empMap = new Map(allEmps.map((e) => [e.id, e]));
+    const reasonMap = new Map(allReasons.map((r) => [r.id, r]));
+
+    // By Machine
+    const byMachine = allMachines.map((m) => {
+      const rows = activeProd.filter((p) => p.machineId === m.id);
+      const qty = rows.reduce((s, r) => s + Number(r.quantityProduced), 0);
+      const hours = rows.reduce((s, r) => s + Number(r.operatingHours), 0);
+      const downtimeMin = rows.reduce((s, r) => s + Number(r.downtimeMinutes), 0);
+      return {
+        machineNumber: m.machineNumber,
+        status: m.status,
+        entriesCount: rows.length,
+        totalQuantity: Number(qty.toFixed(2)),
+        operatingHours: Number(hours.toFixed(1)),
+        downtimeMinutes: downtimeMin,
+      };
+    });
+
+    // By Shift (comparing against targets 36, 32, 41)
+    const byShift = allShifts.map((sh) => {
+      const rows = activeProd.filter((p) => p.shiftId === sh.id);
+      const qty = rows.reduce((s, r) => s + Number(r.quantityProduced), 0);
+      const rowIds = new Set(rows.map((r) => r.id));
+      const buntTotal = allBunt
+        .filter((b) => rowIds.has(b.productionEntryId) && b.status !== 'reversed')
+        .reduce((s, b) => s + Number(b.calculatedBunt), 0);
+      const avgBuntPerEntry = rows.length > 0 ? buntTotal / rows.length : 0;
+      return {
+        shiftName: sh.nameAr,
+        durationHours: sh.durationHours,
+        targetBunt: sh.targetBunt,
+        entriesCount: rows.length,
+        totalQuantity: Number(qty.toFixed(2)),
+        totalBunt: Number(buntTotal.toFixed(2)),
+        avgBuntPerShift: Number(avgBuntPerEntry.toFixed(2)),
+      };
+    });
+
+    // Individual Performance: Bunt per hour (accounting for shift hours, overtime, downtime & machine transfers)
+    const workerAgg = new Map<
+      number,
+      {
+        employeeId: number;
+        fullName: string;
+        roleType: string;
+        entriesCount: number;
+        machineIds: Set<number>;
+        totalHours: number;
+        overtimeHours: number;
+        attributedQuantity: number;
+        attributedBunt: number;
+      }
+    >();
+
+    for (const part of allParticipants) {
+      const entry = prodMap.get(part.productionEntryId);
+      if (!entry) continue;
+      const emp = empMap.get(part.employeeId);
+      if (!emp) continue;
+      const existing = workerAgg.get(emp.id) ?? {
+        employeeId: emp.id,
+        fullName: emp.fullName,
+        roleType: emp.roleType,
+        entriesCount: 0,
+        machineIds: new Set<number>(),
+        totalHours: 0,
+        overtimeHours: 0,
+        attributedQuantity: 0,
+        attributedBunt: 0,
+      };
+      existing.entriesCount += 1;
+      existing.machineIds.add(entry.machineId);
+      existing.totalHours += Number(part.hoursWorked || 0) + Number(part.overtimeHours || 0);
+      existing.overtimeHours += Number(part.overtimeHours || 0);
+      existing.attributedQuantity += Number(part.attributedQuantity || 0);
+      existing.attributedBunt += Number(part.attributedBunt || 0);
+      workerAgg.set(emp.id, existing);
+    }
+
+    const workerPerformance = Array.from(workerAgg.values())
+      .map((w) => ({
+        employeeId: w.employeeId,
+        fullName: w.fullName,
+        roleType: w.roleType,
+        entriesCount: w.entriesCount,
+        machinesWorkedCount: w.machineIds.size,
+        totalHours: Number(w.totalHours.toFixed(2)),
+        overtimeHours: Number(w.overtimeHours.toFixed(2)),
+        attributedQuantity: Number(w.attributedQuantity.toFixed(2)),
+        attributedBunt: Number(w.attributedBunt.toFixed(2)),
+        buntPerHour: w.totalHours > 0 ? Number((w.attributedBunt / w.totalHours).toFixed(3)) : 0,
+      }))
+      .sort((a, b) => b.buntPerHour - a.buntPerHour);
+
+    // Downtime Breakdown
+    const downtimeAgg = new Map<string, { reasonName: string; minutes: number; occurrences: number }>();
+    for (const entry of activeProd) {
+      if (entry.downtimeMinutes > 0) {
+        const name = entry.downtimeReasonId ? reasonMap.get(entry.downtimeReasonId)?.nameAr ?? 'سبب غير محدد' : 'غير محدد';
+        const cur = downtimeAgg.get(name) ?? { reasonName: name, minutes: 0, occurrences: 0 };
+        cur.minutes += entry.downtimeMinutes;
+        cur.occurrences += 1;
+        downtimeAgg.set(name, cur);
+      }
+    }
+
+    // Daily summary
+    const dailyAgg = new Map<string, { date: string; entriesCount: number; totalQuantity: number; totalBunt: number }>();
+    for (const entry of activeProd) {
+      const cur = dailyAgg.get(entry.productionDate) ?? { date: entry.productionDate, entriesCount: 0, totalQuantity: 0, totalBunt: 0 };
+      cur.entriesCount += 1;
+      cur.totalQuantity += Number(entry.quantityProduced);
+      const bSum = allBunt
+        .filter((b) => b.productionEntryId === entry.id && b.status !== 'reversed')
+        .reduce((s, b) => s + Number(b.calculatedBunt), 0);
+      cur.totalBunt += bSum;
+      dailyAgg.set(entry.productionDate, cur);
+    }
+
+    res.json({
+      byMachine,
+      byShift,
+      workerPerformance,
+      downtimeBreakdown: Array.from(downtimeAgg.values()),
+      dailySummary: Array.from(dailyAgg.values()).sort((a, b) => b.date.localeCompare(a.date)),
+      importBatches: allBatches,
+    });
+  } catch (error) {
+    console.error('Reports error:', error);
+    res.status(500).json({ error: 'تعذر تجهيز التقارير' });
+  }
+});
+
+apiRouter.get('/imports/:batchId/rows', requireAuth, requirePermission('reports.view'), async (req: AuthRequest, res: Response) => {
+  try {
+    const batchId = Number(req.params.batchId);
+    const rows = await db.select().from(importRows).where(eq(importRows.batchId, batchId)).orderBy(importRows.rowIndex);
+    res.json(rows);
+  } catch (error) {
+    console.error('Fetch import rows failed:', error);
+    res.status(500).json({ error: 'تعذر جلب صفوف دفعة الاستيراد' });
+  }
+});
+
+apiRouter.post('/imports/excel', requireAuth, requirePermission('imports.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { fileName, sheetName, rows } = req.body;
+    if (!fileName || !Array.isArray(rows) || rows.length === 0) {
+      return res.status(400).json({ error: 'بيانات ملف Excel فارغة أو غير صالحة' });
+    }
+
+    // Detect duplicate groups by (rawDate + machineNumber + shiftName) WITHOUT auto-deleting
+    const keyCounts = new Map<string, number>();
+    const normalizedRows = rows.map((r: Record<string, unknown>, idx: number) => {
+      const rawDate = String(r.rawDate || r.date || '').trim();
+      const machineNumber = String(r.machineNumber || r.machine || '').trim();
+      const shiftName = String(r.shiftName || r.shift || '').trim();
+      const parsedQuantity = Number(r.quantity ?? 0);
+      const quantity = Number.isFinite(parsedQuantity) && parsedQuantity >= 0 ? parsedQuantity : 0;
+      const validationErrors: string[] = [];
+      const dateParts = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const dateIsValid = Boolean(dateParts && (() => {
+        const year = Number(dateParts[1]);
+        const month = Number(dateParts[2]);
+        const day = Number(dateParts[3]);
+        const parsed = new Date(Date.UTC(year, month - 1, day));
+        return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
+      })());
+      if (!dateIsValid) validationErrors.push('تاريخ غير صالح');
+      if (!/^\d+$/.test(machineNumber)) validationErrors.push('رقم ماكينة غير صالح');
+      if (!['1', '2', '3', 'الوردية الأولى', 'الوردية الثانية', 'الوردية الثالثة'].includes(shiftName)) validationErrors.push('وردية غير معروفة');
+      if (!Number.isFinite(parsedQuantity) || parsedQuantity < 0) validationErrors.push('كمية غير صالحة');
+      if (quantity === 0) validationErrors.push('كمية الإنتاج فارغة أو صفر');
+      const key = `${rawDate}|${machineNumber}|${shiftName}`;
+      keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
+      return {
+        rowIndex: idx + 1,
+        rawDate,
+        machineNumber,
+        shiftName,
+        weaverNames: String(r.weaverNames || '').trim(),
+        assistantNames: String(r.assistantNames || '').trim(),
+        quantity,
+        validationErrors,
+        duplicateGroupKey: key,
+        rawPayload: JSON.stringify({ ...r, validationErrors }),
+      };
+    });
+
+    const duplicateGroupsCount = Array.from(keyCounts.values()).filter((c) => c > 1).length;
+    const totalImportedQuantity = normalizedRows.reduce((s, r) => s + r.quantity, 0);
+    const hasRowsForReview = normalizedRows.some((r) => r.validationErrors.length > 0);
+    const batchNumber = `IMP-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
+
+    const createdBatch = await db.transaction(async (tx) => {
+      const [batch] = await tx
+        .insert(importBatches)
+        .values({
+          batchNumber,
+          fileName: String(fileName),
+          sheetName: String(sheetName || 'سجل الإنتاج'),
+          totalRows: normalizedRows.length,
+          validRows: normalizedRows.filter((r) => r.validationErrors.length === 0).length,
+          duplicateGroupsCount,
+          totalImportedQuantity: Number(totalImportedQuantity.toFixed(2)),
+          status: duplicateGroupsCount > 0 || hasRowsForReview ? 'preview' : 'imported',
+          importedByUid: req.authContext!.uid,
+        })
+        .returning();
+
+      const rowsToInsert = normalizedRows.map((r) => {
+        const isDup = (keyCounts.get(r.duplicateGroupKey) ?? 0) > 1;
+        return {
+          batchId: batch!.id,
+          rowIndex: r.rowIndex,
+          rawDate: r.rawDate,
+          machineNumber: r.machineNumber,
+          shiftName: r.shiftName,
+          weaverNames: r.weaverNames,
+          assistantNames: r.assistantNames,
+          quantity: r.quantity,
+          duplicateGroupKey: r.duplicateGroupKey,
+          isDuplicate: isDup,
+          reviewStatus: isDup || r.validationErrors.length > 0 ? 'pending_review' : 'accepted',
+          rawPayload: r.rawPayload,
+        };
+      });
+
+      // Insert in chunks to avoid parameter limits on large Excel imports (e.g. 3,807 rows)
+      for (let i = 0; i < rowsToInsert.length; i += 250) {
+        await tx.insert(importRows).values(rowsToInsert.slice(i, i + 250));
+      }
+
+      return batch!;
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'EXCEL_IMPORT',
+      tableName: 'import_batches',
+      recordId: createdBatch.id,
+      summaryAr: `استيراد دفعة Excel (${fileName}): ${normalizedRows.length} صف — ${duplicateGroupsCount} مجموعة مكررة قيد المراجعة`,
+      afterData: createdBatch,
+    });
+
+    res.status(201).json(createdBatch);
+  } catch (error) {
+    console.error('Excel import failed:', error);
+    res.status(500).json({ error: 'تعذر حفظ دفعة استيراد Excel' });
+  }
+});
+
+apiRouter.patch('/imports/rows/:id/review', requireAuth, requirePermission('imports.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const { reviewStatus } = req.body;
+    if (!['accepted', 'flagged', 'pending_review'].includes(reviewStatus)) {
+      return res.status(400).json({ error: 'حالة المراجعة غير صالحة' });
+    }
+    const updated = await db
+      .update(importRows)
+      .set({ reviewStatus })
+      .where(eq(importRows.id, id))
+      .returning();
+
+    if (!updated[0]) return res.status(404).json({ error: 'الصف غير موجود' });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'REVIEW_IMPORT_ROW',
+      tableName: 'import_rows',
+      recordId: id,
+      summaryAr: `مراجعة صف الاستيراد #${id} إلى ${reviewStatus}`,
+      afterData: updated[0],
+    });
+
+    res.json(updated[0]);
+  } catch (error) {
+    console.error('Review import row failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث مراجعة الصف' });
+  }
+});
+
+// 12. Users, Roles & Audit Logs
+apiRouter.get('/users', requireAuth, requirePermission('users.manage'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [allProfiles, allRoles, allUserRoles, allPerms, allRolePerms] = await Promise.all([
+      db.select().from(profiles).orderBy(profiles.id),
+      db.select().from(appRoles).orderBy(appRoles.id),
+      db.select().from(userRoles),
+      db.select().from(permissions).orderBy(permissions.id),
+      db.select().from(rolePermissions),
+    ]);
+
+    const roleMap = new Map(allRoles.map((r) => [r.id, r]));
+    const usersWithRoles = allProfiles.map((p) => {
+      const ur = allUserRoles.find((u) => u.profileId === p.id);
+      const role = ur ? roleMap.get(ur.roleId) : undefined;
+      return {
+        ...p,
+        roleCode: role?.code ?? 'viewer',
+        roleNameAr: role?.nameAr ?? 'مراقب (للقراءة فقط)',
+      };
+    });
+
+    res.json({
+      users: usersWithRoles,
+      roles: allRoles,
+      permissions: allPerms,
+      rolePermissions: allRolePerms,
+    });
+  } catch (error) {
+    console.error('Fetch users failed:', error);
+    res.status(500).json({ error: 'تعذر جلب المستخدمين والصلاحيات' });
+  }
+});
+
+apiRouter.patch('/users/:profileId/role', requireAuth, requirePermission('users.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const profileId = Number(req.params.profileId);
+    const { roleCode } = req.body as { roleCode: RoleCode };
+    const [targetProfile] = await db.select().from(profiles).where(eq(profiles.id, profileId));
+    const [targetRole] = await db.select().from(appRoles).where(eq(appRoles.code, roleCode));
+    if (!targetProfile || !targetRole) {
+      return res.status(400).json({ error: 'المستخدم أو الدور غير موجود' });
+    }
+
+    await db.transaction(async (tx) => {
+      const existing = await tx.select().from(userRoles).where(eq(userRoles.profileId, profileId));
+      if (existing[0]) {
+        await tx
+          .update(userRoles)
+          .set({ roleId: targetRole.id, assignedByUid: req.authContext!.uid, assignedAt: new Date() })
+          .where(eq(userRoles.profileId, profileId));
+      } else {
+        await tx.insert(userRoles).values({
+          profileId,
+          roleId: targetRole.id,
+          assignedByUid: req.authContext!.uid,
+        });
+      }
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'ASSIGN_ROLE',
+      tableName: 'user_roles',
+      recordId: profileId,
+      summaryAr: `تعيين دور "${targetRole.nameAr}" للمستخدم ${targetProfile.email}`,
+      afterData: { profileId, roleCode },
+    });
+
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Assign role failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث دور المستخدم' });
+  }
+});
+
+apiRouter.get('/audit-logs', requireAuth, requirePermission('audit.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const logs = await db.select().from(auditLogs).orderBy(desc(auditLogs.id)).limit(200);
+    res.json(logs);
+  } catch (error) {
+    console.error('Fetch audit logs failed:', error);
+    res.status(500).json({ error: 'تعذر جلب سجل التدقيق' });
+  }
+});

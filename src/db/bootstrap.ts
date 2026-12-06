@@ -1,0 +1,357 @@
+import { pool } from './index.ts';
+
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS profiles (
+  id SERIAL PRIMARY KEY,
+  uid TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  phone TEXT DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS app_roles (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name_ar TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  is_system BOOLEAN NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS permissions (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  module_ar TEXT NOT NULL,
+  name_ar TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS role_permissions (
+  id SERIAL PRIMARY KEY,
+  role_id INTEGER NOT NULL REFERENCES app_roles(id),
+  permission_id INTEGER NOT NULL REFERENCES permissions(id)
+);
+
+CREATE TABLE IF NOT EXISTS user_roles (
+  id SERIAL PRIMARY KEY,
+  profile_id INTEGER NOT NULL REFERENCES profiles(id),
+  role_id INTEGER NOT NULL REFERENCES app_roles(id),
+  assigned_by_uid TEXT DEFAULT 'system',
+  assigned_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS employee_roles (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name_ar TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS shifts (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name_ar TEXT NOT NULL,
+  duration_hours DOUBLE PRECISION NOT NULL,
+  target_bunt DOUBLE PRECISION NOT NULL,
+  start_time TEXT NOT NULL,
+  end_time TEXT NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS machines (
+  id SERIAL PRIMARY KEY,
+  machine_number TEXT NOT NULL UNIQUE,
+  name_ar TEXT NOT NULL,
+  model TEXT DEFAULT 'نول سجاد صناعي',
+  status TEXT NOT NULL DEFAULT 'active',
+  max_width_cm DOUBLE PRECISION DEFAULT 400,
+  notes TEXT DEFAULT '',
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS downtime_reasons (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name_ar TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'mechanical',
+  is_active BOOLEAN NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS employees (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  full_name TEXT NOT NULL UNIQUE,
+  role_id INTEGER REFERENCES employee_roles(id),
+  role_type TEXT NOT NULL DEFAULT 'weaver',
+  phone TEXT DEFAULT '',
+  default_shift_id INTEGER REFERENCES shifts(id),
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  notes TEXT DEFAULT '',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS attendance_records (
+  id SERIAL PRIMARY KEY,
+  employee_id INTEGER NOT NULL REFERENCES employees(id),
+  work_date TEXT NOT NULL,
+  shift_id INTEGER NOT NULL REFERENCES shifts(id),
+  machine_id INTEGER REFERENCES machines(id),
+  transferred_from_machine_id INTEGER REFERENCES machines(id),
+  status TEXT NOT NULL DEFAULT 'present',
+  regular_hours DOUBLE PRECISION NOT NULL DEFAULT 8,
+  overtime_hours DOUBLE PRECISION NOT NULL DEFAULT 0,
+  downtime_minutes INTEGER NOT NULL DEFAULT 0,
+  notes TEXT DEFAULT '',
+  created_by_uid TEXT DEFAULT 'system',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS customers (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name_ar TEXT NOT NULL,
+  phone TEXT DEFAULT '',
+  email TEXT DEFAULT '',
+  address TEXT DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  notes TEXT DEFAULT '',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id SERIAL PRIMARY KEY,
+  order_number TEXT NOT NULL UNIQUE,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  order_date TEXT NOT NULL,
+  due_date TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'confirmed',
+  notes TEXT DEFAULT '',
+  created_by_uid TEXT DEFAULT 'system',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS order_items (
+  id SERIAL PRIMARY KEY,
+  order_id INTEGER NOT NULL REFERENCES orders(id),
+  item_code TEXT NOT NULL,
+  product_name TEXT NOT NULL,
+  carpet_type TEXT NOT NULL DEFAULT 'سجاد',
+  width_cm DOUBLE PRECISION NOT NULL,
+  length_cm DOUBLE PRECISION NOT NULL,
+  density_picks DOUBLE PRECISION NOT NULL,
+  custom_formula_factor DOUBLE PRECISION NOT NULL DEFAULT 1,
+  custom_formula_label TEXT DEFAULT 'العرض × الطول × الكثافة × المعامل ÷ 10000',
+  ordered_qty DOUBLE PRECISION NOT NULL,
+  unit TEXT NOT NULL DEFAULT 'قطعة',
+  bunt_per_unit DOUBLE PRECISION NOT NULL DEFAULT 0,
+  notes TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS production_entries (
+  id SERIAL PRIMARY KEY,
+  entry_number TEXT NOT NULL UNIQUE,
+  production_date TEXT NOT NULL,
+  machine_id INTEGER NOT NULL REFERENCES machines(id),
+  shift_id INTEGER NOT NULL REFERENCES shifts(id),
+  order_id INTEGER REFERENCES orders(id),
+  order_item_id INTEGER REFERENCES order_items(id),
+  quantity_produced DOUBLE PRECISION NOT NULL DEFAULT 0,
+  unit TEXT NOT NULL DEFAULT 'قطعة',
+  operating_hours DOUBLE PRECISION NOT NULL DEFAULT 0,
+  downtime_minutes INTEGER NOT NULL DEFAULT 0,
+  downtime_reason_id INTEGER REFERENCES downtime_reasons(id),
+  status TEXT NOT NULL DEFAULT 'draft',
+  is_duplicate_candidate BOOLEAN NOT NULL DEFAULT false,
+  duplicate_group_key TEXT DEFAULT '',
+  reversal_of_id INTEGER,
+  correction_reason TEXT DEFAULT '',
+  notes TEXT DEFAULT '',
+  created_by_uid TEXT DEFAULT 'system',
+  approved_by_uid TEXT,
+  approved_at TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS production_participants (
+  id SERIAL PRIMARY KEY,
+  production_entry_id INTEGER NOT NULL REFERENCES production_entries(id),
+  employee_id INTEGER NOT NULL REFERENCES employees(id),
+  participant_role TEXT NOT NULL DEFAULT 'weaver',
+  hours_worked DOUBLE PRECISION NOT NULL DEFAULT 8,
+  overtime_hours DOUBLE PRECISION NOT NULL DEFAULT 0,
+  share_ratio DOUBLE PRECISION NOT NULL DEFAULT 1,
+  attributed_quantity DOUBLE PRECISION NOT NULL DEFAULT 0,
+  attributed_bunt DOUBLE PRECISION NOT NULL DEFAULT 0,
+  notes TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS bunt_calculations (
+  id SERIAL PRIMARY KEY,
+  calculation_number TEXT NOT NULL UNIQUE,
+  production_entry_id INTEGER NOT NULL REFERENCES production_entries(id),
+  order_item_id INTEGER NOT NULL REFERENCES order_items(id),
+  width_cm DOUBLE PRECISION NOT NULL,
+  length_cm DOUBLE PRECISION NOT NULL,
+  density_picks DOUBLE PRECISION NOT NULL,
+  formula_factor DOUBLE PRECISION NOT NULL DEFAULT 1,
+  quantity_produced DOUBLE PRECISION NOT NULL,
+  calculated_bunt DOUBLE PRECISION NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  review_notes TEXT DEFAULT '',
+  reversal_of_id INTEGER,
+  created_by_uid TEXT DEFAULT 'system',
+  reviewed_by_uid TEXT,
+  reviewed_at TIMESTAMP,
+  approved_by_uid TEXT,
+  approved_at TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS cutting_entries (
+  id SERIAL PRIMARY KEY,
+  cutting_number TEXT NOT NULL UNIQUE,
+  cutting_date TEXT NOT NULL,
+  order_id INTEGER NOT NULL REFERENCES orders(id),
+  order_item_id INTEGER NOT NULL REFERENCES order_items(id),
+  operator_employee_id INTEGER REFERENCES employees(id),
+  cut_quantity DOUBLE PRECISION NOT NULL,
+  waste_quantity DOUBLE PRECISION NOT NULL DEFAULT 0,
+  unit TEXT NOT NULL DEFAULT 'قطعة',
+  status TEXT NOT NULL DEFAULT 'recorded',
+  reversal_of_id INTEGER,
+  notes TEXT DEFAULT '',
+  created_by_uid TEXT DEFAULT 'system',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS warehouses (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name_ar TEXT NOT NULL,
+  location TEXT DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS raw_materials (
+  id SERIAL PRIMARY KEY,
+  sku TEXT NOT NULL UNIQUE,
+  name_ar TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'خيوط',
+  unit TEXT NOT NULL DEFAULT 'كجم',
+  min_stock_level DOUBLE PRECISION NOT NULL DEFAULT 50,
+  current_stock DOUBLE PRECISION NOT NULL DEFAULT 0,
+  warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+  unit_cost DOUBLE PRECISION NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory_transactions (
+  id SERIAL PRIMARY KEY,
+  tx_number TEXT NOT NULL UNIQUE,
+  warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+  material_id INTEGER NOT NULL REFERENCES raw_materials(id),
+  tx_type TEXT NOT NULL,
+  quantity DOUBLE PRECISION NOT NULL,
+  reference_type TEXT DEFAULT 'manual',
+  reference_id TEXT DEFAULT '',
+  reversal_of_id INTEGER,
+  reason TEXT DEFAULT '',
+  performed_by_uid TEXT DEFAULT 'system',
+  tx_date TEXT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name_ar TEXT NOT NULL,
+  contact_person TEXT DEFAULT '',
+  phone TEXT DEFAULT '',
+  email TEXT DEFAULT '',
+  address TEXT DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  notes TEXT DEFAULT '',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS purchase_orders (
+  id SERIAL PRIMARY KEY,
+  po_number TEXT NOT NULL UNIQUE,
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+  warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+  order_date TEXT NOT NULL,
+  expected_date TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'ordered',
+  total_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+  notes TEXT DEFAULT '',
+  created_by_uid TEXT DEFAULT 'system',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS purchase_order_items (
+  id SERIAL PRIMARY KEY,
+  purchase_order_id INTEGER NOT NULL REFERENCES purchase_orders(id),
+  material_id INTEGER NOT NULL REFERENCES raw_materials(id),
+  quantity_ordered DOUBLE PRECISION NOT NULL,
+  quantity_received DOUBLE PRECISION NOT NULL DEFAULT 0,
+  unit_cost DOUBLE PRECISION NOT NULL DEFAULT 0,
+  line_total DOUBLE PRECISION NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS import_batches (
+  id SERIAL PRIMARY KEY,
+  batch_number TEXT NOT NULL UNIQUE,
+  file_name TEXT NOT NULL,
+  sheet_name TEXT NOT NULL,
+  total_rows INTEGER NOT NULL DEFAULT 0,
+  valid_rows INTEGER NOT NULL DEFAULT 0,
+  duplicate_groups_count INTEGER NOT NULL DEFAULT 0,
+  total_imported_quantity DOUBLE PRECISION NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'imported',
+  imported_by_uid TEXT DEFAULT 'system',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS import_rows (
+  id SERIAL PRIMARY KEY,
+  batch_id INTEGER NOT NULL REFERENCES import_batches(id),
+  row_index INTEGER NOT NULL,
+  raw_date TEXT NOT NULL,
+  machine_number TEXT NOT NULL,
+  shift_name TEXT NOT NULL,
+  weaver_names TEXT DEFAULT '',
+  assistant_names TEXT DEFAULT '',
+  quantity DOUBLE PRECISION NOT NULL DEFAULT 0,
+  duplicate_group_key TEXT NOT NULL,
+  is_duplicate BOOLEAN NOT NULL DEFAULT false,
+  review_status TEXT NOT NULL DEFAULT 'accepted',
+  raw_payload TEXT DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id SERIAL PRIMARY KEY,
+  actor_uid TEXT NOT NULL,
+  actor_email TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
+  action TEXT NOT NULL,
+  table_name TEXT NOT NULL,
+  record_id TEXT NOT NULL,
+  summary_ar TEXT NOT NULL,
+  before_data TEXT DEFAULT '',
+  after_data TEXT DEFAULT '',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+`;
+
+export async function ensureSchemaReady(): Promise<void> {
+  const check = await pool.query<{ ready: string | null }>(
+    "SELECT to_regclass('public.audit_logs') AS ready"
+  );
+  if (check.rows[0]?.ready) {
+    return;
+  }
+  await pool.query(SCHEMA_SQL);
+}

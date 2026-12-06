@@ -1,0 +1,6 @@
+{
+  "name": "SonDos ERP V2",
+  "description": "نظام إدارة مصنع السندس للسجاد والموكيت — الطلبيات، الإنتاج والنسج، حسابات البنط، القص، الموظفون والحضور، المخزون والمشتريات، التقارير، الصلاحيات، وسجل التدقيق.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

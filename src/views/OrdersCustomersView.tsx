@@ -1,0 +1,589 @@
+import React, { useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { apiFetch } from '../lib/api.ts';
+import { useAuth } from '../context/AuthContext.tsx';
+import { EmptyState, ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
+
+interface CustomerRow {
+  id: number;
+  code: string;
+  nameAr: string;
+  phone: string;
+  email: string;
+  address: string;
+  isActive: boolean;
+  notes: string;
+}
+
+interface OrderItemRow {
+  id: number;
+  itemCode: string;
+  productName: string;
+  carpetType: string;
+  widthCm: number;
+  lengthCm: number;
+  densityPicks: number;
+  customFormulaFactor: number;
+  customFormulaLabel: string;
+  orderedQty: number;
+  unit: string;
+  buntPerUnit: number;
+}
+
+interface OrderRow {
+  id: number;
+  orderNumber: string;
+  customerId: number;
+  customerName: string;
+  orderDate: string;
+  dueDate: string;
+  status: string;
+  notes: string;
+  items: OrderItemRow[];
+}
+
+export function OrdersView() {
+  const { hasPermission } = useAuth();
+  const [orders, setOrders] = useState<OrderRow[]>([]);
+  const [customers, setCustomers] = useState<Array<{ id: number; nameAr: string; code: string }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
+
+  const [customerId, setCustomerId] = useState('');
+  const [orderDate, setOrderDate] = useState(new Date().toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState('');
+  const [notes, setNotes] = useState('');
+  const [productName, setProductName] = useState('');
+  const [carpetType, setCarpetType] = useState('سجاد');
+  const [widthCm, setWidthCm] = useState(200);
+  const [lengthCm, setLengthCm] = useState(300);
+  const [densityPicks, setDensityPicks] = useState(48);
+  const [factor, setFactor] = useState(0.0005);
+  const [orderedQty, setOrderedQty] = useState(100);
+  const [unit, setUnit] = useState('قطعة');
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await apiFetch<{ orders: OrderRow[]; customers: Array<{ id: number; nameAr: string; code: string }> }>('/api/orders');
+      setOrders(res.orders);
+      setCustomers(res.customers);
+      if (res.customers[0] && !customerId) setCustomerId(String(res.customers[0].id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحميل الطلبيات');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const previewBuntPerUnit = Number(((widthCm * lengthCm * densityPicks * factor) / 1000).toFixed(4));
+
+  const handleCreateOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSaving(true);
+      await apiFetch('/api/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId: Number(customerId),
+          orderDate,
+          dueDate,
+          notes,
+          items: [
+            {
+              productName,
+              carpetType,
+              widthCm,
+              lengthCm,
+              densityPicks,
+              customFormulaFactor: factor,
+              orderedQty,
+              unit,
+            },
+          ],
+        }),
+      });
+      setShowCreate(false);
+      setProductName('');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر إنشاء الطلبية');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleStatusChange = async (orderId: number, status: string) => {
+    try {
+      await apiFetch(`/api/orders/${orderId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحديث الحالة');
+    }
+  };
+
+  const filtered = orders.filter(
+    (o) =>
+      o.orderNumber.toLowerCase().includes(search.toLowerCase()) ||
+      o.customerName.toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="الطلبيات وبنود معادلة البنط"
+        subtitle="لكل طلبية وبند معادلة بنط مخصصة حسب العرض والطول والكثافة"
+        action={
+          hasPermission('orders.create') && (
+            <button
+              type="button"
+              onClick={() => setShowCreate(!showCreate)}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>طلبية جديدة</span>
+            </button>
+          )
+        }
+      />
+
+      {error && <ErrorBanner message={error} onRetry={load} />}
+
+      {showCreate && (
+        <form
+          onSubmit={handleCreateOrder}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4"
+        >
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            إنشاء طلبية جديدة وتحديد معادلة البنط
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
+            <div>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">العميل</label>
+              <select
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+                required
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+              >
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>{c.nameAr}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">تاريخ الطلبية</label>
+              <input
+                type="date"
+                value={orderDate}
+                onChange={(e) => setOrderDate(e.target.value)}
+                required
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">تاريخ التسليم المتوقع</label>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">ملاحظات</label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="ملاحظات التشغيل..."
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+              />
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
+            <div className="md:col-span-2">
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">اسم الصنف / التصميم</label>
+              <input
+                type="text"
+                value={productName}
+                onChange={(e) => setProductName(e.target.value)}
+                required
+                placeholder="مثال: سجاد كلاسيك 200×300"
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">النوع</label>
+              <select
+                value={carpetType}
+                onChange={(e) => setCarpetType(e.target.value)}
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+              >
+                <option value="سجاد">سجاد</option>
+                <option value="موكيت">موكيت</option>
+                <option value="مشاية">مشاية</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">الكمية والوحدة</label>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  value={orderedQty}
+                  onChange={(e) => setOrderedQty(Number(e.target.value))}
+                  min={1}
+                  required
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
+                />
+                <select
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value)}
+                  className="px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+                >
+                  <option value="قطعة">قطعة</option>
+                  <option value="متر">متر</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">العرض (سم)</label>
+              <input
+                type="number"
+                value={widthCm}
+                onChange={(e) => setWidthCm(Number(e.target.value))}
+                min={10}
+                required
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">الطول (سم)</label>
+              <input
+                type="number"
+                value={lengthCm}
+                onChange={(e) => setLengthCm(Number(e.target.value))}
+                min={10}
+                required
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">الكثافة (فتلة/بيك)</label>
+              <input
+                type="number"
+                value={densityPicks}
+                onChange={(e) => setDensityPicks(Number(e.target.value))}
+                min={1}
+                required
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">معامل المعادلة المخصص</label>
+              <input
+                type="number"
+                step="0.00001"
+                value={factor}
+                onChange={(e) => setFactor(Number(e.target.value))}
+                min={0.00001}
+                required
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
+            <div className="text-slate-600 dark:text-slate-300">
+              معادلة البنط المحسوبة للوحدة:{' '}
+              <span className="font-mono tabular-nums font-bold text-teal-700 dark:text-teal-400">
+                {previewBuntPerUnit} بنط / {unit}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCreate(false)}
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-semibold cursor-pointer"
+              >
+                {saving ? 'جارٍ الحفظ...' : 'حفظ الطلبية'}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      <div className="flex items-center justify-between gap-4">
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="بحث برقم الطلبية أو اسم العميل..."
+          className="w-full max-w-sm px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg"
+        />
+      </div>
+
+      {loading ? (
+        <LoadingRows cols={5} />
+      ) : filtered.length === 0 ? (
+        <EmptyState title="لا توجد طلبيات مطابقة" description="أضف طلبية جديدة لبدء ربط الإنتاج وحسابات البنط." />
+      ) : (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-right border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <th className="py-2.5 px-4">رقم الطلبية</th>
+                  <th className="py-2.5 px-4">العميل</th>
+                  <th className="py-2.5 px-4">التاريخ والتسليم</th>
+                  <th className="py-2.5 px-4">البنود ومعادلة البنط</th>
+                  <th className="py-2.5 px-4">الحالة</th>
+                  {hasPermission('orders.manage') && <th className="py-2.5 px-4">تحويل المرحلة</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+                {filtered.map((o) => (
+                  <tr key={o.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 align-top">
+                    <td className="py-3 px-4 font-mono tabular-nums font-semibold">{o.orderNumber}</td>
+                    <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">{o.customerName}</td>
+                    <td className="py-3 px-4 font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      <div>{o.orderDate}</div>
+                      {o.dueDate && <div className="text-[11px]">تسليم: {o.dueDate}</div>}
+                    </td>
+                    <td className="py-3 px-4 space-y-1">
+                      {o.items.map((it) => (
+                        <div key={it.id} className="text-slate-700 dark:text-slate-300">
+                          <span className="font-medium">{it.productName}</span>
+                          <span className="text-slate-400 mx-1.5">·</span>
+                          <span className="font-mono tabular-nums">{it.orderedQty} {it.unit}</span>
+                          <span className="text-slate-400 mx-1.5">·</span>
+                          <span className="font-mono tabular-nums text-teal-700 dark:text-teal-400 font-semibold">
+                            {it.buntPerUnit} بنط/{it.unit}
+                          </span>
+                          <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                            {it.widthCm}×{it.lengthCm} سم · كثافة {it.densityPicks} · معامل {it.customFormulaFactor}
+                          </div>
+                        </div>
+                      ))}
+                    </td>
+                    <td className="py-3 px-4">
+                      <StatusLabel status={o.status} />
+                    </td>
+                    {hasPermission('orders.manage') && (
+                      <td className="py-3 px-4">
+                        <select
+                          value={o.status}
+                          onChange={(e) => handleStatusChange(o.id, e.target.value)}
+                          className="px-2 py-1 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+                        >
+                          <option value="draft">مسودة</option>
+                          <option value="confirmed">مؤكدة</option>
+                          <option value="in_production">قيد النسج</option>
+                          <option value="cutting">في القص</option>
+                          <option value="ready">جاهزة للتسليم</option>
+                          <option value="delivered">تم التسليم</option>
+                          <option value="cancelled">ملغاة</option>
+                        </select>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function CustomersView() {
+  const { hasPermission } = useAuth();
+  const [customers, setCustomers] = useState<CustomerRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [nameAr, setNameAr] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+
+  const load = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await apiFetch<CustomerRow[]>('/api/customers');
+      setCustomers(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحميل العملاء');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/customers', {
+        method: 'POST',
+        body: JSON.stringify({ nameAr, phone, address }),
+      });
+      setNameAr('');
+      setPhone('');
+      setAddress('');
+      setShowAdd(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر إضافة العميل');
+    }
+  };
+
+  const toggleActive = async (c: CustomerRow) => {
+    try {
+      await apiFetch(`/api/customers/${c.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: !c.isActive }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحديث العميل');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="العملاء"
+        subtitle="دليل عملاء مصنع السندس المرتبطين بالطلبيات (بدون حذف نهائي)"
+        action={
+          hasPermission('customers.create') && (
+            <button
+              type="button"
+              onClick={() => setShowAdd(!showAdd)}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة عميل</span>
+            </button>
+          )
+        }
+      />
+
+      {error && <ErrorBanner message={error} onRetry={load} />}
+
+      {showAdd && (
+        <form
+          onSubmit={handleAdd}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 grid grid-cols-1 md:grid-cols-4 gap-4 text-xs items-end"
+        >
+          <div>
+            <label className="block text-slate-600 dark:text-slate-400 mb-1">اسم العميل / الشركة</label>
+            <input
+              type="text"
+              required
+              value={nameAr}
+              onChange={(e) => setNameAr(e.target.value)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+            />
+          </div>
+          <div>
+            <label className="block text-slate-600 dark:text-slate-400 mb-1">الهاتف</label>
+            <input
+              type="text"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-slate-600 dark:text-slate-400 mb-1">العنوان</label>
+            <input
+              type="text"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+            />
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-md font-semibold cursor-pointer"
+            >
+              حفظ
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAdd(false)}
+              className="px-3 py-2 border border-slate-200 dark:border-slate-800 rounded-md cursor-pointer"
+            >
+              إلغاء
+            </button>
+          </div>
+        </form>
+      )}
+
+      {loading ? (
+        <LoadingRows cols={5} />
+      ) : (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <table className="w-full text-right border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <th className="py-2.5 px-4">الكود</th>
+                <th className="py-2.5 px-4">اسم العميل</th>
+                <th className="py-2.5 px-4">الهاتف</th>
+                <th className="py-2.5 px-4">العنوان</th>
+                <th className="py-2.5 px-4">الحالة</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+              {customers.map((c) => (
+                <tr key={c.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                  <td className="py-2.5 px-4 font-mono tabular-nums">{c.code}</td>
+                  <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100">{c.nameAr}</td>
+                  <td className="py-2.5 px-4 font-mono tabular-nums text-slate-500">{c.phone || '—'}</td>
+                  <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{c.address || '—'}</td>
+                  <td className="py-2.5 px-4">
+                    {hasPermission('customers.manage') ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleActive(c)}
+                        className="cursor-pointer hover:underline"
+                      >
+                        <StatusLabel status={c.isActive ? 'active' : 'inactive'} />
+                      </button>
+                    ) : (
+                      <StatusLabel status={c.isActive ? 'active' : 'inactive'} />
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,408 @@
+import {
+  boolean,
+  doublePrecision,
+  integer,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
+
+// 1. المستخدمون والصلاحيات (Users & RBAC)
+export const profiles = pgTable('profiles', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  email: text('email').notNull(),
+  fullName: text('full_name').notNull(),
+  phone: text('phone').default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const appRoles = pgTable('app_roles', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  description: text('description').default(''),
+  isSystem: boolean('is_system').notNull().default(true),
+});
+
+export const permissions = pgTable('permissions', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  moduleAr: text('module_ar').notNull(),
+  nameAr: text('name_ar').notNull(),
+});
+
+export const rolePermissions = pgTable('role_permissions', {
+  id: serial('id').primaryKey(),
+  roleId: integer('role_id')
+    .references(() => appRoles.id)
+    .notNull(),
+  permissionId: integer('permission_id')
+    .references(() => permissions.id)
+    .notNull(),
+});
+
+export const userRoles = pgTable('user_roles', {
+  id: serial('id').primaryKey(),
+  profileId: integer('profile_id')
+    .references(() => profiles.id)
+    .notNull(),
+  roleId: integer('role_id')
+    .references(() => appRoles.id)
+    .notNull(),
+  assignedByUid: text('assigned_by_uid').default('system'),
+  assignedAt: timestamp('assigned_at').defaultNow().notNull(),
+});
+
+// 2. الموظفون والتشغيل (Employees, Machines, Shifts, Downtime & Attendance)
+export const employeeRoles = pgTable('employee_roles', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+});
+
+export const shifts = pgTable('shifts', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  durationHours: doublePrecision('duration_hours').notNull(),
+  targetBunt: doublePrecision('target_bunt').notNull(),
+  startTime: text('start_time').notNull(),
+  endTime: text('end_time').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+});
+
+export const machines = pgTable('machines', {
+  id: serial('id').primaryKey(),
+  machineNumber: text('machine_number').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  model: text('model').default('نول سجاد صناعي'),
+  status: text('status').notNull().default('active'), // active | inactive | maintenance
+  maxWidthCm: doublePrecision('max_width_cm').default(400),
+  notes: text('notes').default(''),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const downtimeReasons = pgTable('downtime_reasons', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  category: text('category').notNull().default('mechanical'),
+  isActive: boolean('is_active').notNull().default(true),
+});
+
+export const employees = pgTable('employees', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  fullName: text('full_name').notNull().unique(), // الأسماء مطابقة حرفيًا لملف Excel بدون دمج
+  roleId: integer('role_id').references(() => employeeRoles.id),
+  roleType: text('role_type').notNull().default('weaver'), // weaver | assistant | supervisor | cutter | technician
+  phone: text('phone').default(''),
+  defaultShiftId: integer('default_shift_id').references(() => shifts.id),
+  isActive: boolean('is_active').notNull().default(true),
+  notes: text('notes').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const attendanceRecords = pgTable('attendance_records', {
+  id: serial('id').primaryKey(),
+  employeeId: integer('employee_id')
+    .references(() => employees.id)
+    .notNull(),
+  workDate: text('work_date').notNull(), // YYYY-MM-DD
+  shiftId: integer('shift_id')
+    .references(() => shifts.id)
+    .notNull(),
+  machineId: integer('machine_id').references(() => machines.id),
+  transferredFromMachineId: integer('transferred_from_machine_id').references(() => machines.id),
+  status: text('status').notNull().default('present'), // present | absent | late | leave
+  regularHours: doublePrecision('regular_hours').notNull().default(8),
+  overtimeHours: doublePrecision('overtime_hours').notNull().default(0),
+  downtimeMinutes: integer('downtime_minutes').notNull().default(0),
+  notes: text('notes').default(''),
+  createdByUid: text('created_by_uid').default('system'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 3. العملاء والطلبيات (Customers & Orders)
+export const customers = pgTable('customers', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  phone: text('phone').default(''),
+  email: text('email').default(''),
+  address: text('address').default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  notes: text('notes').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const orders = pgTable('orders', {
+  id: serial('id').primaryKey(),
+  orderNumber: text('order_number').notNull().unique(),
+  customerId: integer('customer_id')
+    .references(() => customers.id)
+    .notNull(),
+  orderDate: text('order_date').notNull(),
+  dueDate: text('due_date').default(''),
+  status: text('status').notNull().default('confirmed'), // draft | confirmed | in_production | cutting | ready | delivered | cancelled
+  notes: text('notes').default(''),
+  createdByUid: text('created_by_uid').default('system'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const orderItems = pgTable('order_items', {
+  id: serial('id').primaryKey(),
+  orderId: integer('order_id')
+    .references(() => orders.id)
+    .notNull(),
+  itemCode: text('item_code').notNull(),
+  productName: text('product_name').notNull(),
+  carpetType: text('carpet_type').notNull().default('سجاد'),
+  widthCm: doublePrecision('width_cm').notNull(),
+  lengthCm: doublePrecision('length_cm').notNull(),
+  densityPicks: doublePrecision('density_picks').notNull(),
+  customFormulaFactor: doublePrecision('custom_formula_factor').notNull().default(1),
+  customFormulaLabel: text('custom_formula_label').default('العرض × الطول × الكثافة × المعامل ÷ 10000'),
+  orderedQty: doublePrecision('ordered_qty').notNull(),
+  unit: text('unit').notNull().default('قطعة'),
+  buntPerUnit: doublePrecision('bunt_per_unit').notNull().default(0),
+  notes: text('notes').default(''),
+});
+
+// 4. الإنتاج والنسج والبنط والقص (Production, Bunt, Cutting)
+export const productionEntries = pgTable('production_entries', {
+  id: serial('id').primaryKey(),
+  entryNumber: text('entry_number').notNull().unique(),
+  productionDate: text('production_date').notNull(),
+  machineId: integer('machine_id')
+    .references(() => machines.id)
+    .notNull(),
+  shiftId: integer('shift_id')
+    .references(() => shifts.id)
+    .notNull(),
+  orderId: integer('order_id').references(() => orders.id),
+  orderItemId: integer('order_item_id').references(() => orderItems.id),
+  quantityProduced: doublePrecision('quantity_produced').notNull().default(0),
+  unit: text('unit').notNull().default('قطعة'),
+  operatingHours: doublePrecision('operating_hours').notNull().default(0),
+  downtimeMinutes: integer('downtime_minutes').notNull().default(0),
+  downtimeReasonId: integer('downtime_reason_id').references(() => downtimeReasons.id),
+  status: text('status').notNull().default('draft'), // draft | ready_for_approval | approved | reversed
+  isDuplicateCandidate: boolean('is_duplicate_candidate').notNull().default(false),
+  duplicateGroupKey: text('duplicate_group_key').default(''),
+  reversalOfId: integer('reversal_of_id'),
+  correctionReason: text('correction_reason').default(''),
+  notes: text('notes').default(''),
+  createdByUid: text('created_by_uid').default('system'),
+  approvedByUid: text('approved_by_uid'),
+  approvedAt: timestamp('approved_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const productionParticipants = pgTable('production_participants', {
+  id: serial('id').primaryKey(),
+  productionEntryId: integer('production_entry_id')
+    .references(() => productionEntries.id)
+    .notNull(),
+  employeeId: integer('employee_id')
+    .references(() => employees.id)
+    .notNull(),
+  participantRole: text('participant_role').notNull().default('weaver'), // weaver | assistant
+  hoursWorked: doublePrecision('hours_worked').notNull().default(8),
+  overtimeHours: doublePrecision('overtime_hours').notNull().default(0),
+  shareRatio: doublePrecision('share_ratio').notNull().default(1),
+  attributedQuantity: doublePrecision('attributed_quantity').notNull().default(0),
+  attributedBunt: doublePrecision('attributed_bunt').notNull().default(0),
+  notes: text('notes').default(''),
+});
+
+export const buntCalculations = pgTable('bunt_calculations', {
+  id: serial('id').primaryKey(),
+  calculationNumber: text('calculation_number').notNull().unique(),
+  productionEntryId: integer('production_entry_id')
+    .references(() => productionEntries.id)
+    .notNull(),
+  orderItemId: integer('order_item_id')
+    .references(() => orderItems.id)
+    .notNull(),
+  widthCm: doublePrecision('width_cm').notNull(),
+  lengthCm: doublePrecision('length_cm').notNull(),
+  densityPicks: doublePrecision('density_picks').notNull(),
+  formulaFactor: doublePrecision('formula_factor').notNull().default(1),
+  quantityProduced: doublePrecision('quantity_produced').notNull(),
+  calculatedBunt: doublePrecision('calculated_bunt').notNull(),
+  status: text('status').notNull().default('draft'), // draft | reviewed | approved | reversed
+  reviewNotes: text('review_notes').default(''),
+  reversalOfId: integer('reversal_of_id'),
+  createdByUid: text('created_by_uid').default('system'),
+  reviewedByUid: text('reviewed_by_uid'),
+  reviewedAt: timestamp('reviewed_at'),
+  approvedByUid: text('approved_by_uid'),
+  approvedAt: timestamp('approved_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const cuttingEntries = pgTable('cutting_entries', {
+  id: serial('id').primaryKey(),
+  cuttingNumber: text('cutting_number').notNull().unique(),
+  cuttingDate: text('cutting_date').notNull(),
+  orderId: integer('order_id')
+    .references(() => orders.id)
+    .notNull(),
+  orderItemId: integer('order_item_id')
+    .references(() => orderItems.id)
+    .notNull(),
+  operatorEmployeeId: integer('operator_employee_id').references(() => employees.id),
+  cutQuantity: doublePrecision('cut_quantity').notNull(),
+  wasteQuantity: doublePrecision('waste_quantity').notNull().default(0),
+  unit: text('unit').notNull().default('قطعة'),
+  status: text('status').notNull().default('recorded'), // recorded | completed | reversed
+  reversalOfId: integer('reversal_of_id'),
+  notes: text('notes').default(''),
+  createdByUid: text('created_by_uid').default('system'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 5. الخامات والمخزون (Warehouses, Raw Materials, Inventory Ledger)
+export const warehouses = pgTable('warehouses', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  location: text('location').default(''),
+  isActive: boolean('is_active').notNull().default(true),
+});
+
+export const rawMaterials = pgTable('raw_materials', {
+  id: serial('id').primaryKey(),
+  sku: text('sku').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  category: text('category').notNull().default('خيوط'),
+  unit: text('unit').notNull().default('كجم'),
+  minStockLevel: doublePrecision('min_stock_level').notNull().default(50),
+  currentStock: doublePrecision('current_stock').notNull().default(0),
+  warehouseId: integer('warehouse_id')
+    .references(() => warehouses.id)
+    .notNull(),
+  unitCost: doublePrecision('unit_cost').notNull().default(0),
+  isActive: boolean('is_active').notNull().default(true),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const inventoryTransactions = pgTable('inventory_transactions', {
+  id: serial('id').primaryKey(),
+  txNumber: text('tx_number').notNull().unique(),
+  warehouseId: integer('warehouse_id')
+    .references(() => warehouses.id)
+    .notNull(),
+  materialId: integer('material_id')
+    .references(() => rawMaterials.id)
+    .notNull(),
+  txType: text('tx_type').notNull(), // in | out | return | reversal
+  quantity: doublePrecision('quantity').notNull(),
+  referenceType: text('reference_type').default('manual'),
+  referenceId: text('reference_id').default(''),
+  reversalOfId: integer('reversal_of_id'),
+  reason: text('reason').default(''),
+  performedByUid: text('performed_by_uid').default('system'),
+  txDate: text('tx_date').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 6. المشتريات والموردون (Suppliers & Purchase Orders)
+export const suppliers = pgTable('suppliers', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  contactPerson: text('contact_person').default(''),
+  phone: text('phone').default(''),
+  email: text('email').default(''),
+  address: text('address').default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  notes: text('notes').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const purchaseOrders = pgTable('purchase_orders', {
+  id: serial('id').primaryKey(),
+  poNumber: text('po_number').notNull().unique(),
+  supplierId: integer('supplier_id')
+    .references(() => suppliers.id)
+    .notNull(),
+  warehouseId: integer('warehouse_id')
+    .references(() => warehouses.id)
+    .notNull(),
+  orderDate: text('order_date').notNull(),
+  expectedDate: text('expected_date').default(''),
+  status: text('status').notNull().default('ordered'), // draft | ordered | received | cancelled
+  totalAmount: doublePrecision('total_amount').notNull().default(0),
+  notes: text('notes').default(''),
+  createdByUid: text('created_by_uid').default('system'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const purchaseOrderItems = pgTable('purchase_order_items', {
+  id: serial('id').primaryKey(),
+  purchaseOrderId: integer('purchase_order_id')
+    .references(() => purchaseOrders.id)
+    .notNull(),
+  materialId: integer('material_id')
+    .references(() => rawMaterials.id)
+    .notNull(),
+  quantityOrdered: doublePrecision('quantity_ordered').notNull(),
+  quantityReceived: doublePrecision('quantity_received').notNull().default(0),
+  unitCost: doublePrecision('unit_cost').notNull().default(0),
+  lineTotal: doublePrecision('line_total').notNull().default(0),
+});
+
+// 7. الاستيراد والتدقيق (Excel Import Batches & Immutable Audit Logs)
+export const importBatches = pgTable('import_batches', {
+  id: serial('id').primaryKey(),
+  batchNumber: text('batch_number').notNull().unique(),
+  fileName: text('file_name').notNull(),
+  sheetName: text('sheet_name').notNull(),
+  totalRows: integer('total_rows').notNull().default(0),
+  validRows: integer('valid_rows').notNull().default(0),
+  duplicateGroupsCount: integer('duplicate_groups_count').notNull().default(0),
+  totalImportedQuantity: doublePrecision('total_imported_quantity').notNull().default(0),
+  status: text('status').notNull().default('imported'), // preview | imported | reconciled
+  importedByUid: text('imported_by_uid').default('system'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const importRows = pgTable('import_rows', {
+  id: serial('id').primaryKey(),
+  batchId: integer('batch_id')
+    .references(() => importBatches.id)
+    .notNull(),
+  rowIndex: integer('row_index').notNull(),
+  rawDate: text('raw_date').notNull(),
+  machineNumber: text('machine_number').notNull(),
+  shiftName: text('shift_name').notNull(),
+  weaverNames: text('weaver_names').default(''),
+  assistantNames: text('assistant_names').default(''),
+  quantity: doublePrecision('quantity').notNull().default(0),
+  duplicateGroupKey: text('duplicate_group_key').notNull(),
+  isDuplicate: boolean('is_duplicate').notNull().default(false),
+  reviewStatus: text('review_status').notNull().default('accepted'), // pending_review | accepted | flagged
+  rawPayload: text('raw_payload').default('{}'),
+});
+
+export const auditLogs = pgTable('audit_logs', {
+  id: serial('id').primaryKey(),
+  actorUid: text('actor_uid').notNull(),
+  actorEmail: text('actor_email').notNull(),
+  actorRole: text('actor_role').notNull(),
+  action: text('action').notNull(),
+  tableName: text('table_name').notNull(),
+  recordId: text('record_id').notNull(),
+  summaryAr: text('summary_ar').notNull(),
+  beforeData: text('before_data').default(''),
+  afterData: text('after_data').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

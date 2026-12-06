@@ -1,0 +1,536 @@
+import React, { useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { apiFetch } from '../lib/api.ts';
+import { useAuth } from '../context/AuthContext.tsx';
+import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
+
+interface MachinesPayload {
+  machines: Array<{ id: number; machineNumber: string; nameAr: string; model: string; status: string; maxWidthCm: number; notes: string }>;
+  shifts: Array<{ id: number; code: string; nameAr: string; durationHours: number; targetBunt: number; startTime: string; endTime: string }>;
+  downtimeReasons: Array<{ id: number; code: string; nameAr: string; category: string }>;
+}
+
+export function MachinesShiftsView() {
+  const { hasPermission } = useAuth();
+  const [data, setData] = useState<MachinesPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [newReason, setNewReason] = useState('');
+  const [newCategory, setNewCategory] = useState('mechanical');
+
+  const load = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await apiFetch<MachinesPayload>('/api/machines');
+      setData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحميل الماكينات والورديات');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const updateMachineStatus = async (id: number, status: string) => {
+    try {
+      await apiFetch(`/api/machines/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحديث الماكينة');
+    }
+  };
+
+  const updateShiftTarget = async (id: number, durationHours: number, targetBunt: number) => {
+    try {
+      await apiFetch(`/api/shifts/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ durationHours, targetBunt }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحديث الوردية');
+    }
+  };
+
+  const addReason = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/downtime-reasons', {
+        method: 'POST',
+        body: JSON.stringify({ nameAr: newReason, category: newCategory }),
+      });
+      setNewReason('');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر إضافة سبب التوقف');
+    }
+  };
+
+  if (loading) return <LoadingRows cols={5} />;
+  if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="الماكينات والورديات وأسباب التوقف"
+        subtitle="الماكينات المعتمدة 101–110 · الورديات المرجعية (الأولى 8س/36 · الثانية 7س/32 · الثالثة 9س/41)"
+      />
+
+      {error && <ErrorBanner message={error} onRetry={load} />}
+
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            ماكينات النسج (101 – 110)
+          </h2>
+        </div>
+        <table className="w-full text-right border-collapse">
+          <thead>
+            <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              <th className="py-2.5 px-4">الرقم</th>
+              <th className="py-2.5 px-4">الماكينة والطراز</th>
+              <th className="py-2.5 px-4">أقصى عرض</th>
+              <th className="py-2.5 px-4">الحالة</th>
+              {hasPermission('machines.manage') && <th className="py-2.5 px-4">تغيير الحالة</th>}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+            {data.machines.map((m) => (
+              <tr key={m.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                <td className="py-2.5 px-4 font-mono tabular-nums font-bold">{m.machineNumber}</td>
+                <td className="py-2.5 px-4">{m.nameAr} · <span className="text-slate-500">{m.model}</span></td>
+                <td className="py-2.5 px-4 font-mono tabular-nums">{m.maxWidthCm} سم</td>
+                <td className="py-2.5 px-4"><StatusLabel status={m.status} /></td>
+                {hasPermission('machines.manage') && (
+                  <td className="py-2.5 px-4">
+                    <select
+                      value={m.status}
+                      onChange={(e) => updateMachineStatus(m.id, e.target.value)}
+                      className="px-2 py-1 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+                    >
+                      <option value="active">نشطة</option>
+                      <option value="inactive">غير نشطة</option>
+                      <option value="maintenance">صيانة</option>
+                    </select>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">إعدادات الورديات</h2>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+            {data.shifts.map((sh) => (
+              <div key={sh.id} className="p-4 flex items-center justify-between gap-4">
+                <div>
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">{sh.nameAr}</div>
+                  <div className="text-slate-500 font-mono tabular-nums">{sh.startTime} – {sh.endTime}</div>
+                </div>
+                <div className="flex items-center gap-3 font-mono tabular-nums">
+                  <span>{sh.durationHours} ساعة</span>
+                  <span className="text-slate-300">·</span>
+                  <span className="font-bold text-teal-700 dark:text-teal-400">مستهدف {sh.targetBunt}</span>
+                  {hasPermission('shifts.manage') && (
+                    <button
+                      type="button"
+                      onClick={() => updateShiftTarget(sh.id, sh.durationHours, sh.targetBunt + 1)}
+                      className="px-2 py-1 text-[11px] border border-slate-200 dark:border-slate-700 rounded cursor-pointer"
+                    >
+                      +1 مستهدف
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">أسباب التوقف المعتمدة</h2>
+          </div>
+          {hasPermission('machines.manage') && (
+            <form onSubmit={addReason} className="p-4 border-b border-slate-100 dark:border-slate-800 flex gap-2 text-xs">
+              <input
+                type="text"
+                required
+                value={newReason}
+                onChange={(e) => setNewReason(e.target.value)}
+                placeholder="إضافة سبب توقف..."
+                className="flex-1 px-3 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+              />
+              <select
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value)}
+                className="px-2 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+              >
+                <option value="mechanical">ميكانيكي</option>
+                <option value="electrical">كهربائي</option>
+                <option value="yarn">خيوط</option>
+                <option value="changeover">تغيير تصميم</option>
+              </select>
+              <button type="submit" className="px-3 py-1.5 bg-teal-700 text-white rounded-md font-semibold cursor-pointer">
+                إضافة
+              </button>
+            </form>
+          )}
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+            {data.downtimeReasons.map((r) => (
+              <div key={r.id} className="px-4 py-2.5 flex items-center justify-between">
+                <span>{r.nameAr}</span>
+                <span className="font-mono text-[11px] text-slate-500">{r.code} · {r.category}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface EmployeesPayload {
+  employees: Array<{ id: number; code: string; fullName: string; roleType: string; phone: string; isActive: boolean; notes: string }>;
+  shifts: Array<{ id: number; nameAr: string; durationHours: number }>;
+  machines: Array<{ id: number; machineNumber: string }>;
+  attendance: Array<{
+    id: number;
+    employeeId: number;
+    workDate: string;
+    shiftId: number;
+    machineId: number | null;
+    transferredFromMachineId: number | null;
+    status: string;
+    regularHours: number;
+    overtimeHours: number;
+    downtimeMinutes: number;
+    notes: string;
+  }>;
+}
+
+export function EmployeesAttendanceView() {
+  const { hasPermission } = useAuth();
+  const [data, setData] = useState<EmployeesPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [subTab, setSubTab] = useState<'employees' | 'attendance'>('employees');
+  const [search, setSearch] = useState('');
+  const [showAddEmp, setShowAddEmp] = useState(false);
+
+  const [fullName, setFullName] = useState('');
+  const [roleType, setRoleType] = useState('weaver');
+  const [phone, setPhone] = useState('');
+
+  // Attendance form
+  const [attEmpId, setAttEmpId] = useState('');
+  const [attDate, setAttDate] = useState(new Date().toISOString().slice(0, 10));
+  const [attShiftId, setAttShiftId] = useState('');
+  const [attMachineId, setAttMachineId] = useState('');
+  const [attFromMachineId, setAttFromMachineId] = useState('');
+  const [attRegular, setAttRegular] = useState(8);
+  const [attOvertime, setAttOvertime] = useState(0);
+  const [attNotes, setAttNotes] = useState('');
+
+  const load = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await apiFetch<EmployeesPayload>('/api/employees');
+      setData(res);
+      if (res.employees[0] && !attEmpId) setAttEmpId(String(res.employees[0].id));
+      if (res.shifts[0] && !attShiftId) setAttShiftId(String(res.shifts[0].id));
+      if (res.machines[0] && !attMachineId) setAttMachineId(String(res.machines[0].id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحميل الموظفين');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleAddEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/employees', {
+        method: 'POST',
+        body: JSON.stringify({ fullName, roleType, phone }),
+      });
+      setFullName('');
+      setPhone('');
+      setShowAddEmp(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر إضافة الموظف');
+    }
+  };
+
+  const handleAddAttendance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/attendance', {
+        method: 'POST',
+        body: JSON.stringify({
+          employeeId: Number(attEmpId),
+          workDate: attDate,
+          shiftId: Number(attShiftId),
+          machineId: attMachineId ? Number(attMachineId) : null,
+          transferredFromMachineId: attFromMachineId ? Number(attFromMachineId) : null,
+          regularHours: attRegular,
+          overtimeHours: attOvertime,
+          notes: attNotes,
+        }),
+      });
+      setAttNotes('');
+      setAttOvertime(0);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تسجيل الحضور');
+    }
+  };
+
+  if (loading) return <LoadingRows cols={5} />;
+  if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
+
+  const empMap = new Map(data.employees.map((e) => [e.id, e.fullName]));
+  const shiftMap = new Map(data.shifts.map((s) => [s.id, s.nameAr]));
+  const machineMap = new Map(data.machines.map((m) => [m.id, m.machineNumber]));
+
+  const filteredEmps = data.employees.filter((e) =>
+    e.fullName.toLowerCase().includes(search.toLowerCase()) || e.code.toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="الموظفون والحضور والورديات"
+        subtitle="الأسماء مطابقة حرفيًا لملف Excel المرجعي دون أي دمج تلقائي (محمد حسانين مستقل عن محمد حمدي محمد سليمان)"
+        action={
+          hasPermission('employees.create') && (
+            <button
+              type="button"
+              onClick={() => setShowAddEmp(!showAddEmp)}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة موظف</span>
+            </button>
+          )
+        }
+      />
+
+      {error && <ErrorBanner message={error} onRetry={load} />}
+
+      <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg w-fit text-xs">
+        <button
+          type="button"
+          onClick={() => setSubTab('employees')}
+          className={`px-3 py-1.5 rounded-md font-medium cursor-pointer ${
+            subTab === 'employees' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-600 dark:text-slate-400'
+          }`}
+        >
+          دليل الموظفين ({data.employees.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('attendance')}
+          className={`px-3 py-1.5 rounded-md font-medium cursor-pointer ${
+            subTab === 'attendance' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-600 dark:text-slate-400'
+          }`}
+        >
+          الحضور والإضافي والتنقل ({data.attendance.length})
+        </button>
+      </div>
+
+      {showAddEmp && (
+        <form onSubmit={handleAddEmployee} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 grid grid-cols-1 md:grid-cols-4 gap-4 text-xs items-end">
+          <div>
+            <label className="block text-slate-600 dark:text-slate-400 mb-1">الاسم الكامل (مطابق لـ Excel)</label>
+            <input
+              type="text"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+            />
+          </div>
+          <div>
+            <label className="block text-slate-600 dark:text-slate-400 mb-1">الدور الوظيفي</label>
+            <select
+              value={roleType}
+              onChange={(e) => setRoleType(e.target.value)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+            >
+              <option value="weaver">نساج</option>
+              <option value="assistant">مساعد نساج</option>
+              <option value="supervisor">مشرف وردية</option>
+              <option value="cutter">فني قص</option>
+              <option value="technician">فني صيانة</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-slate-600 dark:text-slate-400 mb-1">الهاتف</label>
+            <input
+              type="text"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
+            />
+          </div>
+          <div className="flex gap-2">
+            <button type="submit" className="px-4 py-2 bg-teal-700 text-white rounded-md font-semibold cursor-pointer">
+              حفظ
+            </button>
+            <button type="button" onClick={() => setShowAddEmp(false)} className="px-3 py-2 border border-slate-200 dark:border-slate-800 rounded-md cursor-pointer">
+              إلغاء
+            </button>
+          </div>
+        </form>
+      )}
+
+      {subTab === 'employees' ? (
+        <div className="space-y-4">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="بحث بالاسم أو الكود..."
+            className="w-full max-w-sm px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg"
+          />
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+            <table className="w-full text-right border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <th className="py-2.5 px-4">الكود</th>
+                  <th className="py-2.5 px-4">الاسم المرجعي</th>
+                  <th className="py-2.5 px-4">التصنيف</th>
+                  <th className="py-2.5 px-4">الهاتف</th>
+                  <th className="py-2.5 px-4">ملاحظات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+                {filteredEmps.map((emp) => (
+                  <tr key={emp.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                    <td className="py-2.5 px-4 font-mono tabular-nums">{emp.code}</td>
+                    <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-slate-100">{emp.fullName}</td>
+                    <td className="py-2.5 px-4">
+                      {emp.roleType === 'weaver' ? 'نساج' : emp.roleType === 'assistant' ? 'مساعد نساج' : emp.roleType === 'cutter' ? 'فني قص' : 'مشرف وردية'}
+                    </td>
+                    <td className="py-2.5 px-4 font-mono tabular-nums text-slate-500">{emp.phone || '—'}</td>
+                    <td className="py-2.5 px-4 text-slate-500">{emp.notes || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {hasPermission('attendance.manage') && (
+            <form onSubmit={handleAddAttendance} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 grid grid-cols-1 md:grid-cols-6 gap-3 text-xs items-end">
+              <div className="md:col-span-2">
+                <label className="block text-slate-600 dark:text-slate-400 mb-1">الموظف</label>
+                <select value={attEmpId} onChange={(e) => setAttEmpId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
+                  {data.employees.map((e) => (
+                    <option key={e.id} value={e.id}>{e.fullName}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-slate-400 mb-1">التاريخ</label>
+                <input type="date" value={attDate} onChange={(e) => setAttDate(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono" />
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-slate-400 mb-1">الوردية</label>
+                <select value={attShiftId} onChange={(e) => setAttShiftId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
+                  {data.shifts.map((s) => (
+                    <option key={s.id} value={s.id}>{s.nameAr}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-slate-400 mb-1">الماكينة الحالية</label>
+                <select value={attMachineId} onChange={(e) => setAttMachineId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
+                  {data.machines.map((m) => (
+                    <option key={m.id} value={m.id}>{m.machineNumber}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-slate-400 mb-1">نُقل من ماكينة</label>
+                <select value={attFromMachineId} onChange={(e) => setAttFromMachineId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
+                  <option value="">بدون تنقل</option>
+                  {data.machines.map((m) => (
+                    <option key={m.id} value={m.id}>{m.machineNumber}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-slate-400 mb-1">ساعات أساسية</label>
+                <input type="number" step="0.5" value={attRegular} onChange={(e) => setAttRegular(Number(e.target.value))} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono" />
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-slate-400 mb-1">ساعات إضافي</label>
+                <input type="number" step="0.5" value={attOvertime} onChange={(e) => setAttOvertime(Number(e.target.value))} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono" />
+              </div>
+              <div className="md:col-span-3">
+                <label className="block text-slate-600 dark:text-slate-400 mb-1">ملاحظات التنقل / الوردية</label>
+                <input type="text" value={attNotes} onChange={(e) => setAttNotes(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" />
+              </div>
+              <button type="submit" className="px-4 py-2 bg-teal-700 text-white rounded-md font-semibold cursor-pointer">
+                تسجيل حضور
+              </button>
+            </form>
+          )}
+
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+            <table className="w-full text-right border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <th className="py-2.5 px-4">التاريخ</th>
+                  <th className="py-2.5 px-4">الموظف</th>
+                  <th className="py-2.5 px-4">الوردية</th>
+                  <th className="py-2.5 px-4">الماكينة والتنقل</th>
+                  <th className="py-2.5 px-4">أساسي / إضافي</th>
+                  <th className="py-2.5 px-4">ملاحظات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+                {data.attendance.map((a) => (
+                  <tr key={a.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                    <td className="py-2.5 px-4 font-mono tabular-nums">{a.workDate}</td>
+                    <td className="py-2.5 px-4 font-medium">{empMap.get(a.employeeId) ?? '—'}</td>
+                    <td className="py-2.5 px-4">{shiftMap.get(a.shiftId) ?? '—'}</td>
+                    <td className="py-2.5 px-4 font-mono tabular-nums">
+                      {a.transferredFromMachineId
+                        ? `${machineMap.get(a.transferredFromMachineId)} → ${a.machineId ? machineMap.get(a.machineId) : '—'}`
+                        : a.machineId ? `ماكينة ${machineMap.get(a.machineId)}` : '—'}
+                    </td>
+                    <td className="py-2.5 px-4 font-mono tabular-nums">
+                      {a.regularHours}س + <span className="text-teal-700 dark:text-teal-400">{a.overtimeHours}س إضافي</span>
+                    </td>
+                    <td className="py-2.5 px-4 text-slate-500">{a.notes || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

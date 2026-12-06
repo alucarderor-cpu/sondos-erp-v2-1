@@ -1,0 +1,256 @@
+import React, { useEffect, useState } from 'react';
+import { apiFetch } from '../lib/api.ts';
+import { ErrorBanner, LoadingRows, PageHeader } from '../components/UiPrimitives.tsx';
+import { RoleCode } from '../shared/rbac.ts';
+
+interface UsersPayload {
+  users: Array<{ id: number; uid: string; email: string; fullName: string; roleCode: RoleCode; roleNameAr: string; isActive: boolean }>;
+  roles: Array<{ id: number; code: RoleCode; nameAr: string; description: string }>;
+  permissions: Array<{ id: number; code: string; moduleAr: string; nameAr: string }>;
+  rolePermissions: Array<{ roleId: number; permissionId: number }>;
+}
+
+export function UsersRolesView() {
+  const [data, setData] = useState<UsersPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null);
+
+  const load = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await apiFetch<UsersPayload>('/api/users');
+      setData(res);
+      if (res.roles[0] && selectedRoleId === null) setSelectedRoleId(res.roles[0].id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحميل المستخدمين والصلاحيات');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const changeRole = async (profileId: number, roleCode: string) => {
+    try {
+      await apiFetch(`/api/users/${profileId}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ roleCode }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تعيين الدور');
+    }
+  };
+
+  if (loading) return <LoadingRows cols={4} />;
+  if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
+
+  const activeRolePermIds = new Set(
+    data.rolePermissions.filter((rp) => rp.roleId === selectedRoleId).map((rp) => rp.permissionId)
+  );
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="المستخدمون والأدوار والصلاحيات"
+        subtitle="إدارة الأدوار الثمانية وتوزيع الصلاحيات الـ 41 المستقلة على حسابات المصنع"
+      />
+
+      {error && <ErrorBanner message={error} onRetry={load} />}
+
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
+          <h2 className="text-sm font-semibold">حسابات المستخدمين المسجلة</h2>
+        </div>
+        <table className="w-full text-right border-collapse">
+          <thead>
+            <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500">
+              <th className="py-2.5 px-4">الاسم</th>
+              <th className="py-2.5 px-4">البريد الإلكتروني</th>
+              <th className="py-2.5 px-4">الدور الحالي</th>
+              <th className="py-2.5 px-4">تغيير الدور</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+            {data.users.map((u) => (
+              <tr key={u.id}>
+                <td className="py-2.5 px-4 font-semibold">{u.fullName}</td>
+                <td className="py-2.5 px-4 font-mono text-slate-500">{u.email}</td>
+                <td className="py-2.5 px-4 text-teal-700 dark:text-teal-400 font-medium">{u.roleNameAr}</td>
+                <td className="py-2.5 px-4">
+                  <select
+                    value={u.roleCode}
+                    onChange={(e) => changeRole(u.id, e.target.value)}
+                    className="px-2.5 py-1 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+                  >
+                    {data.roles.map((r) => (
+                      <option key={r.id} value={r.code}>{r.nameAr} ({r.code})</option>
+                    ))}
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold">مصفوفة الصلاحيات ({data.permissions.length} صلاحية)</h2>
+          <div className="flex flex-wrap gap-1">
+            {data.roles.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => setSelectedRoleId(r.id)}
+                className={`px-2.5 py-1 text-xs rounded-md cursor-pointer ${
+                  selectedRoleId === r.id
+                    ? 'bg-teal-700 text-white font-semibold'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {r.nameAr}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+          {data.permissions.map((p) => {
+            const granted = activeRolePermIds.has(p.id);
+            return (
+              <div
+                key={p.id}
+                className={`p-2.5 rounded-md border flex items-center justify-between gap-2 ${
+                  granted
+                    ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/40 dark:bg-emerald-950/20'
+                    : 'border-slate-200 dark:border-slate-800 opacity-55'
+                }`}
+              >
+                <div>
+                  <div className="font-medium text-slate-900 dark:text-slate-100">{p.nameAr}</div>
+                  <div className="font-mono text-[10px] text-slate-500">{p.code} · {p.moduleAr}</div>
+                </div>
+                <span className={`font-semibold text-[11px] ${granted ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400'}`}>
+                  {granted ? 'مسموح' : 'محجوب'}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface AuditRow {
+  id: number;
+  actorUid: string;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  tableName: string;
+  recordId: string;
+  summaryAr: string;
+  beforeData: string;
+  afterData: string;
+  createdAt: string;
+}
+
+export function AuditLogsView() {
+  const [logs, setLogs] = useState<AuditRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+
+  const load = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await apiFetch<AuditRow[]>('/api/audit-logs');
+      setLogs(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحميل سجل التدقيق');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const filtered = logs.filter(
+    (l) =>
+      l.summaryAr.toLowerCase().includes(search.toLowerCase()) ||
+      l.actorEmail.toLowerCase().includes(search.toLowerCase()) ||
+      l.tableName.toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="سجل المراجعة والتدقيق (Audit Logs)"
+        subtitle="سجل غير قابل للتعديل أو الحذف يوثق هوية المستخدم الحقيقي وكل عملية إضافة وتعديل واعتماد وعكس"
+        action={
+          <button
+            type="button"
+            onClick={load}
+            className="px-4 py-2 text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg cursor-pointer"
+          >
+            تحديث السجل
+          </button>
+        }
+      />
+
+      {error && <ErrorBanner message={error} onRetry={load} />}
+
+      <input
+        type="search"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="تصفية حسب المستخدم أو الجدول أو الوصف..."
+        className="w-full max-w-sm px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg"
+      />
+
+      {loading ? (
+        <LoadingRows cols={5} />
+      ) : (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <table className="w-full text-right border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500">
+                <th className="py-2.5 px-4">التوقيت</th>
+                <th className="py-2.5 px-4">المستخدم والدور</th>
+                <th className="py-2.5 px-4">العملية والجدول</th>
+                <th className="py-2.5 px-4">الوصف التشغيلي</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+              {filtered.map((l) => (
+                <tr key={l.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                  <td className="py-2.5 px-4 font-mono tabular-nums text-[11px] text-slate-500">
+                    {new Date(l.createdAt).toLocaleString('en-GB')}
+                  </td>
+                  <td className="py-2.5 px-4">
+                    <div className="font-mono text-[11px]">{l.actorEmail}</div>
+                    <div className="text-[10px] text-slate-500">{l.actorRole}</div>
+                  </td>
+                  <td className="py-2.5 px-4 font-mono text-[11px]">
+                    <span className="font-semibold text-teal-700 dark:text-teal-400">{l.action}</span>
+                    <span className="text-slate-400 mx-1">·</span>
+                    <span>{l.tableName}#{l.recordId}</span>
+                  </td>
+                  <td className="py-2.5 px-4 text-slate-800 dark:text-slate-200">{l.summaryAr}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
