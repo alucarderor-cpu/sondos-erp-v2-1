@@ -36,6 +36,7 @@ interface OrderItemRow {
   densityPicks: number;
   customFormulaFactor: number;
   customFormulaLabel: string;
+  colors: string;
   orderedQty: number;
   unit: string;
   buntPerUnit: number;
@@ -53,6 +54,7 @@ interface AdditionalOrderItemDraft {
   orderedQty: number;
   unit: string;
   designId: number | null;
+  colors: string;
 }
 
 interface OrderRow {
@@ -83,9 +85,9 @@ export function OrdersView() {
   const [editNotes, setEditNotes] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [editingItem, setEditingItem] = useState<{ orderId: number; item: OrderItemRow } | null>(null);
-  const [itemDraft, setItemDraft] = useState({ productName: '', carpetType: 'سجاد', widthCm: 200, lengthCm: 300, densityPicks: 48, customFormulaFactor: 0.0005, orderedQty: 1, unit: 'قطعة', notes: '', designId: '' });
+  const [itemDraft, setItemDraft] = useState({ productName: '', carpetType: 'سجاد', widthCm: 200, lengthCm: 300, densityPicks: 48, customFormulaFactor: 0.0005, orderedQty: 1, unit: 'قطعة', notes: '', colors: '', designId: '' });
   const [savingItem, setSavingItem] = useState(false);
-  const startEditingItem = (orderId: number, item: OrderItemRow) => { setEditingItem({ orderId, item }); setItemDraft({ productName: item.productName, carpetType: item.carpetType, widthCm: item.widthCm, lengthCm: item.lengthCm, densityPicks: item.densityPicks, customFormulaFactor: item.customFormulaFactor, orderedQty: item.orderedQty, unit: item.unit, notes: item.notes || '', designId: item.design ? String(item.design.id) : '' }); };
+  const startEditingItem = (orderId: number, item: OrderItemRow) => { setEditingItem({ orderId, item }); setItemDraft({ productName: item.productName, carpetType: item.carpetType, widthCm: item.widthCm, lengthCm: item.lengthCm, densityPicks: item.densityPicks, customFormulaFactor: item.customFormulaFactor, orderedQty: item.orderedQty, unit: item.unit, notes: item.notes || '', colors: item.colors || '', designId: item.design ? String(item.design.id) : '' }); };
   const saveOrderItem = async (e: React.FormEvent) => { e.preventDefault(); if (!editingItem) return; try { setSavingItem(true); await apiFetch('/api/orders/' + editingItem.orderId + '/items/' + editingItem.item.id, { method: 'PATCH', body: JSON.stringify({ ...itemDraft, designId: itemDraft.designId ? Number(itemDraft.designId) : null }) }); setEditingItem(null); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر تعديل بند الطلبية'); } finally { setSavingItem(false); } };
   const deleteOrderItem = async (orderId: number, item: OrderItemRow) => { if (!window.confirm('تأكيد حذف البند ' + item.productName + '؟ لن يتم الحذف إذا كان مرتبطًا بإنتاج أو قص أو حساب بنط.')) return; try { await apiFetch('/api/orders/' + orderId + '/items/' + item.id, { method: 'DELETE' }); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حذف بند الطلبية'); } };
 
@@ -133,6 +135,7 @@ export function OrdersView() {
   const [orderedQty, setOrderedQty] = useState(100);
   const [unit, setUnit] = useState('قطعة');
   const [designId, setDesignId] = useState('');
+  const [colors, setColors] = useState('');
   const [additionalItems, setAdditionalItems] = useState<AdditionalOrderItemDraft[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -151,6 +154,7 @@ export function OrdersView() {
       orderedQty: 1,
       unit: 'قطعة',
       designId: null,
+      colors: '',
     }]);
   };
 
@@ -201,6 +205,7 @@ export function OrdersView() {
               orderedQty,
               unit,
               designId: designId ? Number(designId) : null,
+              colors,
             },
             ...additionalItems.map((item) => ({ ...item, designId: item.designId || null })),
           ],
@@ -276,7 +281,7 @@ export function OrdersView() {
           <h3 className="text-sm font-semibold">تعديل البند {editingItem.item.itemCode} — {editingItem.item.productName}</h3>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
             <label>اسم الصنف<input required value={itemDraft.productName} onChange={e => setItemDraft(p => ({...p, productName:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
-            <label>النوع<select value={itemDraft.carpetType} onChange={e => setItemDraft(p => ({...p, carpetType:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option>سجاد</option><option>موكيت</option><option>مشاية</option></select></label>
+            <label>النوع<select value={itemDraft.carpetType} onChange={e => setItemDraft(p => ({...p, carpetType:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option>سجاد</option><option>رول</option><option>مشاية</option></select></label>
             <label>العرض (سم)<input type="number" min="1" required value={itemDraft.widthCm} onChange={e => setItemDraft(p => ({...p, widthCm:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>الطول (سم)<input type="number" min="1" required value={itemDraft.lengthCm} onChange={e => setItemDraft(p => ({...p, lengthCm:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>الكثافة<input type="number" min="1" required value={itemDraft.densityPicks} onChange={e => setItemDraft(p => ({...p, densityPicks:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
@@ -284,6 +289,7 @@ export function OrdersView() {
             <label>الكمية<input type="number" min="1" required value={itemDraft.orderedQty} onChange={e => setItemDraft(p => ({...p, orderedQty:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>الوحدة<select value={itemDraft.unit} onChange={e => setItemDraft(p => ({...p, unit:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="قطعة">قطعة</option><option value="متر">متر</option></select></label>
             <label className="md:col-span-2">التصميم<select value={itemDraft.designId} onChange={e => setItemDraft(p => ({...p, designId:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="">بدون تصميم</option>{designs.filter(d => !d.linkedCustomerId || d.linkedCustomerId === Number(editingItem ? orders.find(o => o.id === editingItem.orderId)?.customerId : customerId)).map(d => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}</select></label>
+            <label className="md:col-span-2">الألوان<input value={itemDraft.colors} onChange={e => setItemDraft(p => ({...p, colors:e.target.value}))} placeholder="F.I، أوف وايت، أحمر..." className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label className="md:col-span-2">ملاحظات<input value={itemDraft.notes} onChange={e => setItemDraft(p => ({...p, notes:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
           </div>
           <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingItem(null)} className="px-3 py-2 border rounded-md">إلغاء</button><button disabled={savingItem} type="submit" className="px-4 py-2 bg-teal-700 text-white rounded-md">{savingItem ? 'جارٍ الحفظ...' : 'حفظ البند'}</button></div>
@@ -374,9 +380,13 @@ export function OrdersView() {
                 className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
               >
                 <option value="سجاد">سجاد</option>
-                <option value="موكيت">موكيت</option>
+                <option value="رول">رول</option>
                 <option value="مشاية">مشاية</option>
               </select>
+            </div>
+            <div>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">الألوان</label>
+              <input value={colors} onChange={(e) => setColors(e.target.value)} placeholder="F.I، أوف وايت، أحمر..." className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" />
             </div>
             <div>
               <label className="block text-slate-600 dark:text-slate-400 mb-1">الكمية والوحدة</label>
