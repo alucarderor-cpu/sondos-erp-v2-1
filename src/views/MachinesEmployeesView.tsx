@@ -322,6 +322,7 @@ interface EmployeesPayload {
   employees: Array<{ id: number; code: string; fullName: string; roleType: string; phone: string; isActive: boolean; notes: string }>;
   shifts: Array<{ id: number; nameAr: string; durationHours: number }>;
   machines: Array<{ id: number; machineNumber: string }>;
+  holidays: Array<{ id: number; holidayDate: string; nameAr: string; substituteDate: string | null; notes: string; isActive: boolean }>;
   attendance: Array<{
     id: number;
     employeeId: number;
@@ -360,6 +361,11 @@ export function EmployeesAttendanceView() {
   const [attRegular, setAttRegular] = useState(8);
   const [attOvertime, setAttOvertime] = useState(0);
   const [attNotes, setAttNotes] = useState('');
+  const [holidayDate, setHolidayDate] = useState(new Date().toISOString().slice(0, 10));
+  const [holidayName, setHolidayName] = useState('');
+  const [holidaySubstituteDate, setHolidaySubstituteDate] = useState('');
+  const [holidayNotes, setHolidayNotes] = useState('');
+  const [holidayDrafts, setHolidayDrafts] = useState<Record<number, { holidayDate: string; nameAr: string; substituteDate: string; notes: string; isActive: boolean }>>({});
 
   const load = async () => {
     try {
@@ -403,6 +409,22 @@ export function EmployeesAttendanceView() {
       await apiFetch(`/api/employees/${id}`, { method: 'PATCH', body: JSON.stringify(employeeDrafts[id]) });
       await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حفظ بيانات العامل'); }
+  };
+
+  const handleAddHoliday = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/holidays', { method: 'POST', body: JSON.stringify({ holidayDate, nameAr: holidayName, substituteDate: holidaySubstituteDate || null, notes: holidayNotes }) });
+      setHolidayName(''); setHolidaySubstituteDate(''); setHolidayNotes('');
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'تعذر إضافة الإجازة'); }
+  };
+
+  const saveHoliday = async (id: number) => {
+    try {
+      await apiFetch(`/api/holidays/${id}`, { method: 'PATCH', body: JSON.stringify(holidayDrafts[id]) });
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حفظ الإجازة'); }
   };
 
   const handleAddAttendance = async (e: React.FormEvent) => {
@@ -570,6 +592,33 @@ export function EmployeesAttendanceView() {
         </div>
       ) : (
         <div className="space-y-4">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+            <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
+              <h2 className="text-sm font-semibold">الإجازات والعطلات الرسمية</h2>
+              <p className="text-[11px] text-slate-500 mt-1">إدارة أيام الإجازات دون تعديل سجلات الحضور السابقة</p>
+            </div>
+            {hasPermission('attendance.manage') && <form onSubmit={handleAddHoliday} className="p-4 grid grid-cols-1 md:grid-cols-5 gap-2 text-xs border-b">
+              <input required type="date" value={holidayDate} onChange={e=>setHolidayDate(e.target.value)} className="p-2 border rounded bg-transparent"/>
+              <input required placeholder="اسم الإجازة" value={holidayName} onChange={e=>setHolidayName(e.target.value)} className="p-2 border rounded bg-transparent"/>
+              <input type="date" aria-label="تاريخ بديل" value={holidaySubstituteDate} onChange={e=>setHolidaySubstituteDate(e.target.value)} className="p-2 border rounded bg-transparent"/>
+              <input placeholder="ملاحظات" value={holidayNotes} onChange={e=>setHolidayNotes(e.target.value)} className="p-2 border rounded bg-transparent"/>
+              <button type="submit" className="px-3 py-2 bg-teal-700 text-white rounded">إضافة إجازة</button>
+            </form>}
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              {data.holidays.map(h => {
+                const d = holidayDrafts[h.id] || { holidayDate: h.holidayDate, nameAr: h.nameAr, substituteDate: h.substituteDate || '', notes: h.notes || '', isActive: h.isActive };
+                return <div key={h.id} className="p-3 grid grid-cols-1 md:grid-cols-6 gap-2 items-center">
+                  <input type="date" value={d.holidayDate} disabled={!hasPermission('attendance.manage')} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,holidayDate:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
+                  <input value={d.nameAr} disabled={!hasPermission('attendance.manage')} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,nameAr:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
+                  <input type="date" aria-label="تاريخ بديل" value={d.substituteDate} disabled={!hasPermission('attendance.manage')} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,substituteDate:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
+                  <input value={d.notes} disabled={!hasPermission('attendance.manage')} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,notes:e.target.value}}))} placeholder="ملاحظات" className="p-2 border rounded bg-transparent"/>
+                  <label className="flex items-center gap-1"><input type="checkbox" checked={d.isActive} disabled={!hasPermission('attendance.manage')} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,isActive:e.target.checked}}))}/> مفعلة</label>
+                  {hasPermission('attendance.manage') && <button type="button" onClick={()=>saveHoliday(h.id)} className="px-3 py-2 bg-teal-700 text-white rounded">حفظ</button>}
+                </div>;
+              })}
+              {data.holidays.length === 0 && <div className="p-4 text-slate-500">لا توجد إجازات مسجلة حتى الآن</div>}
+            </div>
+          </section>
           {hasPermission('attendance.manage') && (
             <form onSubmit={handleAddAttendance} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 grid grid-cols-1 md:grid-cols-6 gap-3 text-xs items-end">
               <div className="md:col-span-2">
