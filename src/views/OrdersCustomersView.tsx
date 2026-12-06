@@ -233,6 +233,7 @@ export function OrdersView() {
       });
       setShowCreate(false);
       setProductName('');
+      setColors('');
       setDesignId('');
       setAdditionalItems([]);
       await load();
