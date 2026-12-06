@@ -34,6 +34,20 @@ export function UsersRolesView() {
     load();
   }, []);
 
+  const saveUser = async (user: UsersPayload['users'][number], patch: { fullName: string; phone: string; isActive: boolean }) => {
+    try {
+      await apiFetch(`/api/users/${user.id}`, { method: 'PATCH', body: JSON.stringify(patch) });
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'تعذر تحديث بيانات المستخدم'); }
+  };
+
+  const saveRole = async (role: UsersPayload['roles'][number], patch: { nameAr: string; description: string }) => {
+    try {
+      await apiFetch(`/api/roles/${role.id}`, { method: 'PATCH', body: JSON.stringify(patch) });
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'تعذر تحديث بيانات الدور'); }
+  };
+
   const changeRole = async (profileId: number, roleCode: string) => {
     try {
       await apiFetch(`/api/users/${profileId}/role`, {
@@ -90,7 +104,10 @@ export function UsersRolesView() {
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
             {data.users.map((u) => (
               <tr key={u.id}>
-                <td className="py-2.5 px-4 font-semibold">{u.fullName}</td>
+                <td className="py-2.5 px-4">
+                  <input aria-label="اسم المستخدم" defaultValue={u.fullName} onBlur={e => { if (e.target.value.trim() && e.target.value !== u.fullName) saveUser(u, { fullName: e.target.value.trim(), phone: u.phone || '', isActive: u.isActive }); }} className="w-36 px-2 py-1 border rounded bg-transparent font-semibold" />
+                  <div className="text-[10px] text-slate-500 mt-1">{u.isActive ? 'نشط' : 'موقوف'}</div>
+                </td>
                 <td className="py-2.5 px-4 font-mono text-slate-500">{u.email}</td>
                 <td className="py-2.5 px-4 text-teal-700 dark:text-teal-400 font-medium">{u.roleNameAr}</td>
                 <td className="py-2.5 px-4">
@@ -103,6 +120,7 @@ export function UsersRolesView() {
                       <option key={r.id} value={r.code}>{r.nameAr} ({r.code})</option>
                     ))}
                   </select>
+                  <label className="mr-3 inline-flex items-center gap-1 text-[10px]"><input type="checkbox" checked={u.isActive} onChange={e => saveUser(u, { fullName: u.fullName, phone: u.phone || '', isActive: e.target.checked })} /> نشط</label>
                 </td>
               </tr>
             ))}
@@ -115,18 +133,16 @@ export function UsersRolesView() {
           <h2 className="text-sm font-semibold">مصفوفة الصلاحيات ({data.permissions.length} صلاحية)</h2>
           <div className="flex flex-wrap gap-1">
             {data.roles.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setSelectedRoleId(r.id)}
-                className={`px-2.5 py-1 text-xs rounded-md cursor-pointer ${
-                  selectedRoleId === r.id
-                    ? 'bg-teal-700 text-white font-semibold'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                {r.nameAr}
-              </button>
+              <div key={r.id} className="flex items-center gap-1">
+                <button type="button" onClick={() => setSelectedRoleId(r.id)} className={`px-2.5 py-1 text-xs rounded-md cursor-pointer ${selectedRoleId === r.id ? 'bg-teal-700 text-white font-semibold' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>{r.nameAr}</button>
+                <button type="button" title="تعديل اسم ووصف الدور" onClick={() => {
+                  const nameAr = window.prompt('اسم الدور', r.nameAr);
+                  if (nameAr === null || !nameAr.trim()) return;
+                  const description = window.prompt('وصف الدور', r.description || '');
+                  if (description === null) return;
+                  saveRole(r, { nameAr: nameAr.trim(), description });
+                }} className="px-1.5 py-1 text-[10px] border rounded">تعديل</button>
+              </div>
             ))}
           </div>
         </div>
