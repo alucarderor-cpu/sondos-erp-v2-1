@@ -14,6 +14,8 @@ interface DashboardData {
     activeOrdersCount: number;
     lowStockCount: number;
   };
+  latestProductionDay: { date: string; entriesCount: number; totalQuantity: number; machineCount: number; totalDowntimeMinutes: number };
+  latestOrders: Array<{ id: number; orderNumber: string; customerName: string; orderDate: string; status: string; items: Array<{ productName: string; orderedQty: number; unit: string; colors: string }> }>;
   machines: Array<{ id: number; machineNumber: string; nameAr: string; status: string; model: string }>;
   shifts: Array<{ id: number; nameAr: string; durationHours: number; targetBunt: number; startTime: string; endTime: string }>;
   recentProduction: Array<{ id: number; entryNumber: string; productionDate: string; quantityProduced: number; unit: string; status: string; isDuplicateCandidate: boolean }>;
@@ -89,6 +91,26 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
           meta={`${kpis.duplicateFlaggedCount} تنبيه تكرار · ${kpis.lowStockCount} خامات منخفضة`}
           tone={kpis.pendingApprovalCount > 0 || kpis.lowStockCount > 0 ? 'warning' : 'success'}
         />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+          <div className="flex items-center justify-between gap-3">
+            <div><p className="text-xs text-slate-500">آخر يوم إنتاج مسجل</p><p className="text-lg font-bold mt-1">{data.latestProductionDay.date || 'لا توجد سجلات'}</p></div>
+            <span className="rounded-full bg-teal-50 text-teal-800 dark:bg-teal-950 dark:text-teal-200 px-3 py-1 text-xs">تحديث مباشر</span>
+          </div>
+          <div className="grid grid-cols-3 gap-3 mt-4">
+            <div><p className="text-[11px] text-slate-500">كمية الإنتاج</p><p className="text-xl font-bold tabular-nums">{data.latestProductionDay.totalQuantity.toLocaleString('en-US')}</p></div>
+            <div><p className="text-[11px] text-slate-500">سجلات</p><p className="text-xl font-bold tabular-nums">{data.latestProductionDay.entriesCount}</p></div>
+            <div><p className="text-[11px] text-slate-500">ماكينات</p><p className="text-xl font-bold tabular-nums">{data.latestProductionDay.machineCount}</p></div>
+          </div>
+          <div className="mt-4 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div className="h-full bg-teal-600" style={{width: data.latestProductionDay.entriesCount ? Math.min(100, data.latestProductionDay.machineCount / Math.max(1, data.machines.length) * 100) + '%' : '0%'}} /></div>
+          <p className="text-[11px] text-slate-500 mt-2">إجمالي التوقف: {data.latestProductionDay.totalDowntimeMinutes} دقيقة</p>
+        </section>
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+          <div className="flex items-center justify-between mb-3"><h2 className="text-sm font-semibold">آخر الطلبيات المسجلة</h2><button type="button" onClick={() => onNavigate('orders')} className="text-xs text-teal-700 dark:text-teal-400 hover:underline">عرض الكل</button></div>
+          {data.latestOrders.length ? <div className="space-y-3">{data.latestOrders.map((order) => <div key={order.id} className="border-b border-slate-100 dark:border-slate-800 pb-2 last:border-0"><div className="flex items-center justify-between gap-2"><strong className="font-mono text-xs">{order.orderNumber}</strong><span className="text-[11px] text-slate-500">{order.orderDate}</span></div><p className="text-xs mt-1">{order.customerName}</p><p className="text-[11px] text-slate-500 mt-1">{order.items.map((item) => item.productName + ' (' + item.orderedQty + ' ' + item.unit + ')').join(' · ')}</p></div>)}</div> : <p className="text-xs text-slate-500">لا توجد طلبيات مسجلة بعد.</p>}
+        </section>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
