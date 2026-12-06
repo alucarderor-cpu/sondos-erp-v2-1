@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
+import { downloadDataImage } from '../lib/exportImage.ts';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { EmptyState, ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
@@ -89,6 +90,25 @@ export function OrdersView() {
   const [savingItem, setSavingItem] = useState(false);
   const startEditingItem = (orderId: number, item: OrderItemRow) => { setEditingItem({ orderId, item }); setItemDraft({ productName: item.productName, carpetType: item.carpetType, widthCm: item.widthCm, lengthCm: item.lengthCm, densityPicks: item.densityPicks, customFormulaFactor: item.customFormulaFactor, orderedQty: item.orderedQty, unit: item.unit, notes: item.notes || '', colors: item.colors || '', designId: item.design ? String(item.design.id) : '' }); };
   const saveOrderItem = async (e: React.FormEvent) => { e.preventDefault(); if (!editingItem) return; try { setSavingItem(true); await apiFetch('/api/orders/' + editingItem.orderId + '/items/' + editingItem.item.id, { method: 'PATCH', body: JSON.stringify({ ...itemDraft, designId: itemDraft.designId ? Number(itemDraft.designId) : null }) }); setEditingItem(null); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر تعديل بند الطلبية'); } finally { setSavingItem(false); } };
+  const exportOrderImage = (order: OrderRow) => {
+    const rows = [
+      { label: 'العميل', value: order.customerName },
+      { label: 'رقم الطلبية', value: order.orderNumber },
+      { label: 'تاريخ الطلب', value: order.orderDate },
+      { label: 'موعد التسليم', value: order.dueDate || 'غير محدد' },
+      ...order.items.flatMap((item, index) => [
+        { label: 'الصنف ' + (index + 1), value: item.productName + ' — ' + item.carpetType },
+        { label: 'المقاس والكمية', value: item.widthCm + ' × ' + item.lengthCm + ' سم — ' + item.orderedQty + ' ' + item.unit },
+        { label: 'الألوان', value: item.colors || 'غير محددة' },
+        { label: 'التصميم', value: item.design ? item.design.designCode + ' — ' + item.design.nameAr : 'بدون تصميم' },
+        { label: 'البنط لكل وحدة', value: String(item.buntPerUnit) + ' بنط/' + item.unit },
+      ]),
+      { label: 'ملاحظات', value: order.notes || '—' },
+      { label: 'حالة الطلبية', value: order.status },
+    ];
+    downloadDataImage('تأكيد طلبية مصنع السندس', 'يرجى مراجعة التفاصيل والألوان والمقاسات قبل الاعتماد', rows, order.orderNumber + '-confirmation');
+  };
+
   const deleteOrderItem = async (orderId: number, item: OrderItemRow) => { if (!window.confirm('تأكيد حذف البند ' + item.productName + '؟ لن يتم الحذف إذا كان مرتبطًا بإنتاج أو قص أو حساب بنط.')) return; try { await apiFetch('/api/orders/' + orderId + '/items/' + item.id, { method: 'DELETE' }); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حذف بند الطلبية'); } };
 
   const startEditingOrder = (order: OrderRow) => {
@@ -570,6 +590,7 @@ export function OrdersView() {
                         <div key={it.id} className="text-slate-700 dark:text-slate-300 border-b border-slate-100 dark:border-slate-800 last:border-0 pb-2 mb-2">
                           <span className="font-medium">{it.productName}</span>
                           {it.design && <div className="mt-1 flex items-center gap-2 text-[11px] text-indigo-700 dark:text-indigo-300"><span>التصميم: {it.design.designCode} — {it.design.nameAr}</span>{it.design.previewPath?.startsWith('http') && <img src={it.design.previewPath} alt={it.design.nameAr} className="h-12 w-12 rounded border object-contain bg-white" />}</div>}
+                          {it.colors && <div className="mt-1 text-[11px] text-indigo-700 dark:text-indigo-300">الألوان: {it.colors}</div>}
                           <span className="text-slate-400 mx-1.5">·</span>
                           <span className="font-mono tabular-nums">{it.orderedQty} {it.unit}</span>
                           <span className="text-slate-400 mx-1.5">·</span>
@@ -584,6 +605,7 @@ export function OrdersView() {
                     </td>
                     <td className="py-3 px-4">
                       <StatusLabel status={o.status} />
+                      <button type="button" onClick={() => exportOrderImage(o)} className="mt-2 block px-2.5 py-1.5 border border-teal-600 text-teal-700 dark:text-teal-400 rounded-md text-[11px] whitespace-nowrap">تصدير تأكيد الطلبية صورة</button>
                     </td>
                     {hasPermission('orders.update') && (
                       <td className="py-3 px-4">
