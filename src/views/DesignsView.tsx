@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Image as ImageIcon, FileText, RefreshCw } from 'lucide-react';
+import { Image as ImageIcon, FileText, RefreshCw, Plus, Pencil, Upload } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
+import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, EmptyState } from '../components/UiPrimitives.tsx';
 
 interface DesignRow {
@@ -12,12 +13,21 @@ interface DesignRow {
   fileName: string;
   mimeType: string;
   status: string;
+  linkedCustomerId?: number | null;
 }
 
 export function DesignsView() {
+  const { hasPermission } = useAuth();
   const [designs, setDesigns] = useState<DesignRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<DesignRow | null>(null);
+  const [designCode, setDesignCode] = useState('');
+  const [nameAr, setNameAr] = useState('');
+  const [description, setDescription] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const load = async () => {
     try {
@@ -33,23 +43,87 @@ export function DesignsView() {
 
   useEffect(() => { load(); }, []);
 
+  const openCreate = () => {
+    setEditing(null); setDesignCode(''); setNameAr(''); setDescription(''); setFile(null); setShowForm(true);
+  };
+
+  const openEdit = (design: DesignRow) => {
+    setEditing(design); setDesignCode(design.designCode); setNameAr(design.nameAr);
+    setDescription(design.description || ''); setFile(null); setShowForm(true);
+  };
+
+  const readFile = (selected: File): Promise<string> => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+    reader.onerror = () => reject(new Error('تعذر قراءة الملف المحدد'));
+    reader.readAsDataURL(selected);
+  });
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    try {
+      setSaving(true); setError(null);
+      const payload: Record<string, unknown> = { designCode, nameAr, description };
+      if (file) {
+        if (file.size > 10 * 1024 * 1024) throw new Error('حجم الملف يجب ألا يتجاوز 10 ميجابايت');
+        payload.fileName = file.name;
+        payload.mimeType = file.type;
+        payload.fileBase64 = await readFile(file);
+      }
+      if (editing) {
+        await apiFetch('/api/designs/' + editing.id, { method: 'PATCH', body: JSON.stringify(payload) });
+      } else {
+        if (!file) throw new Error('اختار ملف التصميم قبل الحفظ');
+        await apiFetch('/api/designs', { method: 'POST', body: JSON.stringify(payload) });
+      }
+      setShowForm(false); setEditing(null); setFile(null); await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حفظ التصميم');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="مكتبة التصميمات"
-        subtitle="التصميمات المعتمدة للاختيار داخل بنود الطلبيات، مع معاينة التصميم المرتبط بكل بند."
-        action={<button type="button" onClick={load} className="inline-flex items-center gap-2 px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-lg"><RefreshCw className="w-3.5 h-3.5" /> تحديث</button>}
+        subtitle="رفع وإدارة التصميمات وإعادة استخدامها في طلبيات متعددة للعميل نفسه."
+        action={<div className="flex gap-2">
+          {hasPermission('orders.update') && <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold bg-teal-700 text-white rounded-lg"><Plus className="w-3.5 h-3.5" /> إضافة تصميم</button>}
+          <button type="button" onClick={load} className="inline-flex items-center gap-2 px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-lg"><RefreshCw className="w-3.5 h-3.5" /> تحديث</button>
+        </div>}
       />
       {error && <ErrorBanner message={error} onRetry={load} />}
+      {showForm && <form onSubmit={save} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-4">
+        <h3 className="font-semibold text-sm">{editing ? 'تعديل بيانات التصميم' : 'إضافة تصميم جديد'}</h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <label className="space-y-1">كود التصميم<input required value={designCode} onChange={e => setDesignCode(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
+          <label className="space-y-1">اسم التصميم<input required value={nameAr} onChange={e => setNameAr(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
+          <label className="space-y-1">الوصف<input value={description} onChange={e => setDescription(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
+        </div>
+        <label className="block text-xs space-y-1">
+          {editing ? 'استبدال ملف التصميم (اختياري)' : 'ملف التصميم'}
+          <input type="file" required={!editing} accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} className="block w-full text-xs" />
+          <span className="text-[11px] text-slate-500">الأنواع المدعومة: JPG وPNG وWEBP وGIF وPDF — الحد الأقصى 10 ميجابايت</span>
+          {editing?.fileName && !file && <span className="block text-[11px] text-slate-500">الملف الحالي: {editing.fileName}</span>}
+        </label>
+        <div className="flex gap-2">
+          <button disabled={saving} className="inline-flex items-center gap-2 px-4 py-2 bg-teal-700 text-white rounded-md text-xs disabled:opacity-50"><Upload className="w-3.5 h-3.5" />{saving ? 'جارٍ الحفظ...' : 'حفظ التصميم'}</button>
+          <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 border rounded-md text-xs">إلغاء</button>
+        </div>
+      </form>}
       {loading ? <LoadingRows cols={4} /> : designs.length === 0 ? (
-        <EmptyState title="مكتبة التصميمات فارغة" description="لا توجد تصميمات نشطة مسجلة حاليًا. بعد إضافة التصميمات إلى مكتبة المصنع ستظهر هنا ويمكن اختيار تصميم مستقل لكل بند في الطلبية." />
+        <EmptyState title="مكتبة التصميمات فارغة" description="أضف التصميمات من هنا، وبعدها يمكنك ربط التصميم الواحد بأكثر من طلبية للعميل نفسه." />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           {designs.map((design) => (
             <article key={design.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
               <div className="h-48 bg-slate-100 dark:bg-slate-950 flex items-center justify-center">
-                {design.previewPath?.startsWith('http') ? (
+                {design.mimeType?.startsWith('image/') && design.previewPath ? (
                   <img src={design.previewPath} alt={design.nameAr} className="w-full h-full object-contain" />
+                ) : design.mimeType === 'application/pdf' && design.previewPath ? (
+                  <a href={design.previewPath} target="_blank" rel="noreferrer" className="flex flex-col items-center gap-2 text-teal-700"><FileText className="w-12 h-12" /><span className="text-xs">فتح ملف PDF</span></a>
                 ) : <ImageIcon className="w-12 h-12 text-slate-300" />}
               </div>
               <div className="p-4 space-y-2">
@@ -60,7 +134,8 @@ export function DesignsView() {
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{design.nameAr}</h3>
                 {design.description && <p className="text-xs text-slate-500">{design.description}</p>}
                 {design.fileName && <p className="flex items-center gap-1.5 text-[11px] text-slate-500"><FileText className="w-3.5 h-3.5" />{design.fileName}</p>}
-                {!design.previewPath?.startsWith('http') && <p className="text-[11px] text-amber-700 dark:text-amber-400">ملف التصميم محفوظ بمسار خاص؛ رابط المعاينة الآمن غير متاح حاليًا.</p>}
+                <p className="text-[11px] text-slate-500">{design.linkedCustomerId ? 'مرتبط بعميل وبيُسمح بإعادة استخدامه في طلبياته فقط' : 'لم يرتبط بعميل بعد'}</p>
+                {hasPermission('orders.update') && <button type="button" onClick={() => openEdit(design)} className="inline-flex items-center gap-1.5 text-xs text-teal-700 hover:underline"><Pencil className="w-3.5 h-3.5" /> تعديل التصميم</button>}
               </div>
             </article>
           ))}
