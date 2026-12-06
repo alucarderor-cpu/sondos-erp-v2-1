@@ -17,6 +17,7 @@ import {
   Users,
   UserCheck,
   FileSearch,
+  Image as ImageIcon,
   X,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
@@ -29,11 +30,13 @@ import { BuntView, CuttingView } from './views/BuntCuttingView.tsx';
 import { EmployeesAttendanceView, MachinesShiftsView } from './views/MachinesEmployeesView.tsx';
 import { InventoryView, PurchasesView } from './views/InventoryPurchasesView.tsx';
 import { ReportsImportView } from './views/ReportsImportView.tsx';
+import { DesignsView } from './views/DesignsView.tsx';
 import { AuditLogsView, UsersRolesView } from './views/UsersAuditView.tsx';
 
 const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   dashboard: Activity,
   orders: ClipboardList,
+  designs: ImageIcon,
   customers: Users,
   production: Factory,
   bunt: Calculator,
@@ -136,6 +139,8 @@ function ErpShell() {
         return <DashboardView onNavigate={navigateTo} />;
       case 'orders':
         return <OrdersView />;
+      case 'designs':
+        return <DesignsView />;
       case 'customers':
         return <CustomersView />;
       case 'production':
