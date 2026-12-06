@@ -1055,9 +1055,6 @@ apiRouter.get('/production', requireAuth, requirePermission('production.view'), 
       const isHistoricalImport = Boolean(e.sourceImportRowId);
 
       return {
-      };
-
-      return {
         ...e,
         machineNumber: machineMap.get(e.machineId)?.machineNumber ?? '',
         shiftName: shiftMap.get(e.shiftId)?.nameAr ?? '',
