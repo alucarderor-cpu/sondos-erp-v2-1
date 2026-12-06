@@ -498,7 +498,7 @@ export function OrdersView() {
                 <div>
                   <label className="block text-slate-600 dark:text-slate-400 mb-1">النوع</label>
                   <select value={item.carpetType} onChange={(e) => updateAdditionalItem(index, { carpetType: e.target.value })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
-                    <option value="سجاد">سجاد</option><option value="موكيت">موكيت</option><option value="مشاية">مشاية</option>
+                    <option value="سجاد">سجاد</option><option value="رول">رول</option><option value="مشاية">مشاية</option>
                   </select>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -509,6 +509,7 @@ export function OrdersView() {
                 <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الطول (سم)</label><input type="number" min="10" required value={item.lengthCm} onChange={(e) => updateAdditionalItem(index, { lengthCm: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
                 <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الكثافة (فتلة/بيك)</label><input type="number" min="1" required value={item.densityPicks} onChange={(e) => updateAdditionalItem(index, { densityPicks: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
                 <div><label className="block text-slate-600 dark:text-slate-400 mb-1">معامل المعادلة</label><input type="number" min="0.00001" step="0.00001" required value={item.customFormulaFactor} onChange={(e) => updateAdditionalItem(index, { customFormulaFactor: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
+                <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">الألوان</label><input value={item.colors} onChange={(e) => updateAdditionalItem(index, { colors: e.target.value })} placeholder="F.I، أوف وايت، أحمر..." className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
               </div>
               <p className="text-[11px] text-teal-700 dark:text-teal-400">البنط المحسوب للوحدة: {Number(((item.widthCm * item.lengthCm * item.densityPicks * item.customFormulaFactor) / 1000).toFixed(4))} بنط / {item.unit}</p>
             </div>
