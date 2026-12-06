@@ -248,7 +248,7 @@ apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (
   try {
     const rows = await db.select({
       id: designs.id, designCode: designs.designCode, nameAr: designs.nameAr,
-      description: designs.description, storagePath: designs.storagePath,
+      description: designs.description, colors: designs.colors, storagePath: designs.storagePath,
       previewPath: designs.previewPath, fileName: designs.fileName,
       mimeType: designs.mimeType, status: designs.status,
     }).from(designs).where(eq(designs.status, 'active')).orderBy(desc(designs.id));
@@ -269,14 +269,14 @@ apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (
 
 apiRouter.post('/designs', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
   try {
-    const { designCode, nameAr, description, fileName, mimeType, fileBase64 } = req.body || {};
+    const { designCode, nameAr, description, colors, fileName, mimeType, fileBase64 } = req.body || {};
     if (!String(designCode || '').trim() || !String(nameAr || '').trim() || !fileBase64 || !fileName || !mimeType) {
       return res.status(400).json({ error: 'كود التصميم واسمه وملفه مطلوبة' });
     }
     const storagePath = await uploadDesignFile(String(fileName), String(mimeType), String(fileBase64));
     const [created] = await db.insert(designs).values({
       designCode: String(designCode).trim(), nameAr: String(nameAr).trim(),
-      description: String(description || ''), storagePath, previewPath: '',
+      description: String(description || ''), colors: String(colors || ''), storagePath, previewPath: '',
       fileName: String(fileName), mimeType: String(mimeType), status: 'active',
       createdByUid: req.authContext!.uid,
     }).returning();
@@ -307,6 +307,7 @@ apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'),
       designCode: designCode !== undefined ? String(designCode).trim() : existing.designCode,
       nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
       description: description !== undefined ? String(description) : existing.description,
+      colors: colors !== undefined ? String(colors) : existing.colors,
       storagePath, fileName: nextFileName, mimeType: nextMimeType, updatedAt: new Date(),
     }).where(eq(designs.id, id)).returning();
     await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'designs', recordId: id, summaryAr: 'تعديل التصميم ' + updated.designCode + ' - ' + updated.nameAr, beforeData: existing, afterData: updated });
@@ -388,6 +389,7 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
           unit: String(it.unit || 'قطعة'),
           buntPerUnit,
           notes: String(it.notes || ''),
+          colors: String(it.colors || ''),
         };
       });
 
@@ -440,7 +442,7 @@ apiRouter.patch('/orders/:id/items/:itemId', requireAuth, requirePermission('ord
     const [buntRef] = await db.select({ id: buntCalculations.id }).from(buntCalculations).where(eq(buntCalculations.orderItemId, itemId)).limit(1);
     if (productionRef || cuttingRef || buntRef) return res.status(409).json({ error: 'لا يمكن تعديل هذا البند بعد ارتباطه بسجلات إنتاج أو قص أو حساب بنط. حافظنا على السجلات المرتبطة كما هي.' });
 
-    const { productName, carpetType, widthCm, lengthCm, densityPicks, customFormulaFactor, orderedQty, unit, notes, designId } = req.body;
+    const { productName, carpetType, widthCm, lengthCm, densityPicks, customFormulaFactor, orderedQty, unit, notes, colors, designId } = req.body;
     const width = widthCm !== undefined ? Number(widthCm) : existing.widthCm;
     const length = lengthCm !== undefined ? Number(lengthCm) : existing.lengthCm;
     const density = densityPicks !== undefined ? Number(densityPicks) : existing.densityPicks;
@@ -463,6 +465,7 @@ apiRouter.patch('/orders/:id/items/:itemId', requireAuth, requirePermission('ord
         unit: unit !== undefined ? String(unit) : existing.unit,
         buntPerUnit,
         notes: notes !== undefined ? String(notes) : existing.notes,
+        colors: colors !== undefined ? String(colors) : existing.colors,
       }).where(eq(orderItems.id, itemId)).returning();
       if (designId !== undefined) {
         await tx.delete(orderDesigns).where(eq(orderDesigns.orderItemId, itemId));
