@@ -8,6 +8,7 @@ interface ProductionPayload {
   entries: Array<{
     id: number;
     entryNumber: string;
+    isHistoricalImport: boolean;
     productionDate: string;
     machineNumber: string;
     shiftName: string;
@@ -590,6 +591,7 @@ export function ProductionView() {
                     <div className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
                       {entry.entryNumber}
                     </div>
+                    {entry.isHistoricalImport && <div className="text-[10px] text-indigo-700 dark:text-indigo-300 mt-1">سجل تاريخي مستورد · معتمد</div>}
                     <div className="font-mono tabular-nums text-[11px] text-slate-500 mt-0.5">
                       {entry.productionDate}
                     </div>
@@ -644,7 +646,7 @@ export function ProductionView() {
                       {[
                         entry.criteria.hasQuantity ? 'كمية ✓' : 'كمية ✗',
                         entry.criteria.hasOrderLink ? 'طلبية ✓' : 'طلبية ✗',
-                        entry.criteria.hasCrew ? 'طاقم ✓' : 'طاقم ✗',
+                        entry.criteria.hasCrew ? (entry.isHistoricalImport && entry.participants.length === 0 ? 'بدون طاقم بالملف ✓' : 'طاقم ✓') : 'طاقم ✗',
                         entry.criteria.hasHours ? 'ساعات ✓' : 'ساعات ✗',
                       ].join(' · ')}
                     </div>
