@@ -4,6 +4,7 @@ import {
   date,
   doublePrecision,
   integer,
+  jsonb,
   numeric,
   pgTable,
   serial,
@@ -252,7 +253,7 @@ export const productionEntries = pgTable('production_entries', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   sourceImportRowId: bigint('source_import_row_id', { mode: 'number' }),
-  sourceImportPayload: text('source_import_payload'),
+  sourceImportPayload: jsonb('source_import_payload'),
 });
 
 export const productionParticipants = pgTable('production_participants', {
