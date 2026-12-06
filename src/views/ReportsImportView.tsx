@@ -22,9 +22,9 @@ interface ReportsPayload {
     buntPerHour: number;
     quantityPerHour: number;
   }>;
-  workerDailyPerformance: Array<{ date: string; employeeId: number; machineId: number; fullName: string; roleType: string; hours: number; quantity: number; bunt: number }>;
+  workerDailyPerformance: Array<{ date: string; employeeId: number; machineId: number; fullName: string; roleType: string; hours: number; overtimeHours: number; quantity: number; bunt: number }>;
   machineDailySummary: Array<{ date: string; machineNumber: string; entriesCount: number; totalQuantity: number; operatingHours: number; downtimeMinutes: number }>;
-  shiftDailySummary: Array<{ date: string; shiftName: string; entriesCount: number; totalQuantity: number; totalBunt: number }>;
+  shiftDailySummary: Array<{ date: string; shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number }>;
   downtimeDailySummary: Array<{ date: string; reasonName: string; minutes: number; occurrences: number }>;
   orderDailySummary: Array<{ date: string; ordersCount: number; itemCount: number; orderedQuantity: number }>;
   designDailySummary: Array<{ date: string; designsCount: number }>;
@@ -194,15 +194,15 @@ export function ReportsImportView() {
   const periodBunt = (data?.buntDailySummary || []).filter((row) => inPeriod(row.date)).reduce((sum, row) => sum + row.totalBunt, 0);
   const periodHolidayCount = (data?.holidayDates || []).filter(inPeriod).length;
   const periodWorkerPerformance = (() => {
-    const grouped = new Map<number, { employeeId: number; fullName: string; roleType: string; entriesCount: number; machineIds: Set<number>; totalHours: number; quantity: number; bunt: number }>();
+    const grouped = new Map<number, { employeeId: number; fullName: string; roleType: string; entriesCount: number; machineIds: Set<number>; totalHours: number; overtimeHours: number; quantity: number; bunt: number }>();
     for (const row of (data?.workerDailyPerformance || []).filter((item) => inPeriod(item.date))) {
-      const current = grouped.get(row.employeeId) || { employeeId: row.employeeId, fullName: row.fullName, roleType: row.roleType, entriesCount: 0, machineIds: new Set<number>(), totalHours: 0, quantity: 0, bunt: 0 };
-      current.entriesCount += 1; current.machineIds.add(row.machineId); current.totalHours += row.hours; current.quantity += row.quantity; current.bunt += row.bunt; grouped.set(row.employeeId, current);
+      const current = grouped.get(row.employeeId) || { employeeId: row.employeeId, fullName: row.fullName, roleType: row.roleType, entriesCount: 0, machineIds: new Set<number>(), totalHours: 0, overtimeHours: 0, quantity: 0, bunt: 0 };
+      current.entriesCount += 1; current.machineIds.add(row.machineId); current.totalHours += row.hours; current.overtimeHours += row.overtimeHours; current.quantity += row.quantity; current.bunt += row.bunt; grouped.set(row.employeeId, current);
     }
-    return Array.from(grouped.values()).map((row) => ({ ...row, machinesWorkedCount: row.machineIds.size, totalHours: Number(row.totalHours.toFixed(2)), attributedQuantity: Number(row.quantity.toFixed(2)), attributedBunt: Number(row.bunt.toFixed(2)), quantityPerHour: row.totalHours > 0 ? Number((row.quantity / row.totalHours).toFixed(3)) : 0, buntPerHour: row.totalHours > 0 ? Number((row.bunt / row.totalHours).toFixed(3)) : 0 })).sort((a, b) => b.quantityPerHour - a.quantityPerHour);
+    return Array.from(grouped.values()).map((row) => ({ ...row, machinesWorkedCount: row.machineIds.size, totalHours: Number(row.totalHours.toFixed(2)), overtimeHours: Number(row.overtimeHours.toFixed(2)), attributedQuantity: Number(row.quantity.toFixed(2)), attributedBunt: Number(row.bunt.toFixed(2)), quantityPerHour: row.totalHours > 0 ? Number((row.quantity / row.totalHours).toFixed(3)) : 0, buntPerHour: row.totalHours > 0 ? Number((row.bunt / row.totalHours).toFixed(3)) : 0 })).sort((a, b) => b.quantityPerHour - a.quantityPerHour);
   })();
   const periodMachineSummary = Array.from(periodMachines.reduce((map, row) => { const current = map.get(row.machineNumber) || { machineNumber: row.machineNumber, entriesCount: 0, totalQuantity: 0, operatingHours: 0, downtimeMinutes: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.operatingHours += row.operatingHours; current.downtimeMinutes += row.downtimeMinutes; map.set(row.machineNumber, current); return map; }, new Map<string, { machineNumber: string; entriesCount: number; totalQuantity: number; operatingHours: number; downtimeMinutes: number }>()).values());
-  const periodShiftSummary = Array.from(periodShifts.reduce((map, row) => { const current = map.get(row.shiftName) || { shiftName: row.shiftName, entriesCount: 0, totalQuantity: 0, totalBunt: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.totalBunt += row.totalBunt; map.set(row.shiftName, current); return map; }, new Map<string, { shiftName: string; entriesCount: number; totalQuantity: number; totalBunt: number }>()).values());
+  const periodShiftSummary = Array.from(periodShifts.reduce((map, row) => { const current = map.get(row.shiftName) || { shiftName: row.shiftName, durationHours: row.durationHours, targetBunt: row.targetBunt, entriesCount: 0, totalQuantity: 0, totalBunt: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.totalBunt += row.totalBunt; map.set(row.shiftName, current); return map; }, new Map<string, { shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number }>()).values());
   const periodDowntimeSummary = Array.from(periodDowntime.reduce((map, row) => { const current = map.get(row.reasonName) || { reasonName: row.reasonName, minutes: 0, occurrences: 0 }; current.minutes += row.minutes; current.occurrences += row.occurrences; map.set(row.reasonName, current); return map; }, new Map<string, { reasonName: string; minutes: number; occurrences: number }>()).values());
   const periodOrderTotals = periodOrders.reduce((acc, row) => ({ count: acc.count + row.ordersCount, items: acc.items + row.itemCount, quantity: acc.quantity + row.orderedQuantity }), { count: 0, items: 0, quantity: 0 });
   const periodDesignCount = periodDesigns.reduce((sum, row) => sum + row.designsCount, 0);
@@ -295,7 +295,7 @@ export function ReportsImportView() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
-              <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">إنتاج كل ماكينة</h3><button type="button" onClick={() => downloadDataImage("تقرير الماكينات", "الإنتاج والتشغيل والتوقف", data.byMachine.map(m => ({label:"ماكينة "+m.machineNumber,value:m.totalQuantity+" إنتاج — "+m.operatingHours+" ساعة — "+m.downtimeMinutes+" دقيقة توقف"})), "machine-report")} className="text-xs text-teal-700">تصدير صورة</button></div>
+              <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">إنتاج كل ماكينة</h3><button type="button" onClick={() => downloadDataImage("تقرير الماكينات", "الإنتاج والتشغيل والتوقف", periodMachineSummary.map(m => ({label:"ماكينة "+m.machineNumber,value:m.totalQuantity+" إنتاج — "+m.operatingHours+" ساعة — "+m.downtimeMinutes+" دقيقة توقف"})), "machine-report")} className="text-xs text-teal-700">تصدير صورة</button></div>
             </div>
             <table className="w-full text-right border-collapse">
               <thead>
@@ -338,7 +338,7 @@ export function ReportsImportView() {
                     <tr key={s.shiftName}>
                       <td className="py-2 px-4 font-medium">{s.shiftName} ({s.durationHours}س)</td>
                       <td className="py-2 px-4 font-mono tabular-nums">{s.targetBunt}</td>
-                      <td className="py-2 px-4 font-mono tabular-nums font-semibold text-teal-700 dark:text-teal-400">{s.avgBuntPerShift}</td>
+                      <td className="py-2 px-4 font-mono tabular-nums font-semibold text-teal-700 dark:text-teal-400">{s.entriesCount ? (s.totalBunt / s.entriesCount).toFixed(2) : '0'}</td>
                       <td className="py-2 px-4 font-mono tabular-nums">{s.totalBunt}</td>
                     </tr>
                   ))}
@@ -375,10 +375,7 @@ export function ReportsImportView() {
             <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">القص</p><strong className="text-xl">{periodCutTotals.cut}</strong><p className="text-[11px] text-slate-500">هالك {periodCutTotals.waste} · {periodCutTotals.entries} سجل</p></div>
             <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">العطلات الرسمية</p><strong className="text-xl">{periodHolidayCount}</strong></div>
           </div>
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-2"><select value={reportPeriod} onChange={(e) => setReportPeriod(e.target.value as typeof reportPeriod)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="day">يومي</option><option value="week">أسبوعي</option><option value="month">شهري</option><option value="year">سنوي</option></select><input type="date" value={reportDate} onChange={(e) => setReportDate(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"/><span className="text-xs text-slate-500">{periodBounds.from} — {periodBounds.to}</span><button type="button" onClick={exportPeriodImage} className="mr-auto px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير التقرير صورة</button></div>
-            <div className="grid grid-cols-3 gap-3"><div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800"><p className="text-[11px] text-slate-500">الإنتاج</p><strong className="text-xl">{periodTotals.quantity.toLocaleString("en-US")}</strong></div><div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800"><p className="text-[11px] text-slate-500">البنط</p><strong className="text-xl">{periodTotals.bunt.toFixed(2)}</strong></div><div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800"><p className="text-[11px] text-slate-500">السجلات</p><strong className="text-xl">{periodTotals.entries}</strong></div></div>
-          </div>
+          
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
           <table className="w-full text-right border-collapse">
             <thead>
