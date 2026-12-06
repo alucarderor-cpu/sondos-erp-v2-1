@@ -16,6 +16,7 @@ interface DashboardData {
   };
   latestProductionDay: { date: string; entriesCount: number; totalQuantity: number; machineCount: number; totalDowntimeMinutes: number };
   latestOrders: Array<{ id: number; orderNumber: string; customerName: string; orderDate: string; status: string; items: Array<{ productName: string; orderedQty: number; unit: string; colors: string }> }>;
+  productionTrend: Array<{ date: string; quantity: number }>;
   machines: Array<{ id: number; machineNumber: string; nameAr: string; status: string; model: string }>;
   shifts: Array<{ id: number; nameAr: string; durationHours: number; targetBunt: number; startTime: string; endTime: string }>;
   recentProduction: Array<{ id: number; entryNumber: string; productionDate: string; quantityProduced: number; unit: string; status: string; isDuplicateCandidate: boolean }>;
@@ -112,6 +113,13 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
           {data.latestOrders.length ? <div className="space-y-3">{data.latestOrders.map((order) => <div key={order.id} className="border-b border-slate-100 dark:border-slate-800 pb-2 last:border-0"><div className="flex items-center justify-between gap-2"><strong className="font-mono text-xs">{order.orderNumber}</strong><span className="text-[11px] text-slate-500">{order.orderDate}</span></div><p className="text-xs mt-1">{order.customerName}</p><p className="text-[11px] text-slate-500 mt-1">{order.items.map((item) => item.productName + ' (' + item.orderedQty + ' ' + item.unit + ')').join(' · ')}</p></div>)}</div> : <p className="text-xs text-slate-500">لا توجد طلبيات مسجلة بعد.</p>}
         </section>
       </div>
+
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+        <div className="flex items-center justify-between gap-3 mb-4"><div><h2 className="text-sm font-semibold">حركة الإنتاج — آخر 7 أيام مسجلة</h2><p className="text-[11px] text-slate-500 mt-1">الكميات الفعلية المسجلة لكل يوم</p></div><span className="text-[11px] text-slate-500">محدث من سجل الإنتاج</span></div>
+        {data.productionTrend.length ? <div className="grid grid-cols-7 gap-2 items-end h-36">
+          {data.productionTrend.map((day) => { const max = Math.max(1, ...data.productionTrend.map((item) => item.quantity)); const height = Math.max(5, day.quantity / max * 100); return <div key={day.date} className="h-full flex flex-col justify-end items-center gap-2 min-w-0"><span className="text-[10px] font-semibold tabular-nums">{day.quantity.toLocaleString('en-US')}</span><div className="w-full rounded-t-md bg-teal-600/85" style={{height: height + '%'}}/><span className="text-[9px] text-slate-500">{day.date.slice(5)}</span></div>; })}
+        </div> : <p className="text-xs text-slate-500">لا توجد بيانات إنتاج لعرض الرسم البياني.</p>}
+      </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
