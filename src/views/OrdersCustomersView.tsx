@@ -30,6 +30,17 @@ interface OrderItemRow {
   buntPerUnit: number;
 }
 
+interface AdditionalOrderItemDraft {
+  productName: string;
+  carpetType: string;
+  widthCm: number;
+  lengthCm: number;
+  densityPicks: number;
+  customFormulaFactor: number;
+  orderedQty: number;
+  unit: string;
+}
+
 interface OrderRow {
   id: number;
   orderNumber: string;
@@ -63,7 +74,25 @@ export function OrdersView() {
   const [factor, setFactor] = useState(0.0005);
   const [orderedQty, setOrderedQty] = useState(100);
   const [unit, setUnit] = useState('قطعة');
+  const [additionalItems, setAdditionalItems] = useState<AdditionalOrderItemDraft[]>([]);
   const [saving, setSaving] = useState(false);
+
+  const updateAdditionalItem = (index: number, patch: Partial<AdditionalOrderItemDraft>) => {
+    setAdditionalItems((current) => current.map((item, i) => i === index ? { ...item, ...patch } : item));
+  };
+
+  const addAdditionalItem = () => {
+    setAdditionalItems((current) => [...current, {
+      productName: '',
+      carpetType: 'سجاد',
+      widthCm: 200,
+      lengthCm: 300,
+      densityPicks: 48,
+      customFormulaFactor: 0.0005,
+      orderedQty: 1,
+      unit: 'قطعة',
+    }]);
+  };
 
   const load = async () => {
     try {
@@ -108,11 +137,13 @@ export function OrdersView() {
               orderedQty,
               unit,
             },
+            ...additionalItems,
           ],
         }),
       });
       setShowCreate(false);
       setProductName('');
+      setAdditionalItems([]);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر إنشاء الطلبية');
@@ -303,6 +334,41 @@ export function OrdersView() {
                 className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
               />
             </div>
+          </div>
+
+          {additionalItems.map((item, index) => (
+            <div key={index} className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="font-semibold text-slate-800 dark:text-slate-200">بند إضافي رقم {index + 2}</h4>
+                <button type="button" onClick={() => setAdditionalItems((current) => current.filter((_, i) => i !== index))} className="text-xs text-red-600 hover:text-red-700">حذف البند</button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+                <div className="md:col-span-2">
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1">اسم الصنف / التصميم</label>
+                  <input required value={item.productName} onChange={(e) => updateAdditionalItem(index, { productName: e.target.value })} placeholder="اسم الصنف" className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" />
+                </div>
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1">النوع</label>
+                  <select value={item.carpetType} onChange={(e) => updateAdditionalItem(index, { carpetType: e.target.value })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
+                    <option value="سجاد">سجاد</option><option value="موكيت">موكيت</option><option value="مشاية">مشاية</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الكمية</label><input type="number" min="1" required value={item.orderedQty} onChange={(e) => updateAdditionalItem(index, { orderedQty: Number(e.target.value) })} className="w-full px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
+                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الوحدة</label><select value={item.unit} onChange={(e) => updateAdditionalItem(index, { unit: e.target.value })} className="w-full px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="قطعة">قطعة</option><option value="متر">متر</option></select></div>
+                </div>
+                <div><label className="block text-slate-600 dark:text-slate-400 mb-1">العرض (سم)</label><input type="number" min="10" required value={item.widthCm} onChange={(e) => updateAdditionalItem(index, { widthCm: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
+                <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الطول (سم)</label><input type="number" min="10" required value={item.lengthCm} onChange={(e) => updateAdditionalItem(index, { lengthCm: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
+                <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الكثافة (فتلة/بيك)</label><input type="number" min="1" required value={item.densityPicks} onChange={(e) => updateAdditionalItem(index, { densityPicks: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
+                <div><label className="block text-slate-600 dark:text-slate-400 mb-1">معامل المعادلة</label><input type="number" min="0.00001" step="0.00001" required value={item.customFormulaFactor} onChange={(e) => updateAdditionalItem(index, { customFormulaFactor: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
+              </div>
+              <p className="text-[11px] text-teal-700 dark:text-teal-400">البنط المحسوب للوحدة: {Number(((item.widthCm * item.lengthCm * item.densityPicks * item.customFormulaFactor) / 1000).toFixed(4))} بنط / {item.unit}</p>
+            </div>
+          ))}
+          <div className="flex justify-start">
+            <button type="button" onClick={addAdditionalItem} className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold border border-dashed border-teal-600 text-teal-700 dark:text-teal-400 rounded-lg hover:bg-teal-50 dark:hover:bg-teal-950/30">
+              <Plus className="w-4 h-4" /> إضافة بند آخر للطلبية
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
