@@ -325,13 +325,17 @@ apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_
       db.select().from(orderDesigns),
       db.select().from(designs).where(eq(designs.status, 'active')),
     ]);
+    const designsWithPreviews = await Promise.all(allDesigns.map(async (design) => ({
+      ...design,
+      previewPath: design.storagePath ? await createDesignSignedUrl(design.storagePath) : design.previewPath,
+    })));
     const custMap = new Map(allCustomers.map((c) => [c.id, c]));
     const enriched = allOrders.map((o) => ({
       ...o,
       customerName: custMap.get(o.customerId)?.nameAr ?? 'عميل',
       items: allItems.filter((i) => i.orderId === o.id).map((item) => {
         const link = allDesignLinks.find((d) => d.orderItemId === item.id);
-        const design = link ? allDesigns.find((d) => d.id === link.designId) : undefined;
+        const design = link ? designsWithPreviews.find((d) => d.id === link.designId) : undefined;
         return { ...item, design: design ? { id: design.id, designCode: design.designCode, nameAr: design.nameAr, previewPath: design.previewPath, mimeType: design.mimeType, fileName: design.fileName } : null };
       }),
     }));
