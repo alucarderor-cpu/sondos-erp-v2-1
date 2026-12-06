@@ -41,6 +41,60 @@ import type { RoleCode } from '../shared/rbac.ts';
 
 export const apiRouter = Router();
 
+async function assertDesignCustomer(tx: any, designId: number, customerId: number): Promise<void> {
+  const existingLinks = await tx.select({ customerId: orders.customerId }).from(orderDesigns)
+    .innerJoin(orders, eq(orderDesigns.orderId, orders.id)).where(eq(orderDesigns.designId, designId));
+  if (existingLinks.some((link: { customerId: number }) => link.customerId !== customerId)) {
+    throw new Error('لا يمكن ربط التصميم بعميل مختلف؛ التصميم مخصص للعميل الذي ارتبط به أول مرة.');
+  }
+}
+
+function getSupabaseStorageConfig() {
+  const projectRef = process.env.SUPABASE_PROJECT_REF || '';
+  const supabaseUrl = (process.env.SUPABASE_URL || (projectRef ? 'https://' + projectRef + '.supabase.co' : '')).replace(/\/$/, '');
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) throw new Error('رفع ومعاينة التصميمات يحتاجان ضبط SUPABASE_URL أو SUPABASE_PROJECT_REF وSUPABASE_SERVICE_ROLE_KEY في إعدادات Vercel.');
+  return { supabaseUrl, serviceKey };
+}
+
+async function createDesignSignedUrl(storagePath: string): Promise<string> {
+  if (!storagePath) return '';
+  const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
+  const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(supabaseUrl + '/storage/v1/object/sign/design-files/' + encodedPath, {
+    method: 'POST',
+    headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expiresIn: 3600 }),
+  });
+  if (!response.ok) throw new Error('تعذر إنشاء رابط معاينة آمن لملف التصميم');
+  const data = await response.json() as { signedURL?: string };
+  if (!data.signedURL) return '';
+  return data.signedURL.startsWith('http') ? data.signedURL : supabaseUrl + '/storage/v1' + (data.signedURL.startsWith('/') ? '' : '/') + data.signedURL;
+}
+
+async function uploadDesignFile(fileName: string, mimeType: string, base64: string): Promise<string> {
+  const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
+  const safeName = fileName.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'design-file';
+  const storagePath = Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '-' + safeName;
+  const bytes = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64');
+  if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('حجم ملف التصميم يجب ألا يتجاوز 10 ميجابايت');
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
+  if (!allowed.includes(mimeType)) throw new Error('نوع الملف غير مدعوم. ارفع صورة JPG أو PNG أو WEBP أو GIF أو ملف PDF.');
+  const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(supabaseUrl + '/storage/v1/object/design-files/' + encodedPath, {
+    method: 'POST',
+    headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': mimeType, 'x-upsert': 'false' },
+    body: bytes,
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    console.error('Design storage upload failed:', response.status, detail);
+    throw new Error('تعذر رفع الملف إلى مخزن التصميمات الخاص؛ راجع إعدادات التخزين والمفتاح السري.');
+  }
+  return storagePath;
+}
+
+
 function computeBuntPerUnit(widthCm: number, lengthCm: number, densityPicks: number, factor: number): number {
   const val = (widthCm * lengthCm * densityPicks * factor) / 1000;
   return Number(val.toFixed(4));
@@ -192,19 +246,68 @@ apiRouter.patch('/customers/:id', requireAuth, requirePermission('customers.mana
 apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (_req: AuthRequest, res: Response) => {
   try {
     const rows = await db.select({
-      id: designs.id,
-      designCode: designs.designCode,
-      nameAr: designs.nameAr,
-      description: designs.description,
-      previewPath: designs.previewPath,
-      fileName: designs.fileName,
-      mimeType: designs.mimeType,
-      status: designs.status,
+      id: designs.id, designCode: designs.designCode, nameAr: designs.nameAr,
+      description: designs.description, storagePath: designs.storagePath,
+      previewPath: designs.previewPath, fileName: designs.fileName,
+      mimeType: designs.mimeType, status: designs.status,
     }).from(designs).where(eq(designs.status, 'active')).orderBy(desc(designs.id));
-    res.json(rows);
+    const withPreviews = await Promise.all(rows.map(async (row) => ({
+      ...row, previewPath: row.storagePath ? await createDesignSignedUrl(row.storagePath) : row.previewPath,
+    })));
+    res.json(withPreviews);
   } catch (error) {
     console.error('Fetch designs failed:', error);
-    res.status(500).json({ error: 'تعذر تحميل مكتبة التصميمات' });
+    res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر تحميل مكتبة التصميمات' });
+  }
+});
+
+apiRouter.post('/designs', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { designCode, nameAr, description, fileName, mimeType, fileBase64 } = req.body || {};
+    if (!String(designCode || '').trim() || !String(nameAr || '').trim() || !fileBase64 || !fileName || !mimeType) {
+      return res.status(400).json({ error: 'كود التصميم واسمه وملفه مطلوبة' });
+    }
+    const storagePath = await uploadDesignFile(String(fileName), String(mimeType), String(fileBase64));
+    const [created] = await db.insert(designs).values({
+      designCode: String(designCode).trim(), nameAr: String(nameAr).trim(),
+      description: String(description || ''), storagePath, previewPath: '',
+      fileName: String(fileName), mimeType: String(mimeType), status: 'active',
+      createdByUid: req.authContext!.uid,
+    }).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'CREATE', tableName: 'designs', recordId: created.id, summaryAr: 'إضافة تصميم ' + created.designCode + ' - ' + created.nameAr, afterData: created });
+    res.status(201).json({ ...created, previewPath: await createDesignSignedUrl(storagePath) });
+  } catch (error) {
+    console.error('Create design failed:', error);
+    res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر إضافة التصميم' });
+  }
+});
+
+apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(designs).where(eq(designs.id, id));
+    if (!existing) return res.status(404).json({ error: 'التصميم غير موجود' });
+    const { designCode, nameAr, description, fileName, mimeType, fileBase64 } = req.body || {};
+    let storagePath = existing.storagePath;
+    let nextFileName = existing.fileName;
+    let nextMimeType = existing.mimeType;
+    if (fileBase64) {
+      if (!fileName || !mimeType) return res.status(400).json({ error: 'اسم الملف ونوعه مطلوبان لاستبدال الملف' });
+      storagePath = await uploadDesignFile(String(fileName), String(mimeType), String(fileBase64));
+      nextFileName = String(fileName);
+      nextMimeType = String(mimeType);
+    }
+    const [updated] = await db.update(designs).set({
+      designCode: designCode !== undefined ? String(designCode).trim() : existing.designCode,
+      nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
+      description: description !== undefined ? String(description) : existing.description,
+      storagePath, fileName: nextFileName, mimeType: nextMimeType, updatedAt: new Date(),
+    }).where(eq(designs.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'designs', recordId: id, summaryAr: 'تعديل التصميم ' + updated.designCode + ' - ' + updated.nameAr, beforeData: existing, afterData: updated });
+    res.json({ ...updated, previewPath: storagePath ? await createDesignSignedUrl(storagePath) : '' });
+  } catch (error) {
+    console.error('Update design failed:', error);
+    res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر تعديل التصميم' });
   }
 });
 
@@ -285,6 +388,7 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
       });
       if (links.length) {
         const validDesigns = await tx.select({ id: designs.id }).from(designs).where(and(inArray(designs.id, links.map((l) => l.designId)), eq(designs.status, 'active')));
+        for (const link of links) await assertDesignCustomer(tx, link.designId, Number(customerId));
         const validIds = new Set(validDesigns.map((d) => d.id));
         const safeLinks = links.filter((l) => validIds.has(l.designId));
         if (safeLinks.length !== links.length) throw new Error('تم اختيار تصميم غير موجود أو غير نشط');
@@ -355,6 +459,7 @@ apiRouter.patch('/orders/:id/items/:itemId', requireAuth, requirePermission('ord
         const selected = Number(designId || 0);
         if (selected > 0) {
           const [activeDesign] = await tx.select({ id: designs.id }).from(designs).where(and(eq(designs.id, selected), eq(designs.status, 'active')));
+          await assertDesignCustomer(tx, selected, order.customerId);
           if (!activeDesign) throw new Error('التصميم المحدد غير موجود أو غير نشط');
           await tx.insert(orderDesigns).values({ orderId, orderItemId: itemId, designId: selected, linkedByUid: req.authContext!.uid });
         }
