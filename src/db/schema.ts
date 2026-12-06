@@ -200,6 +200,7 @@ export const designs = pgTable('designs', {
   designCode: text('design_code').notNull(),
   nameAr: text('name_ar').notNull(),
   description: text('description').notNull().default(''),
+  colors: text('colors').notNull().default(''),
   storagePath: text('storage_path').notNull().default(''),
   previewPath: text('preview_path').notNull().default(''),
   fileName: text('file_name').notNull().default(''),
