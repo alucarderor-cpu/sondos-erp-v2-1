@@ -23,6 +23,7 @@ interface DesignRow {
   previewPath: string;
   fileName: string;
   mimeType: string;
+  linkedCustomerId?: number | null;
 }
 
 interface OrderItemRow {
@@ -282,7 +283,7 @@ export function OrdersView() {
             <label>معامل المعادلة<input type="number" min="0.000001" step="any" required value={itemDraft.customFormulaFactor} onChange={e => setItemDraft(p => ({...p, customFormulaFactor:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>الكمية<input type="number" min="1" required value={itemDraft.orderedQty} onChange={e => setItemDraft(p => ({...p, orderedQty:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>الوحدة<select value={itemDraft.unit} onChange={e => setItemDraft(p => ({...p, unit:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="قطعة">قطعة</option><option value="متر">متر</option></select></label>
-            <label className="md:col-span-2">التصميم<select value={itemDraft.designId} onChange={e => setItemDraft(p => ({...p, designId:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="">بدون تصميم</option>{designs.map(d => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}</select></label>
+            <label className="md:col-span-2">التصميم<select value={itemDraft.designId} onChange={e => setItemDraft(p => ({...p, designId:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="">بدون تصميم</option>{designs.filter(d => !d.linkedCustomerId || d.linkedCustomerId === Number(editingItem ? orders.find(o => o.id === editingItem.orderId)?.customerId : customerId)).map(d => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}</select></label>
             <label className="md:col-span-2">ملاحظات<input value={itemDraft.notes} onChange={e => setItemDraft(p => ({...p, notes:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
           </div>
           <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingItem(null)} className="px-3 py-2 border rounded-md">إلغاء</button><button disabled={savingItem} type="submit" className="px-4 py-2 bg-teal-700 text-white rounded-md">{savingItem ? 'جارٍ الحفظ...' : 'حفظ البند'}</button></div>
@@ -359,7 +360,7 @@ export function OrdersView() {
               <label className="block text-slate-600 dark:text-slate-400 mb-1">تصميم البند من مكتبة التصميمات</label>
               <select value={designId} onChange={(e) => setDesignId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
                 <option value="">بدون تصميم مرتبط</option>
-                {designs.map((d) => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}
+                {designs.filter((d) => !d.linkedCustomerId || d.linkedCustomerId === Number(customerId)).map((d) => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}
               </select>
               {designId && designs.find((d) => String(d.id) === designId)?.previewPath?.startsWith('http') && <img src={designs.find((d) => String(d.id) === designId)!.previewPath} alt="معاينة التصميم" className="mt-2 h-28 max-w-full rounded-md border object-contain bg-white" />}
               {designId && !designs.find((d) => String(d.id) === designId)?.previewPath?.startsWith('http') && <p className="mt-1 text-[11px] text-amber-700">التصميم مرتبط، لكن معاينة الملف الخاص تحتاج رابط عرض آمن.</p>}
