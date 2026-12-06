@@ -1046,10 +1046,15 @@ apiRouter.get('/production', requireAuth, requirePermission('production.view'), 
         }));
 
       const criteria = {
-        hasQuantity: Number(e.quantityProduced) > 0,
-        hasOrderLink: Boolean(e.orderId && e.orderItemId),
-        hasCrew: entryParticipants.length > 0,
+        hasQuantity: Number(e.quantityProduced) > 0 || Boolean(e.sourceImportRowId),
+        hasOrderLink: Boolean(e.orderId && (e.orderItemId || e.sourceImportRowId)),
+        hasCrew: entryParticipants.length > 0 || Boolean(e.sourceImportRowId),
         hasHours: Number(e.operatingHours) > 0,
+      };
+
+      const isHistoricalImport = Boolean(e.sourceImportRowId);
+
+      return {
       };
 
       return {
@@ -1057,7 +1062,8 @@ apiRouter.get('/production', requireAuth, requirePermission('production.view'), 
         machineNumber: machineMap.get(e.machineId)?.machineNumber ?? '',
         shiftName: shiftMap.get(e.shiftId)?.nameAr ?? '',
         orderNumber: e.orderId ? orderMap.get(e.orderId)?.orderNumber ?? '' : '',
-        productName: e.orderItemId ? itemMap.get(e.orderItemId)?.productName ?? '' : '',
+        productName: e.orderItemId ? itemMap.get(e.orderItemId)?.productName ?? '' : e.sourceImportRowId ? 'سجل تاريخي' : '',
+        isHistoricalImport,
         buntPerUnit: e.orderItemId ? itemMap.get(e.orderItemId)?.buntPerUnit ?? 0 : 0,
         downtimeReasonName: e.downtimeReasonId ? reasonMap.get(e.downtimeReasonId)?.nameAr ?? '' : '',
         participants: entryParticipants,
