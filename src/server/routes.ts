@@ -2301,6 +2301,46 @@ apiRouter.patch('/roles/:roleId/permissions/:permissionId', requireAuth, require
   }
 });
 
+apiRouter.patch('/users/:profileId', requireAuth, requirePermission('users.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.profileId);
+    const [existing] = await db.select().from(profiles).where(eq(profiles.id, id));
+    if (!existing) return res.status(404).json({ error: 'المستخدم غير موجود' });
+    const { fullName, phone, isActive } = req.body || {};
+    if (fullName !== undefined && !String(fullName).trim()) return res.status(400).json({ error: 'اسم المستخدم مطلوب' });
+    const [updated] = await db.update(profiles).set({
+      fullName: fullName !== undefined ? String(fullName).trim() : existing.fullName,
+      phone: phone !== undefined ? String(phone) : existing.phone,
+      isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
+      updatedAt: new Date(),
+    }).where(eq(profiles.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'profiles', recordId: id, summaryAr: 'تعديل بيانات المستخدم ' + existing.email, beforeData: existing, afterData: updated });
+    res.json(updated);
+  } catch (error) {
+    console.error('Update user profile failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث بيانات المستخدم' });
+  }
+});
+
+apiRouter.patch('/roles/:roleId', requireAuth, requirePermission('users.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.roleId);
+    const [existing] = await db.select().from(appRoles).where(eq(appRoles.id, id));
+    if (!existing) return res.status(404).json({ error: 'الدور غير موجود' });
+    const { nameAr, description } = req.body || {};
+    if (nameAr !== undefined && !String(nameAr).trim()) return res.status(400).json({ error: 'اسم الدور مطلوب' });
+    const [updated] = await db.update(appRoles).set({
+      nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
+      description: description !== undefined ? String(description) : existing.description,
+    }).where(eq(appRoles.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'app_roles', recordId: id, summaryAr: 'تعديل بيانات الدور ' + existing.nameAr, beforeData: existing, afterData: updated });
+    res.json(updated);
+  } catch (error) {
+    console.error('Update role failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث بيانات الدور' });
+  }
+});
+
 apiRouter.patch('/users/:profileId/role', requireAuth, requirePermission('users.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const profileId = Number(req.params.profileId);
