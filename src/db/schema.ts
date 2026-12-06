@@ -191,6 +191,7 @@ export const orderItems = pgTable('order_items', {
   unit: text('unit').notNull().default('قطعة'),
   buntPerUnit: doublePrecision('bunt_per_unit').notNull().default(0),
   notes: text('notes').default(''),
+  colors: text('colors').notNull().default(''),
 });
 
 // التصميمات وربط كل تصميم ببند طلبية محدد
