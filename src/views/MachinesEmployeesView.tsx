@@ -35,6 +35,8 @@ export function MachinesShiftsView() {
   const [newMachine, setNewMachine] = useState({ machineNumber: '', nameAr: '', model: 'نول سجاد صناعي', maxWidthCm: '400', speed: '', speedUnit: 'لفة/دقيقة', reedSpec: '', gearSpec: '' });
   const [showAddShift, setShowAddShift] = useState(false);
   const [newShift, setNewShift] = useState({ code: '', nameAr: '', durationHours: '8', targetBunt: '36', startTime: '08:00', endTime: '16:00' });
+  const [shiftDrafts, setShiftDrafts] = useState<Record<number, { code: string; nameAr: string; durationHours: number; targetBunt: number; startTime: string; endTime: string; isActive: boolean }>>({});
+  const [reasonDrafts, setReasonDrafts] = useState<Record<number, { nameAr: string; category: string; isActive: boolean }>>({});
 
   const load = async () => {
     try {
@@ -42,6 +44,8 @@ export function MachinesShiftsView() {
       setError(null);
       const res = await apiFetch<MachinesPayload>('/api/machines');
       setData(res);
+      setShiftDrafts(Object.fromEntries(res.shifts.map(sh => [sh.id, { code: sh.code, nameAr: sh.nameAr, durationHours: sh.durationHours, targetBunt: sh.targetBunt, startTime: sh.startTime, endTime: sh.endTime, isActive: (sh as any).isActive !== false }])));
+      setReasonDrafts(Object.fromEntries(res.downtimeReasons.map(r => [r.id, { nameAr: r.nameAr, category: r.category, isActive: (r as any).isActive !== false }])));
       setMachineDrafts(Object.fromEntries(res.machines.map((m) => [m.id, {
         nameAr: m.nameAr ?? '',
         model: m.model ?? '',
@@ -108,16 +112,23 @@ export function MachinesShiftsView() {
     }));
   };
 
-  const updateShiftTarget = async (id: number, durationHours: number, targetBunt: number) => {
+  const updateShiftTarget = async (id: number) => {
     try {
       await apiFetch(`/api/shifts/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ durationHours, targetBunt }),
+        body: JSON.stringify(shiftDrafts[id]),
       });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحديث الوردية');
     }
+  };
+
+  const saveReason = async (id: number) => {
+    try {
+      await apiFetch(`/api/downtime-reasons/${id}`, { method: 'PATCH', body: JSON.stringify(reasonDrafts[id]) });
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'تعذر تعديل سبب التوقف'); }
   };
 
   const addReason = async (e: React.FormEvent) => {
@@ -246,24 +257,15 @@ export function MachinesShiftsView() {
           <div className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
             {data.shifts.map((sh) => (
               <div key={sh.id} className="p-4 flex items-center justify-between gap-4">
-                <div>
-                  <div className="font-semibold text-slate-900 dark:text-slate-100">{sh.nameAr}</div>
-                  <div className="text-slate-500 font-mono tabular-nums">{sh.startTime} – {sh.endTime}</div>
-                </div>
-                <div className="flex items-center gap-3 font-mono tabular-nums">
-                  <span>{sh.durationHours} ساعة</span>
-                  <span className="text-slate-300">·</span>
-                  <span className="font-bold text-teal-700 dark:text-teal-400">مستهدف {sh.targetBunt}</span>
-                  {hasPermission('shifts.manage') && (
-                    <button
-                      type="button"
-                      onClick={() => updateShiftTarget(sh.id, sh.durationHours, sh.targetBunt + 1)}
-                      className="px-2 py-1 text-[11px] border border-slate-200 dark:border-slate-700 rounded cursor-pointer"
-                    >
-                      +1 مستهدف
-                    </button>
-                  )}
-                </div>
+                {hasPermission('shifts.manage') ? <div className="grid grid-cols-2 md:grid-cols-6 gap-2 flex-1">
+                  <input aria-label="كود الوردية" value={shiftDrafts[sh.id]?.code ?? sh.code} onChange={e=>setShiftDrafts(v=>({...v,[sh.id]:{...v[sh.id],code:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
+                  <input aria-label="اسم الوردية" value={shiftDrafts[sh.id]?.nameAr ?? sh.nameAr} onChange={e=>setShiftDrafts(v=>({...v,[sh.id]:{...v[sh.id],nameAr:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
+                  <input aria-label="مدة الوردية" type="number" min="1" step="any" value={shiftDrafts[sh.id]?.durationHours ?? sh.durationHours} onChange={e=>setShiftDrafts(v=>({...v,[sh.id]:{...v[sh.id],durationHours:Number(e.target.value)}}))} className="p-2 border rounded bg-transparent"/>
+                  <input aria-label="مستهدف البنط" type="number" min="0" value={shiftDrafts[sh.id]?.targetBunt ?? sh.targetBunt} onChange={e=>setShiftDrafts(v=>({...v,[sh.id]:{...v[sh.id],targetBunt:Number(e.target.value)}}))} className="p-2 border rounded bg-transparent"/>
+                  <input aria-label="بداية الوردية" type="time" value={shiftDrafts[sh.id]?.startTime ?? sh.startTime} onChange={e=>setShiftDrafts(v=>({...v,[sh.id]:{...v[sh.id],startTime:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
+                  <input aria-label="نهاية الوردية" type="time" value={shiftDrafts[sh.id]?.endTime ?? sh.endTime} onChange={e=>setShiftDrafts(v=>({...v,[sh.id]:{...v[sh.id],endTime:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
+                  <div className="col-span-2 md:col-span-6 flex items-center justify-between"><label className="flex items-center gap-2"><input type="checkbox" checked={shiftDrafts[sh.id]?.isActive ?? true} onChange={e=>setShiftDrafts(v=>({...v,[sh.id]:{...v[sh.id],isActive:e.target.checked}}))}/> مفعلة</label><button type="button" onClick={()=>updateShiftTarget(sh.id)} className="px-3 py-1.5 bg-teal-700 text-white rounded">حفظ التعديلات</button></div>
+                </div> : <div><div className="font-semibold">{sh.nameAr}</div><div className="text-slate-500">{sh.startTime} – {sh.endTime} · {sh.durationHours} ساعة · مستهدف {sh.targetBunt}</div></div>}
               </div>
             ))}
           </div>
@@ -300,9 +302,13 @@ export function MachinesShiftsView() {
           )}
           <div className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
             {data.downtimeReasons.map((r) => (
-              <div key={r.id} className="px-4 py-2.5 flex items-center justify-between">
-                <span>{r.nameAr}</span>
-                <span className="font-mono text-[11px] text-slate-500">{r.code} · {r.category}</span>
+              <div key={r.id} className="px-4 py-2.5 flex flex-wrap items-center gap-2">
+                {hasPermission('machines.manage') ? <>
+                  <input value={reasonDrafts[r.id]?.nameAr ?? r.nameAr} onChange={e=>setReasonDrafts(v=>({...v,[r.id]:{...v[r.id],nameAr:e.target.value}}))} className="flex-1 min-w-32 p-2 border rounded bg-transparent"/>
+                  <select value={reasonDrafts[r.id]?.category ?? r.category} onChange={e=>setReasonDrafts(v=>({...v,[r.id]:{...v[r.id],category:e.target.value}}))} className="p-2 border rounded bg-transparent"><option value="mechanical">ميكانيكي</option><option value="electrical">كهربائي</option><option value="yarn">خيوط</option><option value="changeover">تغيير تصميم</option></select>
+                  <label className="flex items-center gap-1"><input type="checkbox" checked={reasonDrafts[r.id]?.isActive ?? true} onChange={e=>setReasonDrafts(v=>({...v,[r.id]:{...v[r.id],isActive:e.target.checked}}))}/> نشط</label>
+                  <button type="button" onClick={()=>saveReason(r.id)} className="px-2 py-1 bg-teal-700 text-white rounded">حفظ</button>
+                </> : <><span>{r.nameAr}</span><span className="font-mono text-[11px] text-slate-500">{r.code} · {r.category}</span></>}
               </div>
             ))}
           </div>
