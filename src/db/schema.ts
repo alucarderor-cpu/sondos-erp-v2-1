@@ -251,6 +251,8 @@ export const productionEntries = pgTable('production_entries', {
   approvedAt: timestamp('approved_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  sourceImportRowId: bigint('source_import_row_id', { mode: 'number' }),
+  sourceImportPayload: text('source_import_payload'),
 });
 
 export const productionParticipants = pgTable('production_participants', {
