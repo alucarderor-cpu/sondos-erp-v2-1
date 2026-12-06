@@ -345,6 +345,7 @@ export function EmployeesAttendanceView() {
   const [subTab, setSubTab] = useState<'employees' | 'attendance'>('employees');
   const [search, setSearch] = useState('');
   const [showAddEmp, setShowAddEmp] = useState(false);
+  const [employeeDrafts, setEmployeeDrafts] = useState<Record<number, { code: string; fullName: string; roleType: string; phone: string; isActive: boolean; notes: string }>>({});
 
   const [fullName, setFullName] = useState('');
   const [roleType, setRoleType] = useState('weaver');
@@ -366,6 +367,7 @@ export function EmployeesAttendanceView() {
       setError(null);
       const res = await apiFetch<EmployeesPayload>('/api/employees');
       setData(res);
+      setEmployeeDrafts(Object.fromEntries(res.employees.map(e => [e.id, { code:e.code, fullName:e.fullName, roleType:e.roleType, phone:e.phone || '', isActive:e.isActive, notes:e.notes || '' }])));
       if (res.employees[0] && !attEmpId) setAttEmpId(String(res.employees[0].id));
       if (res.shifts[0] && !attShiftId) setAttShiftId(String(res.shifts[0].id));
       if (res.machines[0] && !attMachineId) setAttMachineId(String(res.machines[0].id));
@@ -394,6 +396,13 @@ export function EmployeesAttendanceView() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر إضافة الموظف');
     }
+  };
+
+  const saveEmployee = async (id: number) => {
+    try {
+      await apiFetch(`/api/employees/${id}`, { method: 'PATCH', body: JSON.stringify(employeeDrafts[id]) });
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حفظ بيانات العامل'); }
   };
 
   const handleAddAttendance = async (e: React.FormEvent) => {
@@ -533,22 +542,26 @@ export function EmployeesAttendanceView() {
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                   <th className="py-2.5 px-4">الكود</th>
-                  <th className="py-2.5 px-4">الاسم المرجعي</th>
-                  <th className="py-2.5 px-4">التصنيف</th>
+                  <th className="py-2.5 px-4">الاسم</th>
+                  <th className="py-2.5 px-4">الوظيفة</th>
                   <th className="py-2.5 px-4">الهاتف</th>
                   <th className="py-2.5 px-4">ملاحظات</th>
+                  {hasPermission('employees.update') && <th className="py-2.5 px-4">الحالة / حفظ</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
                 {filteredEmps.map((emp) => (
                   <tr key={emp.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                    <td className="py-2.5 px-4 font-mono tabular-nums">{emp.code}</td>
-                    <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-slate-100">{emp.fullName}</td>
-                    <td className="py-2.5 px-4">
-                      {emp.roleType === 'weaver' ? 'نساج' : emp.roleType === 'assistant' ? 'مساعد نساج' : emp.roleType === 'cutter' ? 'فني قص' : 'مشرف وردية'}
-                    </td>
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-slate-500">{emp.phone || '—'}</td>
-                    <td className="py-2.5 px-4 text-slate-500">{emp.notes || '—'}</td>
+                    {hasPermission('employees.update') ? <>
+                      <td className="py-2.5 px-2"><input value={employeeDrafts[emp.id]?.code ?? emp.code} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],code:e.target.value}}))} className="w-20 p-1.5 border rounded bg-transparent"/></td>
+                      <td className="py-2.5 px-2"><input value={employeeDrafts[emp.id]?.fullName ?? emp.fullName} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],fullName:e.target.value}}))} className="min-w-36 p-1.5 border rounded bg-transparent"/></td>
+                      <td className="py-2.5 px-2"><select value={employeeDrafts[emp.id]?.roleType ?? emp.roleType} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],roleType:e.target.value}}))} className="p-1.5 border rounded bg-transparent"><option value="weaver">نساج</option><option value="assistant">مساعد نساج</option><option value="cutter">فني قص</option><option value="supervisor">مشرف وردية</option></select></td>
+                      <td className="py-2.5 px-2"><input value={employeeDrafts[emp.id]?.phone ?? emp.phone ?? ''} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],phone:e.target.value}}))} className="w-28 p-1.5 border rounded bg-transparent"/></td>
+                      <td className="py-2.5 px-2"><input value={employeeDrafts[emp.id]?.notes ?? emp.notes ?? ''} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],notes:e.target.value}}))} className="min-w-28 p-1.5 border rounded bg-transparent"/></td>
+                      <td className="py-2.5 px-2"><div className="flex items-center gap-2"><label className="flex items-center gap-1"><input type="checkbox" checked={employeeDrafts[emp.id]?.isActive ?? emp.isActive} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],isActive:e.target.checked}}))}/> نشط</label><button type="button" onClick={()=>saveEmployee(emp.id)} className="px-2 py-1 bg-teal-700 text-white rounded">حفظ</button></div></td>
+                    </> : <>
+                      <td className="py-2.5 px-4 font-mono">{emp.code}</td><td className="py-2.5 px-4 font-semibold">{emp.fullName}</td><td className="py-2.5 px-4">{emp.roleType}</td><td className="py-2.5 px-4">{emp.phone || '—'}</td><td className="py-2.5 px-4">{emp.notes || '—'}</td>
+                    </>}
                   </tr>
                 ))}
               </tbody>
