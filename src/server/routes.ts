@@ -2180,11 +2180,12 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       machineDaily.set(key, current);
     }
 
-    const shiftDaily = new Map<string, { date: string; shiftName: string; entriesCount: number; totalQuantity: number; totalBunt: number }>();
+    const shiftDaily = new Map<string, { date: string; shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number }>();
     const shiftNames = new Map(allShifts.map((shift) => [shift.id, shift.nameAr]));
     for (const entry of activeProd) {
       const key = entry.productionDate + '|' + entry.shiftId;
-      const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftName: shiftNames.get(entry.shiftId) ?? '', entriesCount: 0, totalQuantity: 0, totalBunt: 0 };
+      const shift = allShifts.find((item) => item.id === entry.shiftId);
+      const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftName: shiftNames.get(entry.shiftId) ?? '', durationHours: Number(shift?.durationHours || 0), targetBunt: Number(shift?.targetBunt || 0), entriesCount: 0, totalQuantity: 0, totalBunt: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
       current.totalBunt += allBunt.filter((calc) => calc.productionEntryId === entry.id && calc.status !== 'reversed').reduce((sum, calc) => sum + Number(calc.calculatedBunt || 0), 0);
@@ -2213,6 +2214,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         fullName: employee.fullName,
         roleType: employee.roleType,
         hours: Number(hours.toFixed(2)),
+        overtimeHours: Number(part.overtimeHours || 0),
         quantity: Number(part.attributedQuantity || 0),
         bunt: Number(part.attributedBunt || 0),
       }];
