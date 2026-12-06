@@ -2262,6 +2262,45 @@ apiRouter.get('/users', requireAuth, requirePermission('users.manage'), async (_
   }
 });
 
+apiRouter.patch('/roles/:roleId/permissions/:permissionId', requireAuth, requirePermission('users.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const roleId = Number(req.params.roleId);
+    const permissionId = Number(req.params.permissionId);
+    const enabled = req.body?.enabled;
+    if (!Number.isInteger(roleId) || !Number.isInteger(permissionId) || typeof enabled !== 'boolean') {
+      return res.status(400).json({ error: 'بيانات الصلاحية غير صالحة' });
+    }
+    const [role] = await db.select().from(appRoles).where(eq(appRoles.id, roleId));
+    const [permission] = await db.select().from(permissions).where(eq(permissions.id, permissionId));
+    if (!role || !permission) return res.status(404).json({ error: 'الدور أو الصلاحية غير موجودة' });
+
+    const [existing] = await db.select().from(rolePermissions).where(and(
+      eq(rolePermissions.roleId, roleId),
+      eq(rolePermissions.permissionId, permissionId),
+    ));
+    if (enabled && !existing) {
+      await db.insert(rolePermissions).values({ roleId, permissionId });
+    } else if (!enabled && existing) {
+      await db.delete(rolePermissions).where(eq(rolePermissions.id, existing.id));
+    }
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'UPDATE',
+      tableName: 'role_permissions',
+      recordId: existing?.id ?? `${roleId}:${permissionId}`,
+      summaryAr: `${enabled ? 'منح' : 'إلغاء'} صلاحية "${permission.nameAr}" للدور "${role.nameAr}"`,
+      beforeData: { enabled: Boolean(existing) },
+      afterData: { enabled },
+    });
+    res.json({ roleId, permissionId, enabled });
+  } catch (error) {
+    console.error('Update role permission failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث صلاحية الدور' });
+  }
+});
+
 apiRouter.patch('/users/:profileId/role', requireAuth, requirePermission('users.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const profileId = Number(req.params.profileId);
