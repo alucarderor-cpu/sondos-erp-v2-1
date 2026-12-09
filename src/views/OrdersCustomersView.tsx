@@ -23,7 +23,7 @@ interface DesignRow {
   description: string;
   colors: string;
   drawingGear?: string;
-  previewPath:
+  previewPath: string;
   fileName: string;
   mimeType: string;
   linkedCustomerId?: number | null;
