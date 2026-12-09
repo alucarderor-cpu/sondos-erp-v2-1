@@ -10,6 +10,7 @@ interface DesignRow {
   nameAr: string;
   description: string;
   colors: string;
+  drawingGear: string;
   previewPath: string;
   fileName: string;
   mimeType: string;
@@ -28,6 +29,7 @@ export function DesignsView() {
   const [nameAr, setNameAr] = useState('');
   const [description, setDescription] = useState('');
   const [colors, setColors] = useState('');
+  const [drawingGear, setDrawingGear] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -46,12 +48,12 @@ export function DesignsView() {
   useEffect(() => { load(); }, []);
 
   const openCreate = () => {
-    setEditing(null); setDesignCode(''); setNameAr(''); setDescription(''); setColors(''); setFile(null); setShowForm(true);
+    setEditing(null); setDesignCode(''); setNameAr(''); setDescription(''); setColors(''); setDrawingGear(''); setFile(null); setShowForm(true);
   };
 
   const openEdit = (design: DesignRow) => {
     setEditing(design); setDesignCode(design.designCode); setNameAr(design.nameAr);
-    setDescription(design.description || ''); setColors(design.colors || ''); setFile(null); setShowForm(true);
+    setDescription(design.description || ''); setColors(design.colors || ''); setDrawingGear(design.drawingGear || ''); setFile(null); setShowForm(true);
   };
 
   const readFile = (selected: File): Promise<string> => new Promise((resolve, reject) => {
@@ -65,7 +67,7 @@ export function DesignsView() {
     event.preventDefault();
     try {
       setSaving(true); setError(null);
-      const payload: Record<string, unknown> = { designCode, nameAr, description, colors };
+      const payload: Record<string, unknown> = { designCode, nameAr, description, colors, drawingGear };
       if (file) {
         if (file.size > 10 * 1024 * 1024) throw new Error('حجم الملف يجب ألا يتجاوز 10 ميجابايت');
         payload.fileName = file.name;
@@ -104,6 +106,7 @@ export function DesignsView() {
           <label className="space-y-1">اسم التصميم<input required value={nameAr} onChange={e => setNameAr(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
           <label className="space-y-1">الوصف<input value={description} onChange={e => setDescription(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
           <label className="space-y-1 md:col-span-3">الألوان (مثال: F.I — أوف وايت، أحمر، كحلي)<input value={colors} onChange={e => setColors(e.target.value)} placeholder="اكتب الألوان وأكوادها" className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
+          <label className="space-y-1 md:col-span-3">مسنن الرسم<input value={drawingGear} onChange={e=>setDrawingGear(e.target.value)} placeholder="أدخل مسنن الرسم" className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
         </div>
         <label className="block text-xs space-y-1">
           {editing ? 'استبدال ملف التصميم (اختياري)' : 'ملف التصميم'}
@@ -137,6 +140,7 @@ export function DesignsView() {
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{design.nameAr}</h3>
                 {design.description && <p className="text-xs text-slate-500">{design.description}</p>}
                 {design.colors && <p className="text-xs text-indigo-700 dark:text-indigo-300">الألوان: {design.colors}</p>}
+                {design.drawingGear && <p className="text-xs text-slate-600 dark:text-slate-300">مسنن الرسم: {design.drawingGear}</p>}
                 {design.fileName && <p className="flex items-center gap-1.5 text-[11px] text-slate-500"><FileText className="w-3.5 h-3.5" />{design.fileName}</p>}
                 <p className="text-[11px] text-slate-500">{design.linkedCustomerId ? 'مرتبط بعميل وبيُسمح بإعادة استخدامه في طلبياته فقط' : 'لم يرتبط بعميل بعد'}</p>
                 {hasPermission('orders.update') && <button type="button" onClick={() => openEdit(design)} className="inline-flex items-center gap-1.5 text-xs text-teal-700 hover:underline"><Pencil className="w-3.5 h-3.5" /> تعديل التصميم</button>}
