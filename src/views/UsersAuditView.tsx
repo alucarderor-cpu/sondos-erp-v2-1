@@ -15,6 +15,8 @@ export function UsersRolesView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null);
+  const [editingUserId, setEditingUserId] = useState<number | null>(null);
+  const [userDrafts, setUserDrafts] = useState<Record<number, { fullName: string; phone: string; isActive: boolean }>>({});
 
   const load = async () => {
     try {
@@ -37,6 +39,7 @@ export function UsersRolesView() {
   const saveUser = async (user: UsersPayload['users'][number], patch: { fullName: string; phone: string; isActive: boolean }) => {
     try {
       await apiFetch(`/api/users/${user.id}`, { method: 'PATCH', body: JSON.stringify(patch) });
+      setEditingUserId(null);
       await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'تعذر تحديث بيانات المستخدم'); }
   };
@@ -105,9 +108,12 @@ export function UsersRolesView() {
             {data.users.map((u) => (
               <tr key={u.id}>
                 <td className="py-2.5 px-4">
-                  <input aria-label="اسم المستخدم" defaultValue={u.fullName} onBlur={e => { if (e.target.value.trim() && e.target.value !== u.fullName) saveUser(u, { fullName: e.target.value.trim(), phone: u.phone || '', isActive: u.isActive }); }} className="w-36 px-2 py-1 border rounded bg-transparent font-semibold" />
-                  <input aria-label="هاتف المستخدم" defaultValue={u.phone || ''} placeholder="الهاتف" onBlur={e => { if (e.target.value !== (u.phone || '')) saveUser(u, { fullName: u.fullName, phone: e.target.value, isActive: u.isActive }); }} className="w-36 px-2 py-1 mt-1 border rounded bg-transparent text-[10px]" />
-                  <div className="text-[10px] text-slate-500 mt-1">{u.isActive ? 'نشط' : 'موقوف'}</div>
+                  {editingUserId === u.id ? <div className="space-y-2 min-w-40">
+                    <input aria-label="اسم المستخدم" value={userDrafts[u.id]?.fullName ?? u.fullName} onChange={e=>setUserDrafts(v=>({...v,[u.id]:{...v[u.id],fullName:e.target.value,phone:v[u.id]?.phone ?? u.phone ?? '',isActive:v[u.id]?.isActive ?? u.isActive}}))} className="w-full px-2 py-1 border rounded bg-transparent font-semibold" />
+                    <input aria-label="هاتف المستخدم" value={userDrafts[u.id]?.phone ?? u.phone ?? ''} onChange={e=>setUserDrafts(v=>({...v,[u.id]:{...v[u.id],fullName:v[u.id]?.fullName ?? u.fullName,phone:e.target.value,isActive:v[u.id]?.isActive ?? u.isActive}}))} placeholder="الهاتف" className="w-full px-2 py-1 border rounded bg-transparent text-[10px]" />
+                    <label className="inline-flex items-center gap-1"><input type="checkbox" checked={userDrafts[u.id]?.isActive ?? u.isActive} onChange={e=>setUserDrafts(v=>({...v,[u.id]:{...v[u.id],fullName:v[u.id]?.fullName ?? u.fullName,phone:v[u.id]?.phone ?? u.phone ?? '',isActive:e.target.checked}}))}/> نشط</label>
+                    <div className="flex gap-1"><button type="button" onClick={()=>saveUser(u,userDrafts[u.id] || {fullName:u.fullName,phone:u.phone || '',isActive:u.isActive})} className="px-2 py-1 bg-teal-700 text-white rounded">حفظ</button><button type="button" onClick={()=>setEditingUserId(null)} className="px-2 py-1 border rounded">إلغاء</button></div>
+                  </div> : <div className="space-y-1"><div className="font-semibold">{u.fullName}</div><div className="text-[10px] text-slate-500">{u.phone || 'بدون هاتف'} · {u.isActive ? 'نشط' : 'موقوف'}</div><button type="button" onClick={()=>{setEditingUserId(u.id);setUserDrafts(v=>({...v,[u.id]:{fullName:u.fullName,phone:u.phone || '',isActive:u.isActive}}));}} className="mt-1 px-2 py-1 border border-teal-600 text-teal-700 rounded">تعديل البيانات</button></div>}
                 </td>
                 <td className="py-2.5 px-4 font-mono text-slate-500">{u.email}</td>
                 <td className="py-2.5 px-4 text-teal-700 dark:text-teal-400 font-medium">{u.roleNameAr}</td>
