@@ -115,7 +115,7 @@ export function ReportsImportView() {
       const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { range: 1, defval: '', raw: true });
 
       const toIsoDate = (value: unknown): string => {
-        if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+        if (value instanceof Date && !Number.isNaN(value.getTime())) return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
         if (typeof value === 'number' && Number.isFinite(value)) {
           const parsed = XLSX.SSF.parse_date_code(value);
           if (parsed) return `${String(parsed.y).padStart(4, '0')}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
