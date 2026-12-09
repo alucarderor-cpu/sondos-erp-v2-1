@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { EmptyState, ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
 
 const ROLL_WIDTH_PRESETS = [60, 80, 100, 120, 150, 40, 50, 70, 90, 110, 130, 140, 160, 180, 200, 240, 300, 320, 350, 400];
+const DESIGN_COLOR_PRESETS = ['بيج * بيج', 'بيج * رصاصي', 'بيج * تركواز', 'بيج * كحلي', 'بيج * احمر', 'بيج * بني', 'رصاصي * رصاصي', 'رصاصي * كحلي', 'رصاصي * تركواز', 'ذهبي * بني', 'ذهبي * رصاصي', 'رصاصي * مكس', 'بيج * ميكس', 'F.I'];
 const CARPET_SIZE_PRESETS = ['140x200', '160x220', '200x280', '240x325', '260x360', '133x190', '80x160', '80x240', '100x190', '100x290', '40x60', '50x80', '60x90', '60x120', '70x140', '80x120', '80x150', '80x200', '90x150', '100x150', '100x200', '120x170', '120x180', '120x200', '140x220', '150x200', '160x230', '170x240', '180x250', '200x300', '200x400', '240x340', '250x350', '300x400', '300x500', '400x600'];
 
 interface CustomerRow {
@@ -317,7 +318,7 @@ export function OrdersView() {
             <label>الكمية<input type="number" min="1" required value={itemDraft.orderedQty} onChange={e => setItemDraft(p => ({...p, orderedQty:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>الوحدة<select value={itemDraft.unit} onChange={e => setItemDraft(p => ({...p, unit:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="قطعة">قطعة</option><option value="متر">متر</option></select></label>
             <label className="md:col-span-2">التصميم<select value={itemDraft.designId} onChange={e => { const selected = designs.find(d => String(d.id) === e.target.value); setItemDraft(p => ({...p, designId:e.target.value, colors:selected?.colors || ''})); }} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="">بدون تصميم</option>{designs.filter(d => !d.linkedCustomerId || d.linkedCustomerId === Number(editingItem ? orders.find(o => o.id === editingItem.orderId)?.customerId : customerId)).map(d => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}</select></label>
-            <label className="md:col-span-2">الألوان<input value={itemDraft.colors} onChange={e => setItemDraft(p => ({...p, colors:e.target.value}))} readOnly={Boolean(itemDraft.designId)} placeholder="F.I، أوف وايت، أحمر..." className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
+            <label className="md:col-span-2">لون الطلبية<select value={itemDraft.colors} onChange={e=>setItemDraft(p=>({...p,colors:e.target.value}))} disabled={Boolean(itemDraft.designId)} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="">اختر اللون</option>{itemDraft.colors && !DESIGN_COLOR_PRESETS.includes(itemDraft.colors) && <option value={itemDraft.colors}>{itemDraft.colors} (محفوظ)</option>}{DESIGN_COLOR_PRESETS.map(color=><option key={color} value={color}>{color}</option>)}</select><span className="text-[10px] text-slate-500">{itemDraft.designId?'لون الطلبية يتبع لون التصميم المحدد.':'اختر اللون من القائمة الثابتة.'}</span></label>
             <label className="md:col-span-2">ملاحظات<input value={itemDraft.notes} onChange={e => setItemDraft(p => ({...p, notes:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
           </div>
           <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingItem(null)} className="px-3 py-2 border rounded-md">إلغاء</button><button disabled={savingItem} type="submit" className="px-4 py-2 bg-teal-700 text-white rounded-md">{savingItem ? 'جارٍ الحفظ...' : 'حفظ البند'}</button></div>
@@ -413,8 +414,9 @@ export function OrdersView() {
               </select>
             </div>
             <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">الألوان</label>
-              <input value={colors} onChange={(e) => setColors(e.target.value)} readOnly={Boolean(designId)} placeholder="اختر التصميم أولاً لتعبئة اللون تلقائيًا" className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" />
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">لون الطلبية</label>
+              <select value={colors} onChange={e=>setColors(e.target.value)} disabled={Boolean(designId)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="">اختر اللون</option>{colors && !DESIGN_COLOR_PRESETS.includes(colors) && <option value={colors}>{colors} (محفوظ)</option>}{DESIGN_COLOR_PRESETS.map(color=><option key={color} value={color}>{color}</option>)}</select>
+              {designId && <p className="mt-1 text-[10px] text-slate-500">اللون مرتبط بلون التصميم المختار.</p>}
             </div>
             <div>
               <label className="block text-slate-600 dark:text-slate-400 mb-1">الكمية والوحدة</label>
