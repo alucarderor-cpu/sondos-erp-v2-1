@@ -201,6 +201,10 @@ export function ReportsImportView() {
     }
     return Array.from(grouped.values()).map((row) => ({ ...row, machinesWorkedCount: row.machineIds.size, totalHours: Number(row.totalHours.toFixed(2)), overtimeHours: Number(row.overtimeHours.toFixed(2)), attributedQuantity: Number(row.quantity.toFixed(2)), attributedBunt: Number(row.bunt.toFixed(2)), quantityPerHour: row.totalHours > 0 ? Number((row.quantity / row.totalHours).toFixed(3)) : 0, buntPerHour: row.totalHours > 0 ? Number((row.bunt / row.totalHours).toFixed(3)) : 0 })).sort((a, b) => b.quantityPerHour - a.quantityPerHour);
   })();
+  const periodWeavers = periodWorkerPerformance.filter((w) => w.roleType === 'weaver');
+  const periodAssistants = periodWorkerPerformance.filter((w) => w.roleType === 'assistant');
+  const top10Weavers = periodWeavers.slice(0, 10);
+  const exportWorkerImage = (title: string, rows: typeof periodWorkerPerformance, suffix: string) => downloadDataImage(title, periodBounds.from + ' — ' + periodBounds.to + ' · الترتيب حسب البنط/ساعة', rows.map((w, i) => ({ label: (i + 1) + '. ' + w.fullName, value: w.attributedQuantity + ' إنتاج · ' + w.attributedBunt + ' بنط · ' + w.totalHours + ' ساعة · ' + w.buntPerHour + ' بنط/ساعة' })), 'workers-' + suffix + '-' + reportPeriod + '-' + reportDate);
   const periodMachineSummary = Array.from(periodMachines.reduce((map, row) => { const current = map.get(row.machineNumber) || { machineNumber: row.machineNumber, entriesCount: 0, totalQuantity: 0, operatingHours: 0, downtimeMinutes: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.operatingHours += row.operatingHours; current.downtimeMinutes += row.downtimeMinutes; map.set(row.machineNumber, current); return map; }, new Map<string, { machineNumber: string; entriesCount: number; totalQuantity: number; operatingHours: number; downtimeMinutes: number }>()).values());
   const periodShiftSummary = Array.from(periodShifts.reduce((map, row) => { const current = map.get(row.shiftName) || { shiftName: row.shiftName, durationHours: row.durationHours, targetBunt: row.targetBunt, entriesCount: 0, totalQuantity: 0, totalBunt: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.totalBunt += row.totalBunt; map.set(row.shiftName, current); return map; }, new Map<string, { shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number }>()).values());
   const periodDowntimeSummary = Array.from(periodDowntime.reduce((map, row) => { const current = map.get(row.reasonName) || { reasonName: row.reasonName, minutes: 0, occurrences: 0 }; current.minutes += row.minutes; current.occurrences += row.occurrences; map.set(row.reasonName, current); return map; }, new Map<string, { reasonName: string; minutes: number; occurrences: number }>()).values());
@@ -258,36 +262,18 @@ export function ReportsImportView() {
       </div>}
 
       {tab === 'workers' && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 flex items-center justify-between gap-2"><span>يُسجل كامل الإنتاج لكل مشارك حسب قاعدة المصنع، ويُحسب معدل البنط/ساعة من ساعات العمل الفعلية والإضافية.</span><button type="button" onClick={() => downloadDataImage("تقرير كفاءة الناسجين", "ترتيب حسب البنط لكل ساعة", periodWorkerPerformance.slice(0,30).map((w,i) => ({label:(i+1)+". "+w.fullName,value:w.quantityPerHour+" إنتاج/ساعة — "+w.buntPerHour+" بنط/ساعة"})), "worker-efficiency-report")} className="inline-flex items-center gap-1 px-3 py-2 border border-teal-600 text-teal-700 rounded-md"><Download className="w-3 h-3"/>تصدير صورة</button></div>
-          <table className="w-full text-right border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                <th className="py-2.5 px-4">الاسم المرجعي</th>
-                <th className="py-2.5 px-4">الدور</th>
-                <th className="py-2.5 px-4">السجلات / الماكينات</th>
-                <th className="py-2.5 px-4">الساعات (الإضافي)</th>
-                <th className="py-2.5 px-4">الإنتاج المنسوب</th>
-                <th className="py-2.5 px-4">البنط المنسوب</th>
-                <th className="py-2.5 px-4">الإنتاج / ساعة</th>
-                <th className="py-2.5 px-4">البنط / ساعة</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-              {periodWorkerPerformance.map((w) => (
-                <tr key={w.employeeId} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                  <td className="py-2.5 px-4 font-semibold">{w.fullName}</td>
-                  <td className="py-2.5 px-4">{w.roleType === 'weaver' ? 'نساج' : 'مساعد نساج'}</td>
-                  <td className="py-2.5 px-4 font-mono tabular-nums">{w.entriesCount} سجل · {w.machinesWorkedCount} ماكينة</td>
-                  <td className="py-2.5 px-4 font-mono tabular-nums">{w.totalHours}س ({w.overtimeHours}س إضافي)</td>
-                  <td className="py-2.5 px-4 font-mono tabular-nums">{w.attributedQuantity}</td>
-                  <td className="py-2.5 px-4 font-mono tabular-nums">{w.attributedBunt}</td>
-                  <td className="py-2.5 px-4 font-mono tabular-nums font-bold text-teal-700 dark:text-teal-400">{w.quantityPerHour}</td>
-                  <td className="py-2.5 px-4 font-mono tabular-nums">{w.buntPerHour}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="space-y-5">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div><h3 className="text-sm font-semibold">أفضل 10 نساجين — {periodName}</h3><p className="text-[11px] text-slate-500 mt-1">الترتيب حسب البنط لكل ساعة عمل فعلية بعد خصم التوقف المسجل.</p></div>
+              <button type="button" onClick={() => exportWorkerImage('أفضل 10 نساجين ' + periodName, top10Weavers, 'top10-weavers')} className="inline-flex items-center gap-1 px-3 py-2 border border-teal-600 text-teal-700 rounded-md text-xs"><Download className="w-3 h-3"/>تصدير تقرير النساجين</button>
+            </div>
+            <div className="overflow-x-auto"><table className="w-full text-right border-collapse"><thead><tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500"><th className="py-2.5 px-4">الترتيب</th><th className="py-2.5 px-4">النساج</th><th className="py-2.5 px-4">إجمالي الإنتاج</th><th className="py-2.5 px-4">إجمالي البنط</th><th className="py-2.5 px-4">ساعات العمل</th><th className="py-2.5 px-4">بنط/ساعة</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">{top10Weavers.map((w,i)=><tr key={w.employeeId}><td className="py-2.5 px-4 font-mono">{i+1}</td><td className="py-2.5 px-4 font-semibold">{w.fullName}</td><td className="py-2.5 px-4 font-mono">{w.attributedQuantity}</td><td className="py-2.5 px-4 font-mono">{w.attributedBunt}</td><td className="py-2.5 px-4 font-mono">{w.totalHours}</td><td className="py-2.5 px-4 font-mono font-bold text-teal-700">{w.buntPerHour}</td></tr>)}{top10Weavers.length===0&&<tr><td colSpan={6} className="p-4 text-center text-slate-500">لا توجد سجلات إنتاج للنساجين في الفترة المحددة.</td></tr>}</tbody></table></div>
+          </section>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold">تقرير المساعدين — {periodName}</h3><p className="text-[11px] text-slate-500 mt-1">قائمة مستقلة للمساعدين، دون خلطها بترتيب النساجين.</p></div><button type="button" onClick={() => exportWorkerImage('تقرير المساعدين ' + periodName, periodAssistants, 'assistants')} className="inline-flex items-center gap-1 px-3 py-2 border border-slate-300 rounded-md text-xs"><Download className="w-3 h-3"/>تصدير تقرير المساعدين</button></div>
+            <div className="overflow-x-auto"><table className="w-full text-right border-collapse"><thead><tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500"><th className="py-2.5 px-4">المساعد</th><th className="py-2.5 px-4">السجلات</th><th className="py-2.5 px-4">الإنتاج المنسوب</th><th className="py-2.5 px-4">البنط المنسوب</th><th className="py-2.5 px-4">ساعات العمل</th><th className="py-2.5 px-4">بنط/ساعة</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">{periodAssistants.map(w=><tr key={w.employeeId}><td className="py-2.5 px-4 font-semibold">{w.fullName}</td><td className="py-2.5 px-4 font-mono">{w.entriesCount}</td><td className="py-2.5 px-4 font-mono">{w.attributedQuantity}</td><td className="py-2.5 px-4 font-mono">{w.attributedBunt}</td><td className="py-2.5 px-4 font-mono">{w.totalHours}</td><td className="py-2.5 px-4 font-mono">{w.buntPerHour}</td></tr>)}{periodAssistants.length===0&&<tr><td colSpan={6} className="p-4 text-center text-slate-500">لا توجد سجلات للمساعدين في الفترة المحددة.</td></tr>}</tbody></table></div>
+          </section>
         </div>
       )}
 
