@@ -90,6 +90,7 @@ export const machines = pgTable('machines', {
   speedUnit: text('speed_unit').notNull().default(''),
   reedSpec: text('reed_spec').notNull().default(''),
   gearSpec: text('gear_spec').notNull().default(''),
+  colorNames: jsonb('color_names').$type<string[]>().notNull().default(['', '', '', '', '', '', '', '']),
   notes: text('notes').default(''),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -202,6 +203,7 @@ export const designs = pgTable('designs', {
   nameAr: text('name_ar').notNull(),
   description: text('description').notNull().default(''),
   colors: text('colors').notNull().default(''),
+  drawingGear: text('drawing_gear').notNull().default(''),
   storagePath: text('storage_path').notNull().default(''),
   previewPath: text('preview_path').notNull().default(''),
   fileName: text('file_name').notNull().default(''),
