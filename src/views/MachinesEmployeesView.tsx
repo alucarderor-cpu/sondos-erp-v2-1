@@ -31,6 +31,7 @@ export function MachinesShiftsView() {
   const [newCategory, setNewCategory] = useState('mechanical');
   const [machineDrafts, setMachineDrafts] = useState<Record<number, MachineDraft>>({});
   const [savingMachineId, setSavingMachineId] = useState<number | null>(null);
+  const [editingMachineId, setEditingMachineId] = useState<number | null>(null);
   const [showAddMachine, setShowAddMachine] = useState(false);
   const [newMachine, setNewMachine] = useState({ machineNumber: '', nameAr: '', model: 'نول سجاد صناعي', maxWidthCm: '400', speed: '', speedUnit: 'لفة/دقيقة', reedSpec: '', gearSpec: '' });
   const [showAddShift, setShowAddShift] = useState(false);
@@ -97,6 +98,7 @@ export function MachinesShiftsView() {
         method: 'PATCH',
         body: JSON.stringify(draft),
       });
+      setEditingMachineId(null);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحديث بيانات الماكينة');
@@ -187,7 +189,7 @@ export function MachinesShiftsView() {
                 <th className="py-2.5 px-3">المشط</th>
                 <th className="py-2.5 px-3">المسنن</th>
                 <th className="py-2.5 px-3">الحالة</th>
-                {hasPermission('machines.manage') && <th className="py-2.5 px-3">حفظ</th>}
+                {hasPermission('machines.manage') && <th className="py-2.5 px-3">الإجراء</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
@@ -197,7 +199,7 @@ export function MachinesShiftsView() {
                 return (
                   <tr key={m.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                     <td className="py-2 px-3 font-mono tabular-nums font-bold">{m.machineNumber}</td>
-                    {hasPermission('machines.manage') && draft ? (
+                    {hasPermission('machines.manage') && editingMachineId === m.id && draft ? (
                       <>
                         <td className="py-2 px-3"><input aria-label={`اسم ماكينة ${m.machineNumber}`} className={inputClass} value={draft.nameAr} onChange={(e) => changeMachineDraft(m.id, 'nameAr', e.target.value)} /></td>
                         <td className="py-2 px-3"><input aria-label={`موديل ماكينة ${m.machineNumber}`} className={inputClass} value={draft.model} onChange={(e) => changeMachineDraft(m.id, 'model', e.target.value)} /></td>
@@ -213,10 +215,11 @@ export function MachinesShiftsView() {
                             <option value="maintenance">صيانة</option>
                           </select>
                         </td>
-                        <td className="py-2 px-3">
+                        <td className="py-2 px-3 flex items-center gap-2">
                           <button type="button" disabled={savingMachineId === m.id} onClick={() => updateMachine(m.id)} className="px-3 py-1.5 bg-teal-700 disabled:opacity-50 text-white rounded-md font-semibold cursor-pointer">
                             {savingMachineId === m.id ? 'جارٍ الحفظ' : 'حفظ'}
                           </button>
+                          <button type="button" disabled={savingMachineId === m.id} onClick={() => setEditingMachineId(null)} className="px-3 py-1.5 border rounded-md">إلغاء</button>
                         </td>
                       </>
                     ) : (
@@ -229,6 +232,7 @@ export function MachinesShiftsView() {
                         <td className="py-2 px-3">{m.reedSpec || '—'}</td>
                         <td className="py-2 px-3">{m.gearSpec || '—'}</td>
                         <td className="py-2 px-3"><StatusLabel status={m.status} /></td>
+                        {hasPermission('machines.manage') && <td className="py-2 px-3"><button type="button" onClick={() => setEditingMachineId(m.id)} className="px-3 py-1.5 border border-teal-600 text-teal-700 rounded-md">تعديل</button></td>}
                       </>
                     )}
                   </tr>
