@@ -2215,15 +2215,20 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const employee = empMap.get(part.employeeId);
       if (!entry || !employee) return [];
       const hours = Math.max(0, Number(part.hoursWorked || 0) + Number(part.overtimeHours || 0) - Number(entry.downtimeMinutes || 0) / 60);
+      const shift = allShifts.find((item) => item.id === entry.shiftId);
+      const shiftTarget = Number(shift?.targetBunt || 0);
+      const targetQuantity = shift && Number(shift.durationHours) > 0 ? shiftTarget * (hours / Number(shift.durationHours)) : shiftTarget;
       return [{
         date: entry.productionDate,
         employeeId: employee.id,
         machineId: entry.machineId,
+        shiftId: entry.shiftId,
         fullName: employee.fullName,
         roleType: employee.roleType,
         hours: Number(hours.toFixed(2)),
         overtimeHours: Number(part.overtimeHours || 0),
         quantity: Number(part.attributedQuantity || 0),
+        targetQuantity: Number(targetQuantity.toFixed(2)),
         bunt: Number(part.attributedBunt || 0),
       }];
     });
