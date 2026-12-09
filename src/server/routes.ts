@@ -291,14 +291,14 @@ apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (
 
 apiRouter.post('/designs', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
   try {
-    const { designCode, nameAr, description, colors, fileName, mimeType, fileBase64 } = req.body || {};
+    const { designCode, nameAr, description, colors, drawingGear, fileName, mimeType, fileBase64 } = req.body || {};
     if (!String(designCode || '').trim() || !String(nameAr || '').trim() || !fileBase64 || !fileName || !mimeType) {
       return res.status(400).json({ error: 'كود التصميم واسمه وملفه مطلوبة' });
     }
     const storagePath = await uploadDesignFile(String(fileName), String(mimeType), String(fileBase64));
     const [created] = await db.insert(designs).values({
       designCode: String(designCode).trim(), nameAr: String(nameAr).trim(),
-      description: String(description || ''), colors: String(colors || ''), storagePath, previewPath: '',
+      description: String(description || ''), colors: String(colors || ''), drawingGear: String(drawingGear || ''), storagePath, previewPath: '',
       fileName: String(fileName), mimeType: String(mimeType), status: 'active',
       createdByUid: req.authContext!.uid,
     }).returning();
@@ -315,7 +315,7 @@ apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'),
     const id = Number(req.params.id);
     const [existing] = await db.select().from(designs).where(eq(designs.id, id));
     if (!existing) return res.status(404).json({ error: 'التصميم غير موجود' });
-    const { designCode, nameAr, description, colors, fileName, mimeType, fileBase64 } = req.body || {};
+    const { designCode, nameAr, description, colors, drawingGear, fileName, mimeType, fileBase64 } = req.body || {};
     let storagePath = existing.storagePath;
     let nextFileName = existing.fileName;
     let nextMimeType = existing.mimeType;
@@ -330,6 +330,7 @@ apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'),
       nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
       description: description !== undefined ? String(description) : existing.description,
       colors: colors !== undefined ? String(colors) : existing.colors,
+      drawingGear: drawingGear !== undefined ? String(drawingGear) : existing.drawingGear,
       storagePath, fileName: nextFileName, mimeType: nextMimeType, updatedAt: new Date(),
     }).where(eq(designs.id, id)).returning();
     await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'designs', recordId: id, summaryAr: 'تعديل التصميم ' + updated.designCode + ' - ' + updated.nameAr, beforeData: existing, afterData: updated });
@@ -630,7 +631,7 @@ apiRouter.get('/machines', requireAuth, requirePermission('machines.view'), asyn
 
 apiRouter.post('/machines', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
   try {
-    const { machineNumber, nameAr, model, maxWidthCm, speed, speedUnit, reedSpec, gearSpec, notes } = req.body || {};
+    const { machineNumber, nameAr, model, maxWidthCm, speed, speedUnit, reedSpec, gearSpec, colorNames, notes } = req.body || {};
     if (!String(machineNumber || '').trim() || !String(nameAr || '').trim()) return res.status(400).json({ error: 'رقم الماكينة واسمها مطلوبان' });
     const width = maxWidthCm === undefined || maxWidthCm === null || maxWidthCm === '' ? null : Number(maxWidthCm);
     const parsedSpeed = speed === undefined || speed === null || speed === '' ? null : Number(speed);
@@ -639,7 +640,7 @@ apiRouter.post('/machines', requireAuth, requirePermission('machines.manage'), a
     const [created] = await db.insert(machines).values({
       machineNumber: String(machineNumber).trim(), nameAr: String(nameAr).trim(), model: String(model || ''),
       status: 'active', maxWidthCm: width, speed: parsedSpeed, speedUnit: String(speedUnit || ''),
-      reedSpec: String(reedSpec || ''), gearSpec: String(gearSpec || ''), notes: String(notes || ''),
+      reedSpec: String(reedSpec || ''), gearSpec: String(gearSpec || ''), colorNames: Array.isArray(colorNames) ? colorNames.slice(0, 8).map((v: unknown) => String(v || '').trim()) : ['', '', '', '', '', '', '', ''], notes: String(notes || ''),
     }).returning();
     await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'CREATE', tableName: 'machines', recordId: created.id, summaryAr: 'إضافة ماكينة ' + created.machineNumber, afterData: created });
     res.status(201).json(created);
@@ -655,7 +656,7 @@ apiRouter.patch('/machines/:id', requireAuth, requirePermission('machines.manage
     const existing = await db.select().from(machines).where(eq(machines.id, id));
     if (!existing[0]) return res.status(404).json({ error: 'الماكينة غير موجودة' });
 
-    const { status, nameAr, model, maxWidthCm, speed, speedUnit, reedSpec, gearSpec, notes } = req.body;
+    const { status, nameAr, model, maxWidthCm, speed, speedUnit, reedSpec, gearSpec, colorNames, notes } = req.body;
     const parsedSpeed = speed === undefined ? existing[0].speed : (speed === null || speed === '' ? null : Number(speed));
     const parsedWidth = maxWidthCm === undefined ? existing[0].maxWidthCm : Number(maxWidthCm);
     if (parsedSpeed !== null && (!Number.isFinite(parsedSpeed) || parsedSpeed < 0)) {
@@ -678,6 +679,7 @@ apiRouter.patch('/machines/:id', requireAuth, requirePermission('machines.manage
         speedUnit: speedUnit !== undefined ? String(speedUnit) : existing[0].speedUnit,
         reedSpec: reedSpec !== undefined ? String(reedSpec) : existing[0].reedSpec,
         gearSpec: gearSpec !== undefined ? String(gearSpec) : existing[0].gearSpec,
+        colorNames: colorNames !== undefined && Array.isArray(colorNames) ? colorNames.slice(0, 8).map((v: unknown) => String(v || '').trim()) : existing[0].colorNames,
         notes: notes !== undefined ? String(notes) : existing[0].notes,
         updatedAt: new Date(),
       })
