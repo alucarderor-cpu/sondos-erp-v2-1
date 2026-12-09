@@ -361,6 +361,8 @@ export function EmployeesAttendanceView() {
   const [search, setSearch] = useState('');
   const [showAddEmp, setShowAddEmp] = useState(false);
   const [employeeDrafts, setEmployeeDrafts] = useState<Record<number, { code: string; fullName: string; roleType: string; phone: string; isActive: boolean; notes: string }>>({});
+  const [editingEmployeeId, setEditingEmployeeId] = useState<number | null>(null);
+  const [editingHolidayId, setEditingHolidayId] = useState<number | null>(null);
 
   const [fullName, setFullName] = useState('');
   const [roleType, setRoleType] = useState('weaver');
@@ -421,6 +423,7 @@ export function EmployeesAttendanceView() {
   const saveEmployee = async (id: number) => {
     try {
       await apiFetch(`/api/employees/${id}`, { method: 'PATCH', body: JSON.stringify(employeeDrafts[id]) });
+      setEditingEmployeeId(null);
       await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حفظ بيانات العامل'); }
   };
@@ -437,6 +440,7 @@ export function EmployeesAttendanceView() {
   const saveHoliday = async (id: number) => {
     try {
       await apiFetch(`/api/holidays/${id}`, { method: 'PATCH', body: JSON.stringify(holidayDrafts[id]) });
+      setEditingHolidayId(null);
       await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حفظ الإجازة'); }
   };
@@ -582,21 +586,22 @@ export function EmployeesAttendanceView() {
                   <th className="py-2.5 px-4">الوظيفة</th>
                   <th className="py-2.5 px-4">الهاتف</th>
                   <th className="py-2.5 px-4">ملاحظات</th>
-                  {hasPermission('employees.update') && <th className="py-2.5 px-4">الحالة / حفظ</th>}
+                  {hasPermission('employees.update') && <th className="py-2.5 px-4">الإجراء</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
                 {filteredEmps.map((emp) => (
                   <tr key={emp.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                    {hasPermission('employees.update') ? <>
+                    {hasPermission('employees.update') && editingEmployeeId === emp.id ? <>
                       <td className="py-2.5 px-2"><input value={employeeDrafts[emp.id]?.code ?? emp.code} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],code:e.target.value}}))} className="w-20 p-1.5 border rounded bg-transparent"/></td>
                       <td className="py-2.5 px-2"><input value={employeeDrafts[emp.id]?.fullName ?? emp.fullName} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],fullName:e.target.value}}))} className="min-w-36 p-1.5 border rounded bg-transparent"/></td>
                       <td className="py-2.5 px-2"><select value={employeeDrafts[emp.id]?.roleType ?? emp.roleType} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],roleType:e.target.value}}))} className="p-1.5 border rounded bg-transparent"><option value="weaver">نساج</option><option value="assistant">مساعد نساج</option><option value="cutter">فني قص</option><option value="supervisor">مشرف وردية</option></select></td>
                       <td className="py-2.5 px-2"><input value={employeeDrafts[emp.id]?.phone ?? emp.phone ?? ''} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],phone:e.target.value}}))} className="w-28 p-1.5 border rounded bg-transparent"/></td>
                       <td className="py-2.5 px-2"><input value={employeeDrafts[emp.id]?.notes ?? emp.notes ?? ''} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],notes:e.target.value}}))} className="min-w-28 p-1.5 border rounded bg-transparent"/></td>
-                      <td className="py-2.5 px-2"><div className="flex items-center gap-2"><label className="flex items-center gap-1"><input type="checkbox" checked={employeeDrafts[emp.id]?.isActive ?? emp.isActive} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],isActive:e.target.checked}}))}/> نشط</label><button type="button" onClick={()=>saveEmployee(emp.id)} className="px-2 py-1 bg-teal-700 text-white rounded">حفظ</button></div></td>
+                      <td className="py-2.5 px-2"><div className="flex items-center gap-2"><label className="flex items-center gap-1"><input type="checkbox" checked={employeeDrafts[emp.id]?.isActive ?? emp.isActive} onChange={e=>setEmployeeDrafts(v=>({...v,[emp.id]:{...v[emp.id],isActive:e.target.checked}}))}/> نشط</label><button type="button" onClick={()=>saveEmployee(emp.id)} className="px-2 py-1 bg-teal-700 text-white rounded">حفظ</button><button type="button" onClick={()=>setEditingEmployeeId(null)} className="px-2 py-1 border rounded">إلغاء</button></div></td>
                     </> : <>
-                      <td className="py-2.5 px-4 font-mono">{emp.code}</td><td className="py-2.5 px-4 font-semibold">{emp.fullName}</td><td className="py-2.5 px-4">{emp.roleType}</td><td className="py-2.5 px-4">{emp.phone || '—'}</td><td className="py-2.5 px-4">{emp.notes || '—'}</td>
+                      <td className="py-2.5 px-4 font-mono">{emp.code}</td><td className="py-2.5 px-4 font-semibold">{emp.fullName}</td><td className="py-2.5 px-4">{emp.roleType === 'weaver' ? 'نساج' : emp.roleType === 'assistant' ? 'مساعد نساج' : emp.roleType}</td><td className="py-2.5 px-4">{emp.phone || '—'}</td><td className="py-2.5 px-4">{emp.notes || '—'}</td>
+                      {hasPermission('employees.update') && <td className="py-2.5 px-2"><button type="button" onClick={()=>setEditingEmployeeId(emp.id)} className="px-2 py-1 border border-teal-600 text-teal-700 rounded">تعديل</button></td>}
                     </>}
                   </tr>
                 ))}
@@ -622,12 +627,14 @@ export function EmployeesAttendanceView() {
               {data.holidays.map(h => {
                 const d = holidayDrafts[h.id] || { holidayDate: h.holidayDate, nameAr: h.nameAr, substituteDate: h.substituteDate || '', notes: h.notes || '', isActive: h.isActive };
                 return <div key={h.id} className="p-3 grid grid-cols-1 md:grid-cols-6 gap-2 items-center">
-                  <input type="date" value={d.holidayDate} disabled={!hasPermission('attendance.manage')} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,holidayDate:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
-                  <input value={d.nameAr} disabled={!hasPermission('attendance.manage')} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,nameAr:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
-                  <input type="date" aria-label="تاريخ بديل" value={d.substituteDate} disabled={!hasPermission('attendance.manage')} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,substituteDate:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
-                  <input value={d.notes} disabled={!hasPermission('attendance.manage')} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,notes:e.target.value}}))} placeholder="ملاحظات" className="p-2 border rounded bg-transparent"/>
-                  <label className="flex items-center gap-1"><input type="checkbox" checked={d.isActive} disabled={!hasPermission('attendance.manage')} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,isActive:e.target.checked}}))}/> مفعلة</label>
-                  {hasPermission('attendance.manage') && <button type="button" onClick={()=>saveHoliday(h.id)} className="px-3 py-2 bg-teal-700 text-white rounded">حفظ</button>}
+                  {hasPermission('attendance.manage') && editingHolidayId === h.id ? <>
+                    <input type="date" value={d.holidayDate} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,holidayDate:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
+                    <input value={d.nameAr} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,nameAr:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
+                    <input type="date" aria-label="تاريخ بديل" value={d.substituteDate} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,substituteDate:e.target.value}}))} className="p-2 border rounded bg-transparent"/>
+                    <input value={d.notes} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,notes:e.target.value}}))} placeholder="ملاحظات" className="p-2 border rounded bg-transparent"/>
+                    <label className="flex items-center gap-1"><input type="checkbox" checked={d.isActive} onChange={e=>setHolidayDrafts(v=>({...v,[h.id]:{...d,isActive:e.target.checked}}))}/> مفعلة</label>
+                    <div className="flex gap-1"><button type="button" onClick={()=>saveHoliday(h.id)} className="px-3 py-2 bg-teal-700 text-white rounded">حفظ</button><button type="button" onClick={()=>setEditingHolidayId(null)} className="px-3 py-2 border rounded">إلغاء</button></div>
+                  </> : <><span>{h.holidayDate}</span><span className="font-semibold">{h.nameAr}</span><span>{h.substituteDate || '—'}</span><span>{h.notes || '—'}</span><span>{h.isActive ? 'مفعلة' : 'متوقفة'}</span>{hasPermission('attendance.manage') && <button type="button" onClick={()=>setEditingHolidayId(h.id)} className="px-3 py-2 border border-teal-600 text-teal-700 rounded">تعديل</button>}</>}
                 </div>;
               })}
               {data.holidays.length === 0 && <div className="p-4 text-slate-500">لا توجد إجازات مسجلة حتى الآن</div>}
