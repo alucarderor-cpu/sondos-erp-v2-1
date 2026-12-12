@@ -1,4 +1,4 @@
-export type ImageReportRow = { label: string; value: string };
+export type ImageReportRow = { label: string; value: string; imageUrl?: string };
 
 const COLORS = {
   background: '#f1f5f9',
@@ -24,7 +24,7 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines.length ? lines : [''];
 }
 
-function drawReportPage(title: string, subtitle: string, rows: ImageReportRow[], page: number, pages: number): HTMLCanvasElement {
+function drawReportPage(title: string, subtitle: string, rows: ImageReportRow[], images: Array<HTMLImageElement | null>, page: number, pages: number): HTMLCanvasElement {
   const width = 1400;
   const margin = 72;
   const contentWidth = width - margin * 2;
@@ -34,7 +34,7 @@ function drawReportPage(title: string, subtitle: string, rows: ImageReportRow[],
     const labelLines = wrapText(measure, row.label, contentWidth * 0.42);
     measure.font = 'bold 27px Arial, sans-serif';
     const valueLines = wrapText(measure, row.value, contentWidth * 0.48);
-    return Math.max(104, 34 + Math.max(labelLines.length, valueLines.length) * 36);
+    return row.imageUrl ? Math.max(210, 34 + Math.max(labelLines.length, valueLines.length) * 36) : Math.max(104, 34 + Math.max(labelLines.length, valueLines.length) * 36);
   });
   const height = Math.max(620, 310 + rowHeights.reduce((sum, h) => sum + h + 14, 0) + 82);
   const canvas = document.createElement('canvas');
@@ -79,8 +79,20 @@ function drawReportPage(title: string, subtitle: string, rows: ImageReportRow[],
 
     ctx.fillStyle = COLORS.ink;
     ctx.font = 'bold 27px Arial, sans-serif';
-    const valueLines = wrapText(ctx, row.value, contentWidth * 0.48);
-    valueLines.forEach((line, lineIndex) => ctx.fillText(line, margin + contentWidth * 0.48, y + 42 + lineIndex * 36));
+    const image = images[index];
+    if (image) {
+      const maxImage = 164;
+      const scale = Math.min(maxImage / image.width, maxImage / image.height);
+      const imageWidth = image.width * scale;
+      const imageHeight = image.height * scale;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(margin + 22, y + 20, maxImage, maxImage);
+      ctx.drawImage(image, margin + 22 + (maxImage - imageWidth) / 2, y + 20 + (maxImage - imageHeight) / 2, imageWidth, imageHeight);
+    }
+    const valueWidth = image ? contentWidth * 0.34 : contentWidth * 0.48;
+    const valueX = image ? margin + contentWidth * 0.34 : margin + contentWidth * 0.48;
+    const valueLines = wrapText(ctx, row.value, valueWidth);
+    valueLines.forEach((line, lineIndex) => ctx.fillText(line, valueX, y + 42 + lineIndex * 36));
     y += rowHeight + 14;
   });
 
@@ -95,13 +107,27 @@ function drawReportPage(title: string, subtitle: string, rows: ImageReportRow[],
   return canvas;
 }
 
-export function downloadDataImage(title: string, subtitle: string, rows: ImageReportRow[], fileName: string): void {
-  const pageSize = 22;
+async function loadReportImage(url?: string): Promise<HTMLImageElement | null> {
+  if (!url) return null;
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = url;
+  });
+}
+
+export async function downloadDataImage(title: string, subtitle: string, rows: ImageReportRow[], fileName: string): Promise<void> {
   const safeRows = rows.length ? rows : [{ label: 'البيانات', value: 'لا توجد بيانات في الفترة المحددة' }];
+  const loadedImages = await Promise.all(safeRows.map(row => loadReportImage(row.imageUrl)));
+  const pageSize = loadedImages.some(Boolean) ? 6 : 22;
   const pages = Math.ceil(safeRows.length / pageSize);
   for (let page = 0; page < pages; page += 1) {
-    const pageRows = safeRows.slice(page * pageSize, (page + 1) * pageSize);
-    const canvas = drawReportPage(title, subtitle, pageRows, page + 1, pages);
+    const start = page * pageSize;
+    const pageRows = safeRows.slice(start, start + pageSize);
+    const pageImages = loadedImages.slice(start, start + pageSize);
+    const canvas = drawReportPage(title, subtitle, pageRows, pageImages, page + 1, pages);
     canvas.toBlob((blob) => {
       if (!blob) return;
       const url = URL.createObjectURL(blob);
