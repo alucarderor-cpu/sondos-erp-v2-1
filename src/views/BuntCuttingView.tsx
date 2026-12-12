@@ -376,7 +376,7 @@ export function CuttingView() {
       const rows = matrix.map((cells, index) => ({
         sourceRow: index + 5,
         drawingCode: String(cells[3] ?? '').trim(),
-        ...(() => { const parsed = String(cells[3] ?? '').trim().match(/^([a-z0-9]+)f([a-z]{2,3})(?=_|$)(.*)$/i); const size = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i); const widthM = size ? Number(size[1].replace(',', '.')) : NaN; const lengthM = size ? Number(size[2].replace(',', '.')) : NaN; return { sizeCode: size ? size[1] + 'x' + size[2] : '', rollWidthCm: Number.isFinite(widthM) && widthM > 0 && widthM <= 4 ? widthM * 100 : null, rollLengthCm: Number.isFinite(lengthM) && lengthM > 0 && lengthM <= 100 ? lengthM * 100 : null }; })(),
+        ...(() => { const parsed = String(cells[3] ?? '').trim().match(/^([a-z0-9]+)f([a-z]{2,3})(.*)$/i); const size = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i); const widthM = size ? Number(size[1].replace(',', '.')) : NaN; const lengthM = size ? Number(size[2].replace(',', '.')) : NaN; return { sizeCode: size ? size[1] + 'x' + size[2] : '', rollWidthCm: Number.isFinite(widthM) && widthM > 0 && widthM <= 4 ? widthM * 100 : null, rollLengthCm: Number.isFinite(lengthM) && lengthM > 0 && lengthM <= 100 ? lengthM * 100 : null }; })(),
         count: Number(cells[4] || 0),
         cm: Number(cells[5] || 0),
         picks: Number(cells[6] || 0),
@@ -503,7 +503,7 @@ export function CuttingView() {
                 <table className="w-full min-w-[850px] text-right text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','معنى اللون','المقاس','العدد الأصلي','العدد بعد ×2','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
                   <tbody>{previewRows.map(row => {
-                    const parsed = row.drawingCode.match(/^([a-z0-9]+)f([a-z]{2,3})(?=_|$)(.*)$/i);
+                    const parsed = row.drawingCode.match(/^([a-z0-9]+)f([a-z]{2,3})(.*)$/i);
                     const colorCode = parsed?.[2]?.toLowerCase() || '';
                     const sizeMatch = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
                     const sizeCode = sizeMatch ? sizeMatch[1] + 'x' + sizeMatch[2] : '—';
