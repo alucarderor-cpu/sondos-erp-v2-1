@@ -23,6 +23,12 @@ interface ProductionPayload {
     reedSpec: string;
     quantityProduced: number;
     unit: string;
+    storyFileName: string;
+    operatingGear: number | null;
+    drawingGear: number | null;
+    pickRatio: number | null;
+    squareMetersPerBunt: number | null;
+    reedSpec: string;
     operatingHours: number;
     downtimeMinutes: number;
     downtimeReasonName: string;
@@ -596,7 +602,7 @@ export function ProductionView() {
                 <th className="py-2.5 px-4">الماكينة والوردية</th>
                 <th className="py-2.5 px-4">الطلبية والصنف</th>
                 <th className="py-2.5 px-4">الكمية والساعات</th>
-                <th className="py-2.5 px-4">توزيع الطاقم (بالتساوي)</th>
+                <th className="py-2.5 px-4">نفس كمية البنط لكل فرد</th>
                 <th className="py-2.5 px-4">الحالة والشروط</th>
                 <th className="py-2.5 px-4">الإجراءات</th>
               </tr>
@@ -621,6 +627,8 @@ export function ProductionView() {
                   <td className="py-3 px-4">
                     <div className="font-mono tabular-nums font-medium">ماكينة {entry.machineNumber}</div>
                     <div className="text-[11px] text-slate-500">{entry.shiftName}</div>
+                    {entry.storyFileName && <div className="mt-1 text-[10px] text-teal-700 dark:text-teal-400">{entry.storyFileName} · مسنن {entry.operatingGear} / الرسم {entry.drawingGear}</div>}
+                    {entry.squareMetersPerBunt && <div className="text-[10px] text-indigo-700 dark:text-indigo-300">{(entry.quantityProduced * entry.squareMetersPerBunt).toFixed(2)} م² محسوبة</div>}
                   </td>
                   <td className="py-3 px-4">
                     {entry.orderNumber ? (
@@ -651,7 +659,8 @@ export function ProductionView() {
                           <span className="font-medium">{p.employeeName}</span>
                           <span className="text-slate-400 mx-1">·</span>
                           <span className="font-mono tabular-nums">
-                            {Math.round(p.shareRatio * 100)}% ({p.attributedQuantity})
+                            {p.attributedBunt} بنط كامل
+                            {p.attributedSquareMeters > 0 ? ' · ' + p.attributedSquareMeters.toFixed(2) + ' م²' : ''}
                           </span>
                         </div>
                       ))
