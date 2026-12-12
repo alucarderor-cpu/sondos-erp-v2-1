@@ -98,7 +98,7 @@ export function BuntView() {
     <div className="space-y-6">
       <PageHeader
         title="حسابات البنط"
-        subtitle="حساب البنط وفق معادلة كل طلبية (العرض × الطول × الكثافة × المعامل) بدورة مراجعة واعتماد محمية"
+        subtitle="البنط هو كمية الإنتاج نفسها؛ المراجعة والاعتماد يحفظان نفس العدد دون ضربه في معامل أو تقسيمه على أفراد الطاقم."
         action={
           hasPermission('bunt.create') && (
             <button
@@ -143,7 +143,7 @@ export function BuntView() {
             >
               {data.orderItems.map((it) => (
                 <option key={it.id} value={it.id}>
-                  {it.productName} ({it.buntPerUnit})
+                  {it.productName} — {it.widthCm}×{it.lengthCm} سم
                 </option>
               ))}
             </select>
@@ -175,8 +175,8 @@ export function BuntView() {
               <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 <th className="py-2.5 px-4">رقم الحساب</th>
                 <th className="py-2.5 px-4">سجل الإنتاج والطلبية</th>
-                <th className="py-2.5 px-4">تفاصيل المعادلة</th>
-                <th className="py-2.5 px-4">الكمية × المعامل</th>
+                <th className="py-2.5 px-4">بيانات بند الطلبية</th>
+                <th className="py-2.5 px-4">بنط الإنتاج</th>
                 <th className="py-2.5 px-4">إجمالي البنط</th>
                 <th className="py-2.5 px-4">الحالة</th>
                 <th className="py-2.5 px-4">اعتماد الدالة</th>
@@ -191,7 +191,7 @@ export function BuntView() {
                     <div className="text-[11px] text-slate-500">{b.productName}</div>
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums text-[11px] text-slate-600 dark:text-slate-400">
-                    {b.widthCm}×{b.lengthCm} سم · كثافة {b.densityPicks} · معامل {b.formulaFactor}
+                    {b.widthCm}×{b.lengthCm} سم · كثافة {b.densityPicks}
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">{b.quantityProduced}</td>
                   <td className="py-3 px-4 font-mono tabular-nums font-bold text-teal-700 dark:text-teal-400">
