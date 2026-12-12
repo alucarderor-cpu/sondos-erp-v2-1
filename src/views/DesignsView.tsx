@@ -46,13 +46,13 @@ export function DesignsView() {
     try {
       setLoading(true);
       setError(null);
-      const [designRows, definitions, customerRows] = await Promise.all([
+      const [designRows, definitions, orderData] = await Promise.all([
         apiFetch<DesignRow[]>('/api/designs'),
         apiFetch<Array<{ category: string; code: string; nameAr: string; isActive: boolean }>>('/api/definitions'),
-        apiFetch<Array<{ id: number; nameAr: string; code: string }>>('/api/customers'),
+        apiFetch<{ customers: Array<{ id: number; nameAr: string; code: string }> }>('/api/orders'),
       ]);
       setDesigns(designRows);
-      setCustomers(customerRows);
+      setCustomers(orderData.customers);
       const activeColors = definitions.filter(row => row.category === 'color' && row.isActive).map(row => row.nameAr);
       setColorPresets(activeColors.length ? activeColors : DESIGN_COLOR_PRESETS);
       setSizePresets(definitions.filter(row => row.isActive && ['roll_size', 'carpet_size'].includes(row.category)).map(row => ({
