@@ -1171,7 +1171,7 @@ apiRouter.post('/attendance', requireAuth, requirePermission('attendance.manage'
 // 6. Production & Weaving (with 4-Condition Completion Gate, Equal Split, Duplicate Detection, Approval & Reversal)
 apiRouter.get('/production', requireAuth, requirePermission('production.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [entries, participants, allMachines, allShifts, allOrders, allItems, allReasons, allEmployees] = await Promise.all([
+    const [entries, participants, allMachines, allShifts, allOrders, allItems, allReasons, allEmployees, allStories] = await Promise.all([
       db.select().from(productionEntries).orderBy(desc(productionEntries.id)),
       db.select().from(productionParticipants),
       db.select().from(machines).orderBy(machines.machineNumber),
@@ -1180,6 +1180,7 @@ apiRouter.get('/production', requireAuth, requirePermission('production.view'), 
       db.select().from(orderItems),
       db.select().from(downtimeReasons),
       db.select({ id: employees.id, code: employees.code, fullName: employees.fullName, roleType: employees.roleType }).from(employees),
+      db.select().from(orderStories).orderBy(desc(orderStories.createdAt)),
     ]);
 
     const empMap = new Map(allEmployees.map((e) => [e.id, e]));
@@ -1227,6 +1228,15 @@ apiRouter.get('/production', requireAuth, requirePermission('production.view'), 
       orders: allOrders.map((o) => ({ ...o, items: allItems.filter((i) => i.orderId === o.id) })),
       downtimeReasons: allReasons,
       employees: allEmployees,
+      storyFiles: [...new Map(allStories.map((story) => [story.fileName, {
+        fileName: story.fileName,
+        storyName: story.storyName,
+        machineId: story.machineId,
+        orderId: story.orderId,
+        operatingGear: story.operatingGear,
+        drawingGear: story.drawingGear,
+        pickRatio: story.pickRatio,
+      }])).values()],
     });
   } catch (error) {
     console.error('Fetch production failed:', error);
@@ -1242,6 +1252,7 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
       shiftId,
       orderId,
       orderItemId,
+      storyFileName,
       quantityProduced,
       operatingHours,
       downtimeMinutes,
@@ -1259,6 +1270,25 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
     if (!machineRow || !shiftRow) {
       return res.status(400).json({ error: 'الماكينة أو الوردية المحددة غير موجودة' });
     }
+    let selectedStory = null as (typeof orderStories.$inferSelect) | null;
+    if (storyFileName) {
+      const [storyRow] = await db.select().from(orderStories).where(and(
+        eq(orderStories.fileName, String(storyFileName)),
+        eq(orderStories.machineId, Number(machineId)),
+      )).limit(1);
+      if (!storyRow) return res.status(400).json({ error: 'ملف القصة المختار لا يخص الماكينة المحددة' });
+      if (orderId && storyRow.orderId && storyRow.orderId !== Number(orderId)) return res.status(409).json({ error: 'ملف القصة مربوط بطلبية مختلفة' });
+      selectedStory = storyRow;
+      if (orderId && !storyRow.orderId) {
+        await db.update(orderStories).set({ orderId: Number(orderId), status: 'linked' }).where(eq(orderStories.fileName, String(storyFileName)));
+      }
+    }
+    const operatingGear = selectedStory?.operatingGear ?? null;
+    const drawingGear = selectedStory?.drawingGear ?? null;
+    const pickRatio = selectedStory?.pickRatio ?? machineRow.pickRatio ?? null;
+    const squareMetersPerBunt = drawingGear && drawingGear > 0
+      ? Number(((1000 / drawingGear * 10 * 8) / 100).toFixed(6))
+      : null;
 
     const duplicateGroupKey = `${productionDate}|${machineRow.machineNumber}|${shiftRow.code}`;
     const existingSameGroup = await db
@@ -1302,6 +1332,12 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
           orderItemId: orderItemId ? Number(orderItemId) : null,
           quantityProduced: qty,
           unit,
+          storyFileName: selectedStory ? String(storyFileName) : '',
+          operatingGear,
+          drawingGear,
+          pickRatio,
+          squareMetersPerBunt,
+          reedSpec: machineRow.reedSpec || '',
           operatingHours: opHours,
           downtimeMinutes: Number(downtimeMinutes || 0),
           downtimeReasonId: downtimeReasonId ? Number(downtimeReasonId) : null,
@@ -1325,6 +1361,7 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
           shareRatio,
           attributedQuantity: Number(qty.toFixed(3)),
           attributedBunt: Number(totalBunt.toFixed(3)),
+          attributedSquareMeters: squareMetersPerBunt ? Number((qty * squareMetersPerBunt).toFixed(3)) : 0,
         }));
         await tx.insert(productionParticipants).values(participantRows);
       }
