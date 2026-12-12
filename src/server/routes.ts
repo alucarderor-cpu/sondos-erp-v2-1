@@ -1751,6 +1751,9 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
     res.json({
       stories: rows.map((row) => ({
         ...row,
+        sizeCode: (row.rawPayload as any)?.parsedSize?.sizeCode || '',
+        rollWidthCm: (row.rawPayload as any)?.parsedSize?.rollWidthCm ?? null,
+        rollLengthCm: (row.rawPayload as any)?.parsedSize?.rollLengthCm ?? null,
         machineNumber: machineMap.get(row.machineId)?.machineNumber ?? '',
         orderNumber: row.orderId ? orderMap.get(row.orderId)?.orderNumber ?? '' : '',
         designName: row.designId ? designMap.get(row.designId)?.nameAr ?? '' : '',
@@ -1793,9 +1796,15 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       if (!drawingCode || ![sourceCount, cmValue, picksValue, cutbar1, cutbar2].every(Number.isFinite) || sourceCount < 0) {
         throw new Error('يوجد صف غير صالح في ملف القصة عند السطر ' + String(row.sourceRow || index + 5));
       }
-      const parsed = drawingCode.match(/^([a-z0-9]+)f([a-z]{3})/i);
+      const parsed = drawingCode.match(/^([a-z0-9]+)f([a-z]{2,3})(?=_|$)(.*)$/i);
       const designCode = parsed?.[1] || drawingCode;
       const colorCode = parsed?.[2]?.toLowerCase() || '';
+      const sizeMatch = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
+      const sizeCode = sizeMatch ? sizeMatch[1] + 'x' + sizeMatch[2] : '';
+      const rollWidthMeters = sizeMatch ? Number(sizeMatch[1].replace(',', '.')) : NaN;
+      const rollLengthMeters = sizeMatch ? Number(sizeMatch[2].replace(',', '.')) : NaN;
+      const rollWidthCm = Number.isFinite(rollWidthMeters) && rollWidthMeters > 0 && rollWidthMeters <= 4 ? rollWidthMeters * 100 : null;
+      const rollLengthCm = Number.isFinite(rollLengthMeters) && rollLengthMeters > 0 && rollLengthMeters <= 100 ? rollLengthMeters * 100 : null;
       return {
         storyKey: String(fileName).trim() + '::' + String(row.sourceRow || index + 5),
         fileName: String(fileName).trim(),
@@ -1818,7 +1827,7 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
         cutbar2,
         sourceRow: Number(row.sourceRow || index + 5),
         drawingCode,
-        rawPayload: row,
+        rawPayload: { ...row, parsedSize: { sizeCode, rollWidthCm, rollLengthCm } },
       };
     });
     const existing = await db.select({ id: orderStories.id }).from(orderStories).where(inArray(orderStories.storyKey, normalizedRows.map((r) => r.storyKey)));
