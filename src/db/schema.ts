@@ -206,6 +206,8 @@ export const designs = pgTable('designs', {
   description: text('description').notNull().default(''),
   colors: text('colors').notNull().default(''),
   drawingGear: text('drawing_gear').notNull().default(''),
+  linkedCustomerId: integer('linked_customer_id').references(() => customers.id),
+  sizeOptions: text('size_options').notNull().default(''),
   storagePath: text('storage_path').notNull().default(''),
   previewPath: text('preview_path').notNull().default(''),
   fileName: text('file_name').notNull().default(''),
