@@ -18,7 +18,7 @@ function initializeSchema(): Promise<void> {
 export function createApiApp(): Express {
   const app = express();
 
-  app.use(express.json({ limit: '25mb' }));
+  app.use(express.json({ limit: '30mb' }));
 
   app.get('/api/health', async (_req: Request, res: Response) => {
     if (!isDatabaseConfigured()) {
