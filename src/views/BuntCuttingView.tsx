@@ -362,12 +362,18 @@ export function CuttingView() {
       if (!/\.(xlsx|xlsm)$/i.test(selected.name)) throw new Error('ارفع ملف قصة بصيغة XLSX أو XLSM');
       if (selected.size > 20 * 1024 * 1024) throw new Error('حجم الملف أكبر من 20 ميجابايت');
       const baseName = selected.name.replace(/\.(xlsx|xlsm)$/i, '').trim();
-      // Parse the final numeric suffix as one operating-gear value; underscores and dots are decimal separators.
-      const match = baseName.match(/^s(\d+)_(.+)_(\d+(?:[._]\d+)?)$/i);
-      if (!match) throw new Error('اسم الملف غير مطابق للنمط المتوقع: s102_harir010_53_5');
-      const machine = match[1];
-      const story = match[2];
-      const gear = Number(match[3].replace('_', '.'));
+      // Read the machine prefix and final gear tokens from the right, preserving underscores inside story names.
+      const nameParts = baseName.split('_');
+      if (nameParts.length < 3 || !/^s\d+$/i.test(nameParts[0])) throw new Error('اسم الملف غير مطابق للنمط المتوقع: s102_harir010_53_5');
+      const machine = nameParts[0].slice(1);
+      const last = nameParts[nameParts.length - 1];
+      const previous = nameParts[nameParts.length - 2];
+      const hasSplitDecimal = /^\d+$/.test(previous) && /^\d+$/.test(last);
+      const gearText = hasSplitDecimal ? previous + '.' + last : last.replace(',', '.');
+      const storyParts = nameParts.slice(1, hasSplitDecimal ? -2 : -1);
+      const story = storyParts.join('_');
+      const gear = Number(gearText);
+      if (!story || !Number.isFinite(gear) || gear <= 0) throw new Error('المسنن التشغيلي في اسم الملف غير صالح');
       if (!Number.isFinite(gear) || gear <= 0) throw new Error('المسنن التشغيلي في اسم الملف غير صالح');
       const buffer = await selected.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
