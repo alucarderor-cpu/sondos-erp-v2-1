@@ -1746,7 +1746,7 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
         orderId: selectedOrderId,
         designCode,
         colorCode,
-        colorName: colorCode === 'ggr' ? 'رصاصي * رصاصي' : '',
+        colorName: '',
         operatingGear: gear,
         drawingGear: Number((gear + ratio).toFixed(4)),
         pickRatio: ratio,
@@ -1766,7 +1766,10 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
     const codes = [...new Set(normalizedRows.map((row) => row.designCode).filter(Boolean))];
     const matchedDesigns = codes.length ? await db.select().from(designs) : [];
     const designMap = new Map(matchedDesigns.map((design) => [design.designCode.toLowerCase(), design]));
-    const rowsWithDesigns = normalizedRows.map((row) => ({ ...row, designId: designMap.get(row.designCode.toLowerCase())?.id ?? null }));
+    const colorCodes = [...new Set(normalizedRows.map((row) => row.colorCode).filter(Boolean))];
+    const colorDefinitions = colorCodes.length ? await db.select().from(lookupDefinitions).where(and(eq(lookupDefinitions.category, 'color_code'), eq(lookupDefinitions.isActive, true), inArray(lookupDefinitions.code, colorCodes))) : [];
+    const colorMap = new Map(colorDefinitions.map((definition) => [definition.code.toLowerCase(), definition.nameAr]));
+    const rowsWithDesigns = normalizedRows.map((row) => ({ ...row, designId: designMap.get(row.designCode.toLowerCase())?.id ?? null, colorName: colorMap.get(row.colorCode.toLowerCase()) || '' }));
     if (selectedOrderId) {
       const [selectedOrder] = await db.select().from(orders).where(eq(orders.id, selectedOrderId));
       if (!selectedOrder) return res.status(400).json({ error: 'الطلبية المختارة غير موجودة' });
