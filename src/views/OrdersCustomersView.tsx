@@ -122,7 +122,7 @@ export function OrdersView() {
 
   const exportOrderImage = (order: OrderRow) => {
     const items = order.items.map((item) => ({ design: item.design ? item.design.designCode + ' — ' + item.design.nameAr : item.productName, color: item.colors || '—', type: item.carpetType, size: item.carpetType === 'رول' ? 'رول ' + item.widthCm + ' × ' + (item.lengthCm / 100) + ' م' : item.widthCm + ' × ' + item.lengthCm, quantity: Number(item.orderedQty || 0), area: Number((areaPerUnitM2(item) * Number(item.orderedQty || 0)).toFixed(2)), unit: item.unit || 'قطعة', imageUrl: item.design?.previewPath }));
-    downloadOrderSheetImage('AL SONDOS TEXTILE — أمر إنتاج', { customer: order.customerName, orderNumber: order.orderNumber, orderDate: order.orderDate, dueDate: order.dueDate || '—', notes: order.notes || '—', status: order.status }, items, order.orderNumber + '-production-order');
+    downloadOrderSheetImage('AL SONDOS TEXTILE — أمر إنتاج', { customer: order.customerCode ? order.customerName + ' (' + order.customerCode + ')' : order.customerName, orderNumber: order.orderNumber, orderDate: order.orderDate, dueDate: order.dueDate || '—', notes: order.notes || '—', status: order.status }, items, order.orderNumber + '-production-order');
   };
 
   const deleteOrderItem = async (orderId: number, item: OrderItemRow) => { if (!window.confirm('تأكيد حذف البند ' + item.productName + '؟ لن يتم الحذف إذا كان مرتبطًا بإنتاج أو قص أو حساب بنط.')) return; try { await apiFetch('/api/orders/' + orderId + '/items/' + item.id, { method: 'DELETE' }); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حذف بند الطلبية'); } };
