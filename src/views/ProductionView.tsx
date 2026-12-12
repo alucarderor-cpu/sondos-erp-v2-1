@@ -485,7 +485,7 @@ export function ProductionView() {
                     onChange={(e) =>
                       setCrew((prev) => prev.map((c, i) => (i === idx ? { ...c, hoursWorked: Number(e.target.value) } : c)))
                     }
-                    placeholder="ساعات أساسية"
+                    placeholder="ساعات أساسية قبل خصم التوقف"
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
                   />
                 </div>
