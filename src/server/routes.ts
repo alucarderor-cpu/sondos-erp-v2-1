@@ -2638,7 +2638,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const shiftTarget = Number(shift?.targetBunt || 0);
       const targetQuantity = machineTargetRate > 0
         ? machineTargetRate * hours
-        : shift && Number(shift.durationHours) > 0 ? shiftTarget * (hours / Number(shift.durationHours)) : shiftTarget;
+        : shift && Number(shift.durationHours) > 0 ? shiftTarget * (hours / Number(shift.durationHours)) : 0;
       return [{
         date: entry.productionDate,
         employeeId: employee.id,
