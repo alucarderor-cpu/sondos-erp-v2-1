@@ -548,7 +548,7 @@ export function CuttingView() {
                 <td className="p-3">{row.sourceCount}</td><td className="p-3 font-semibold">{row.adjustedCount}</td><td className="p-3">{row.cmValue}</td><td className="p-3">{row.picksValue}</td>
                 <td className="p-3"><button type="button" onClick={() => downloadOriginal(row)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل</button></td>
               </tr>)}
-              {!filtered.length && <tr><td colSpan={12} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
+              {!filtered.length && <tr><td colSpan={13} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
             </tbody>
           </table>
         </div>
