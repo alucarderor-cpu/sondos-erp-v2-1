@@ -674,16 +674,18 @@ apiRouter.get('/machines', requireAuth, requirePermission('machines.view'), asyn
 
 apiRouter.post('/machines', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
   try {
-    const { machineNumber, nameAr, model, maxWidthCm, speed, speedUnit, reedSpec, gearSpec, colorNames, notes } = req.body || {};
+    const { machineNumber, nameAr, model, maxWidthCm, speed, speedUnit, reedSpec, pickRatio, gearSpec, colorNames, notes } = req.body || {};
     if (!String(machineNumber || '').trim() || !String(nameAr || '').trim()) return res.status(400).json({ error: 'رقم الماكينة واسمها مطلوبان' });
     const width = maxWidthCm === undefined || maxWidthCm === null || maxWidthCm === '' ? null : Number(maxWidthCm);
     const parsedSpeed = speed === undefined || speed === null || speed === '' ? null : Number(speed);
     if (width !== null && (!Number.isFinite(width) || width <= 0)) return res.status(400).json({ error: 'عرض النول يجب أن يكون أكبر من صفر' });
     if (parsedSpeed !== null && (!Number.isFinite(parsedSpeed) || parsedSpeed < 0)) return res.status(400).json({ error: 'سرعة الماكينة غير صالحة' });
+    const parsedRatio = pickRatio === undefined || pickRatio === null || pickRatio === '' ? null : Number(pickRatio);
+    if (parsedRatio !== null && (!Number.isFinite(parsedRatio) || parsedRatio <= 0)) return res.status(400).json({ error: 'نسبة الطرح يجب أن تكون أكبر من صفر' });
     const [created] = await db.insert(machines).values({
       machineNumber: String(machineNumber).trim(), nameAr: String(nameAr).trim(), model: String(model || ''),
       status: 'active', maxWidthCm: width, speed: parsedSpeed, speedUnit: String(speedUnit || ''),
-      reedSpec: String(reedSpec || ''), gearSpec: String(gearSpec || ''), colorNames: Array.isArray(colorNames) ? colorNames.slice(0, 8).map((v: unknown) => String(v || '').trim()) : ['', '', '', '', '', '', '', ''], notes: String(notes || ''),
+      reedSpec: String(reedSpec || ''), pickRatio: parsedRatio, gearSpec: String(gearSpec || ''), colorNames: Array.isArray(colorNames) ? colorNames.slice(0, 8).map((v: unknown) => String(v || '').trim()) : ['', '', '', '', '', '', '', ''], notes: String(notes || ''),
     }).returning();
     await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'CREATE', tableName: 'machines', recordId: created.id, summaryAr: 'إضافة ماكينة ' + created.machineNumber, afterData: created });
     res.status(201).json(created);
@@ -699,12 +701,14 @@ apiRouter.patch('/machines/:id', requireAuth, requirePermission('machines.manage
     const existing = await db.select().from(machines).where(eq(machines.id, id));
     if (!existing[0]) return res.status(404).json({ error: 'الماكينة غير موجودة' });
 
-    const { status, nameAr, model, maxWidthCm, speed, speedUnit, reedSpec, gearSpec, colorNames, notes } = req.body;
+    const { status, nameAr, model, maxWidthCm, speed, speedUnit, reedSpec, pickRatio, gearSpec, colorNames, notes } = req.body;
     const parsedSpeed = speed === undefined ? existing[0].speed : (speed === null || speed === '' ? null : Number(speed));
     const parsedWidth = maxWidthCm === undefined ? existing[0].maxWidthCm : Number(maxWidthCm);
     if (parsedSpeed !== null && (!Number.isFinite(parsedSpeed) || parsedSpeed < 0)) {
       return res.status(400).json({ error: 'سرعة الماكينة يجب أن تكون رقمًا موجبًا أو صفرًا' });
     }
+    const parsedRatio = pickRatio === undefined ? existing[0].pickRatio : (pickRatio === null || pickRatio === '' ? null : Number(pickRatio));
+    if (parsedRatio !== null && (!Number.isFinite(parsedRatio) || parsedRatio <= 0)) return res.status(400).json({ error: 'نسبة الطرح يجب أن تكون أكبر من صفر' });
     if (parsedWidth !== null && (!Number.isFinite(parsedWidth) || parsedWidth <= 0)) {
       return res.status(400).json({ error: 'عرض النول يجب أن يكون أكبر من صفر' });
     }
@@ -721,6 +725,7 @@ apiRouter.patch('/machines/:id', requireAuth, requirePermission('machines.manage
         speed: parsedSpeed,
         speedUnit: speedUnit !== undefined ? String(speedUnit) : existing[0].speedUnit,
         reedSpec: reedSpec !== undefined ? String(reedSpec) : existing[0].reedSpec,
+        pickRatio: parsedRatio,
         gearSpec: gearSpec !== undefined ? String(gearSpec) : existing[0].gearSpec,
         colorNames: colorNames !== undefined && Array.isArray(colorNames) ? colorNames.slice(0, 8).map((v: unknown) => String(v || '').trim()) : existing[0].colorNames,
         notes: notes !== undefined ? String(notes) : existing[0].notes,
