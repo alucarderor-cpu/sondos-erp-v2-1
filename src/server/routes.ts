@@ -2410,6 +2410,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         overtimeHours: number;
         attributedQuantity: number;
         attributedBunt: number;
+        attributedSquareMeters: number;
       }
     >();
 
@@ -2428,6 +2429,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         overtimeHours: 0,
         attributedQuantity: 0,
         attributedBunt: 0,
+        attributedSquareMeters: 0,
       };
       existing.entriesCount += 1;
       existing.machineIds.add(entry.machineId);
@@ -2439,6 +2441,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       existing.overtimeHours += Number(part.overtimeHours || 0);
       existing.attributedQuantity += Number(part.attributedQuantity || 0);
       existing.attributedBunt += Number(part.attributedBunt || 0);
+      existing.attributedSquareMeters += Number(part.attributedSquareMeters || 0);
       workerAgg.set(emp.id, existing);
     }
 
@@ -2453,6 +2456,8 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         overtimeHours: Number(w.overtimeHours.toFixed(2)),
         attributedQuantity: Number(w.attributedQuantity.toFixed(2)),
         attributedBunt: Number(w.attributedBunt.toFixed(2)),
+        attributedSquareMeters: Number(w.attributedSquareMeters.toFixed(2)),
+        squareMetersPerHour: w.totalHours > 0 ? Number((w.attributedSquareMeters / w.totalHours).toFixed(3)) : 0,
         buntPerHour: w.totalHours > 0 ? Number((w.attributedBunt / w.totalHours).toFixed(3)) : 0,
         quantityPerHour: w.totalHours > 0 ? Number((w.attributedQuantity / w.totalHours).toFixed(3)) : 0,
       }))
@@ -2471,15 +2476,16 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     }
 
     // Daily summary
-    const dailyAgg = new Map<string, { date: string; entriesCount: number; totalQuantity: number; totalBunt: number }>();
+    const dailyAgg = new Map<string, { date: string; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>();
     for (const entry of activeProd) {
-      const cur = dailyAgg.get(entry.productionDate) ?? { date: entry.productionDate, entriesCount: 0, totalQuantity: 0, totalBunt: 0 };
+      const cur = dailyAgg.get(entry.productionDate) ?? { date: entry.productionDate, entriesCount: 0, totalQuantity: 0, totalBunt: 0, totalSquareMeters: 0 };
       cur.entriesCount += 1;
       cur.totalQuantity += Number(entry.quantityProduced);
       const bSum = allBunt
         .filter((b) => b.productionEntryId === entry.id && b.status !== 'reversed')
         .reduce((s, b) => s + Number(b.calculatedBunt), 0);
       cur.totalBunt += bSum;
+      cur.totalSquareMeters += Number(entry.squareMetersPerBunt || 0) * Number(entry.quantityProduced || 0);
       dailyAgg.set(entry.productionDate, cur);
     }
 
@@ -2565,6 +2571,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         quantity: Number(part.attributedQuantity || 0),
         targetQuantity: Number(targetQuantity.toFixed(2)),
         bunt: Number(part.attributedBunt || 0),
+        squareMeters: Number(part.attributedSquareMeters || 0),
       }];
     });
 
