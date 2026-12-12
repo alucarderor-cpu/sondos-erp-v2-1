@@ -340,7 +340,7 @@ apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (
     const customerByDesign = new Map<number, number>();
     for (const link of linkedCustomers) if (!customerByDesign.has(link.designId)) customerByDesign.set(link.designId, link.customerId);
     const withPreviews = await Promise.all(rows.map(async (row) => ({
-      ...row, linkedCustomerId: customerByDesign.get(row.id) ?? null,
+      ...row, linkedCustomerId: row.linkedCustomerId ?? customerByDesign.get(row.id) ?? null,
       previewPath: row.storagePath ? await createDesignSignedUrl(row.storagePath) : row.previewPath,
     })));
     res.json(withPreviews);
