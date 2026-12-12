@@ -15,6 +15,12 @@ interface ProductionPayload {
     orderNumber: string;
     productName: string;
     buntPerUnit: number;
+    storyFileName: string;
+    operatingGear: number | null;
+    drawingGear: number | null;
+    pickRatio: number | null;
+    squareMetersPerBunt: number | null;
+    reedSpec: string;
     quantityProduced: number;
     unit: string;
     operatingHours: number;
@@ -50,6 +56,7 @@ interface ProductionPayload {
   }>;
   downtimeReasons: Array<{ id: number; nameAr: string }>;
   employees: Array<{ id: number; code: string; fullName: string; roleType: string }>;
+  storyFiles: Array<{ fileName: string; storyName: string; machineId: number; orderId: number | null; operatingGear: number | null; drawingGear: number | null; pickRatio: number | null }>;
 }
 
 export function ProductionView() {
@@ -66,6 +73,7 @@ export function ProductionView() {
   const [shiftId, setShiftId] = useState('');
   const [orderId, setOrderId] = useState('');
   const [orderItemId, setOrderItemId] = useState('');
+  const [storyFileName, setStoryFileName] = useState('');
   const [quantityProduced, setQuantityProduced] = useState(20);
   const [operatingHours, setOperatingHours] = useState(8);
   const [downtimeMinutes, setDowntimeMinutes] = useState(0);
@@ -105,6 +113,10 @@ export function ProductionView() {
   const selectedItem = selectedOrder?.items.find((i) => String(i.id) === orderItemId);
   const selectedMachine = data?.machines.find((m) => String(m.id) === machineId);
   const selectedShift = data?.shifts.find((s) => String(s.id) === shiftId);
+  const availableStoryFiles = (data?.storyFiles ?? []).filter(story => String(story.machineId) === machineId && (!orderId || !story.orderId || String(story.orderId) === orderId));
+  const selectedStory = availableStoryFiles.find(story => story.fileName === storyFileName);
+  const estimatedSquareMetersPerBunt = selectedStory?.drawingGear ? (1000 / selectedStory.drawingGear * 10 * 8) / 100 : null;
+  const estimatedSquareMeters = estimatedSquareMetersPerBunt ? quantityProduced * estimatedSquareMetersPerBunt : null;
 
   const duplicateWarning =
     data && selectedMachine && selectedShift
@@ -150,6 +162,7 @@ export function ProductionView() {
           shiftId: Number(shiftId),
           orderId: orderId ? Number(orderId) : null,
           orderItemId: orderItemId ? Number(orderItemId) : null,
+          storyFileName: storyFileName || null,
           quantityProduced: Number(quantityProduced),
           operatingHours: Number(operatingHours),
           downtimeMinutes: Number(downtimeMinutes),
@@ -211,7 +224,7 @@ export function ProductionView() {
     <div className="space-y-6">
       <PageHeader
         title="الإنتاج والنسج"
-        subtitle="توزيع الإنتاج بالتساوي على الطاقم لمنع المضاعفة · الاعتماد مشروط باستيفاء الشروط الأربعة · لا حذف نهائي"
+        subtitle="كمية الوردية تسجل بالبنط، ويُنسب كامل الرقم لكل فرد من الطاقم. ربط القصة يتيح تحويل البنط إلى م² بمعادلة ملف القصات."
         action={
           hasPermission('production.create') && (
             <button
@@ -280,7 +293,7 @@ export function ProductionView() {
               <label className="block text-slate-600 dark:text-slate-400 mb-1">الماكينة</label>
               <select
                 value={machineId}
-                onChange={(e) => setMachineId(e.target.value)}
+                onChange={(e) => { setMachineId(e.target.value); setStoryFileName(''); }}
                 className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
               >
                 {data.machines.map((m) => (
@@ -326,6 +339,7 @@ export function ProductionView() {
                 value={orderId}
                 onChange={(e) => {
                   setOrderId(e.target.value);
+                  setStoryFileName('');
                   const ord = data.orders.find((o) => String(o.id) === e.target.value);
                   setOrderItemId(ord?.items[0] ? String(ord.items[0].id) : '');
                 }}
@@ -351,6 +365,16 @@ export function ProductionView() {
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">ملف القصة (لتحويل البنط إلى م²)</label>
+              <select value={storyFileName} onChange={e => setStoryFileName(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
+                <option value="">-- بدون قصة مرتبطة --</option>
+                {availableStoryFiles.map(story => <option key={story.fileName} value={story.fileName}>{story.storyName} — مسنن {story.operatingGear} / مسنن الرسم {story.drawingGear}</option>)}
+              </select>
+              {selectedStory && estimatedSquareMetersPerBunt !== null ? (
+                <p className="mt-1 text-[10px] text-teal-700 dark:text-teal-400">معامل التحويل: {estimatedSquareMetersPerBunt.toFixed(4)} م²/بنط · الناتج التقديري لهذه الوردية: {(estimatedSquareMeters || 0).toFixed(2)} م² · المعادلة من ملف القصات.</p>
+              ) : <p className="mt-1 text-[10px] text-amber-700 dark:text-amber-400">بدون ملف قصة لن نحسب م² حتى لا نستخدم مسننًا غير مؤكد.</p>}
             </div>
             <div>
               <label className="block text-slate-600 dark:text-slate-400 mb-1">ساعات التشغيل الفعلية</label>
