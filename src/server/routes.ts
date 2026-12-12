@@ -536,6 +536,35 @@ apiRouter.delete('/orders/:id/items/:itemId', requireAuth, requirePermission('or
   }
 });
 
+apiRouter.delete('/orders/:id', requireAuth, requirePermission('orders.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'رقم الطلبية غير صالح' });
+    const [order] = await db.select().from(orders).where(eq(orders.id, id));
+    if (!order) return res.status(404).json({ error: 'الطلبية غير موجودة' });
+    if (order.status === 'delivered') return res.status(409).json({ error: 'لا يمكن حذف طلبية تم تسليمها؛ احتفظ بسجلها التاريخي.' });
+    const items = await db.select().from(orderItems).where(eq(orderItems.orderId, id));
+    const [productionRef] = await db.select({ id: productionEntries.id }).from(productionEntries).where(eq(productionEntries.orderId, id)).limit(1);
+    const [cuttingRef] = await db.select({ id: cuttingEntries.id }).from(cuttingEntries).where(eq(cuttingEntries.orderId, id)).limit(1);
+    let buntRef = null;
+    for (const item of items) {
+      const [found] = await db.select({ id: buntCalculations.id }).from(buntCalculations).where(eq(buntCalculations.orderItemId, item.id)).limit(1);
+      if (found) { buntRef = found; break; }
+    }
+    if (productionRef || cuttingRef || buntRef) return res.status(409).json({ error: 'لا يمكن حذف الطلبية لوجود سجلات إنتاج أو قص أو حساب بنط مرتبطة بها. لم يتم حذف أي بيانات.' });
+    await db.transaction(async (tx) => {
+      await tx.delete(orderDesigns).where(eq(orderDesigns.orderId, id));
+      await tx.delete(orderItems).where(eq(orderItems.orderId, id));
+      await tx.delete(orders).where(eq(orders.id, id));
+    });
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'DELETE', tableName: 'orders', recordId: id, summaryAr: `حذف طلبية غير مستخدمة ${order.orderNumber}`, beforeData: { order, items } });
+    res.json({ success: true, deletedOrderId: id });
+  } catch (error) {
+    console.error('Delete order failed:', error);
+    res.status(500).json({ error: 'تعذر حذف الطلبية' });
+  }
+});
+
 apiRouter.patch('/orders/:id', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
