@@ -618,7 +618,7 @@ export function OrdersView() {
                       {o.items.map((it) => (
                         <div key={it.id} className="text-slate-700 dark:text-slate-300 border-b border-slate-100 dark:border-slate-800 last:border-0 pb-2 mb-2">
                           <span className="font-medium">{it.productName}</span>
-                          {it.design && <div className="mt-1 flex items-center gap-2 text-[11px] text-indigo-700 dark:text-indigo-300"><span>التصميم: {it.design.designCode} — {it.design.nameAr}</span>{it.design.previewPath?.startsWith('http') && <img src={it.design.previewPath} alt={it.design.nameAr} className="h-12 w-12 rounded border object-contain bg-white" />}</div>}
+                          {it.design && <div className="mt-1 flex items-center gap-2 text-[11px] text-indigo-700 dark:text-indigo-300"><span>التصميم: {it.design.designCode} — {it.design.nameAr}</span>{it.design.previewPath?.startsWith('http') && <button type="button" onClick={() => window.open(it.design!.previewPath, '_blank', 'noopener,noreferrer')} title="فتح التصميم بالحجم الكامل" className="shrink-0"><img src={it.design.previewPath} alt={it.design.nameAr} className="h-14 w-14 rounded border object-contain bg-white hover:ring-2 hover:ring-teal-600" /><span className="block text-[9px] text-teal-700">تكبير</span></button>}</div>}
                           {it.colors && <div className="mt-1 text-[11px] text-indigo-700 dark:text-indigo-300">الألوان: {it.colors}</div>}
                           <span className="text-slate-400 mx-1.5">·</span>
                           <span className="font-mono tabular-nums">{it.orderedQty} {it.unit}</span>
