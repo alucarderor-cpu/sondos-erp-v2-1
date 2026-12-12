@@ -136,7 +136,7 @@ export function ProductionView() {
   const criteriaCheck = {
     qty: quantityProduced > 0,
     order: Boolean(orderId && orderItemId),
-    crew: crew.length > 0 && crew.every((c) => Boolean(c.employeeId)),
+    crew: crew.filter((c) => c.participantRole === 'weaver' && Boolean(c.employeeId)).length >= 1 && crew.filter((c) => c.participantRole === 'assistant' && Boolean(c.employeeId)).length >= 2,
     hours: operatingHours > 0,
   };
   const allCriteriaMet = criteriaCheck.qty && criteriaCheck.order && criteriaCheck.crew && criteriaCheck.hours;
@@ -144,16 +144,27 @@ export function ProductionView() {
   const quantityForEachParticipant = Number(quantityProduced || 0).toFixed(2);
 
   const addCrewMember = () => {
-    const firstEmp = data?.employees[0];
-    setCrew((prev) => [
-      ...prev,
-      {
-        employeeId: firstEmp ? String(firstEmp.id) : '',
-        participantRole: firstEmp?.roleType === 'assistant' ? 'assistant' : 'weaver',
-        hoursWorked: operatingHours || 8,
-        overtimeHours: 0,
-      },
-    ]);
+    const weavers = crew.filter(member => member.participantRole === 'weaver').length;
+    const assistants = crew.filter(member => member.participantRole === 'assistant').length;
+    const role = weavers === 0 ? 'weaver' : assistants < 2 ? 'assistant' : 'assistant';
+    const firstEmp = data?.employees.find(employee => employee.roleType === role);
+    setCrew((prev) => [...prev, {
+      employeeId: firstEmp ? String(firstEmp.id) : '',
+      participantRole: role,
+      hoursWorked: operatingHours || 8,
+      overtimeHours: 0,
+    }]);
+  };
+
+  const startNewProduction = () => {
+    if (!showForm && data) {
+      const roles = ['weaver', 'assistant', 'assistant'];
+      setCrew(roles.map(role => {
+        const employee = data.employees.find(item => item.roleType === role);
+        return { employeeId: employee ? String(employee.id) : '', participantRole: role, hoursWorked: operatingHours || 8, overtimeHours: 0 };
+      }));
+    }
+    setShowForm(!showForm);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -235,7 +246,7 @@ export function ProductionView() {
           hasPermission('production.create') && (
             <button
               type="button"
-              onClick={() => setShowForm(!showForm)}
+              onClick={startNewProduction}
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
@@ -266,7 +277,7 @@ export function ProductionView() {
               </span>
               <span className="text-slate-300">·</span>
               <span className={criteriaCheck.crew ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-slate-400'}>
-                3. طاقم النساجين ({criteriaCheck.crew ? 'مكتمل' : 'ناقص'})
+                3. طاقم 1 نساج + 2 مساعدين ({criteriaCheck.crew ? 'مكتمل' : 'ناقص'})
               </span>
               <span className="text-slate-300">·</span>
               <span className={criteriaCheck.hours ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-slate-400'}>
@@ -421,7 +432,7 @@ export function ProductionView() {
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  طاقم النساجين والمساعدين المشاركين (كل مشارك يُسجل له كامل إنتاج الوردية)
+                  طاقم الوردية (1 نساج + 2 مساعدين على الأقل؛ كل فرد يُسجل له كامل الإنتاج)
                 </h4>
                 {crew.length > 0 && (
                   <p className="text-[11px] text-teal-700 dark:text-teal-400 font-mono tabular-nums mt-0.5">
@@ -512,7 +523,7 @@ export function ProductionView() {
           <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
             <div className="text-slate-500 dark:text-slate-400">
               {allCriteriaMet
-                ? 'الشروط الأربعة مكتملة — سيُحفظ السجل بحالة "جاهز للاعتماد"'
+                ? 'الشروط الأربعة مكتملة (1 نساج + 2 مساعدين) — سيُحفظ السجل بحالة "جاهز للاعتماد"'
                 : 'الشروط غير مكتملة — سيُحفظ السجل كـ "مسودة" ولن يقبل الاعتماد'}
             </div>
             <div className="flex items-center gap-2">
