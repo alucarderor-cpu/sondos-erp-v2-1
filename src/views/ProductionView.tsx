@@ -123,10 +123,7 @@ export function ProductionView() {
   };
   const allCriteriaMet = criteriaCheck.qty && criteriaCheck.order && criteriaCheck.crew && criteriaCheck.hours;
 
-  const equalSharePct = crew.length > 0 ? (100 / crew.length).toFixed(1) : '0';
-  const equalQtyEach = crew.length > 0 ? (quantityProduced / crew.length).toFixed(2) : '0';
-  const totalEstimatedBunt = selectedItem ? quantityProduced * selectedItem.buntPerUnit : 0;
-  const equalBuntEach = crew.length > 0 ? (totalEstimatedBunt / crew.length).toFixed(2) : '0';
+  const quantityForEachParticipant = Number(quantityProduced || 0).toFixed(2);
 
   const addCrewMember = () => {
     const firstEmp = data?.employees[0];
@@ -312,7 +309,7 @@ export function ProductionView() {
               </select>
             </div>
             <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">الكمية المنتجة</label>
+              <label className="block text-slate-600 dark:text-slate-400 mb-1">الكمية المنتجة (بنط)</label>
               <input
                 type="number"
                 step="0.1"
@@ -350,7 +347,7 @@ export function ProductionView() {
                 <option value="">-- اختر البند --</option>
                 {(selectedOrder?.items ?? []).map((it) => (
                   <option key={it.id} value={it.id}>
-                    {it.productName} ({it.buntPerUnit} بنط/{it.unit})
+                    {it.productName} — {it.carpetType} — {it.widthCm}×{it.lengthCm} سم
                   </option>
                 ))}
               </select>
@@ -394,11 +391,11 @@ export function ProductionView() {
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  طاقم النساجين والمساعدين المشاركين (التوزيع المتساوي دون مضاعفة)
+                  طاقم النساجين والمساعدين المشاركين (كل مشارك يُسجل له كامل إنتاج الوردية)
                 </h4>
                 {crew.length > 0 && (
                   <p className="text-[11px] text-teal-700 dark:text-teal-400 font-mono tabular-nums mt-0.5">
-                    نصيب كل مشارك: {equalSharePct}% · الكمية للفرد: {equalQtyEach} · البنط المتوقع للفرد: {equalBuntEach}
+                    إنتاج الوردية: {quantityForEachParticipant} بنط · يُسجل نفس العدد لكل مشارك
                   </p>
                 )}
               </div>
