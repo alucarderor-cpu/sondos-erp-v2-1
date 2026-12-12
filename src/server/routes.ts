@@ -546,12 +546,16 @@ apiRouter.delete('/orders/:id', requireAuth, requirePermission('orders.manage'),
     const items = await db.select().from(orderItems).where(eq(orderItems.orderId, id));
     const [productionRef] = await db.select({ id: productionEntries.id }).from(productionEntries).where(eq(productionEntries.orderId, id)).limit(1);
     const [cuttingRef] = await db.select({ id: cuttingEntries.id }).from(cuttingEntries).where(eq(cuttingEntries.orderId, id)).limit(1);
+    let itemProductionRef = null;
     let buntRef = null;
     for (const item of items) {
-      const [found] = await db.select({ id: buntCalculations.id }).from(buntCalculations).where(eq(buntCalculations.orderItemId, item.id)).limit(1);
-      if (found) { buntRef = found; break; }
+      const [productionItem] = await db.select({ id: productionEntries.id }).from(productionEntries).where(eq(productionEntries.orderItemId, item.id)).limit(1);
+      const [foundBunt] = await db.select({ id: buntCalculations.id }).from(buntCalculations).where(eq(buntCalculations.orderItemId, item.id)).limit(1);
+      if (productionItem) itemProductionRef = productionItem;
+      if (foundBunt) buntRef = foundBunt;
+      if (itemProductionRef && buntRef) break;
     }
-    if (productionRef || cuttingRef || buntRef) return res.status(409).json({ error: 'لا يمكن حذف الطلبية لوجود سجلات إنتاج أو قص أو حساب بنط مرتبطة بها. لم يتم حذف أي بيانات.' });
+    if (productionRef || itemProductionRef || cuttingRef || buntRef) return res.status(409).json({ error: 'لا يمكن حذف الطلبية لوجود سجلات إنتاج أو قص أو حساب بنط مرتبطة بها. لم يتم حذف أي بيانات.' });
     await db.transaction(async (tx) => {
       await tx.delete(orderDesigns).where(eq(orderDesigns.orderId, id));
       await tx.delete(orderItems).where(eq(orderItems.orderId, id));
