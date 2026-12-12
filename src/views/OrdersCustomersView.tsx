@@ -127,7 +127,7 @@ export function OrdersView() {
         { label: 'المساحة لكل وحدة', value: areaPerUnitM2(item).toFixed(2) + ' م²' },
         { label: 'إجمالي مساحة البند', value: (areaPerUnitM2(item) * item.orderedQty).toFixed(2) + ' م²' },
         { label: 'الألوان', value: item.colors || 'غير محددة' },
-        { label: 'التصميم', value: item.design ? item.design.designCode + ' — ' + item.design.nameAr : 'بدون تصميم' },
+        { label: 'التصميم', value: item.design ? item.design.designCode + ' — ' + item.design.nameAr : 'بدون تصميم', imageUrl: item.design?.previewPath?.startsWith('http') ? item.design.previewPath : undefined },
         { label: 'المساحة لكل وحدة', value: areaPerUnitM2(item).toFixed(2) + ' م²' },
       ]),
       { label: 'إجمالي مساحة الطلبية', value: totalOrderAreaM2(order).toFixed(2) + ' م²' },
