@@ -23,6 +23,7 @@ interface DesignRow {
 export function DesignsView() {
   const { hasPermission } = useAuth();
   const [designs, setDesigns] = useState<DesignRow[]>([]);
+  const [colorPresets, setColorPresets] = useState<string[]>(DESIGN_COLOR_PRESETS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -39,7 +40,10 @@ export function DesignsView() {
     try {
       setLoading(true);
       setError(null);
-      setDesigns(await apiFetch<DesignRow[]>('/api/designs'));
+      const [designRows, definitions] = await Promise.all([apiFetch<DesignRow[]>('/api/designs'), apiFetch<Array<{ category: string; nameAr: string; isActive: boolean }>>('/api/definitions')]);
+      setDesigns(designRows);
+      const activeColors = definitions.filter(row => row.category === 'color' && row.isActive).map(row => row.nameAr);
+      setColorPresets(activeColors.length ? activeColors : DESIGN_COLOR_PRESETS);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل مكتبة التصميمات');
     } finally {
