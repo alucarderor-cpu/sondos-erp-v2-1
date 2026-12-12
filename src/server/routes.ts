@@ -1273,15 +1273,7 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
     const crewList: Array<{ employeeId: number; participantRole: string; hoursWorked: number; overtimeHours: number }> =
       Array.isArray(participants) ? participants : [];
 
-    let unit = 'قطعة';
-    let buntPerUnit = 0;
-    if (orderItemId) {
-      const [itemRow] = await db.select().from(orderItems).where(eq(orderItems.id, Number(orderItemId)));
-      if (itemRow) {
-        unit = itemRow.unit;
-        buntPerUnit = itemRow.buntPerUnit;
-      }
-    }
+    const unit = 'بنط';
 
     const all4Met = qty > 0 && Boolean(orderId && orderItemId) && crewList.length > 0 && opHours > 0;
     const status = all4Met ? 'ready_for_approval' : 'draft';
@@ -1323,7 +1315,7 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
 
       if (crewList.length > 0) {
         const shareRatio = 1;
-        const totalBunt = qty * buntPerUnit;
+        const totalBunt = qty;
         const participantRows = crewList.map((p) => ({
           productionEntryId: entry!.id,
           employeeId: Number(p.employeeId),
@@ -1403,7 +1395,7 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
         .where(eq(buntCalculations.productionEntryId, id));
 
       if (existingBunt.length === 0) {
-        const calcBunt = Number((entry.quantityProduced * itemRow.buntPerUnit).toFixed(3));
+        const calcBunt = Number(Number(entry.quantityProduced).toFixed(3));
         await tx.insert(buntCalculations).values({
           calculationNumber: `BNT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`,
           productionEntryId: id,
@@ -1548,8 +1540,7 @@ apiRouter.post('/bunt', requireAuth, requirePermission('bunt.create'), async (re
     const [item] = await db.select().from(orderItems).where(eq(orderItems.id, Number(orderItemId)));
     if (!prod || !item) return res.status(400).json({ error: 'سجل الإنتاج أو بند الطلبية غير موجود' });
 
-    const buntPerUnit = computeBuntPerUnit(item.widthCm, item.lengthCm, item.densityPicks, item.customFormulaFactor);
-    const calculatedBunt = Number((prod.quantityProduced * buntPerUnit).toFixed(3));
+    const calculatedBunt = Number(Number(prod.quantityProduced).toFixed(3));
     const inserted = await db
       .insert(buntCalculations)
       .values({
@@ -1648,10 +1639,10 @@ apiRouter.post('/bunt/:id/approve', requireAuth, requirePermission('bunt.approve
         .where(eq(productionParticipants.productionEntryId, existing.productionEntryId));
 
       if (participants.length > 0) {
-        const perPersonBunt = Number((existing.calculatedBunt / participants.length).toFixed(3));
+        const sameBuntForEachParticipant = Number(Number(existing.calculatedBunt).toFixed(3));
         await tx
           .update(productionParticipants)
-          .set({ attributedBunt: perPersonBunt })
+          .set({ attributedBunt: sameBuntForEachParticipant })
           .where(eq(productionParticipants.productionEntryId, existing.productionEntryId));
       }
 
