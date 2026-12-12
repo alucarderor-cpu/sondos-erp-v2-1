@@ -280,6 +280,9 @@ interface StoryRecord {
   drawingCode: string;
   designCode: string;
   colorCode: string;
+  sizeCode: string;
+  rollWidthCm: number | null;
+  rollLengthCm: number | null;
   colorName: string;
   operatingGear: number | null;
   drawingGear: number | null;
@@ -305,6 +308,9 @@ interface StoriesPayload {
 interface ParsedStoryRow {
   sourceRow: number;
   drawingCode: string;
+  sizeCode: string;
+  rollWidthCm: number | null;
+  rollLengthCm: number | null;
   count: number;
   cm: number;
   picks: number;
@@ -356,11 +362,11 @@ export function CuttingView() {
       if (!/\.(xlsx|xlsm)$/i.test(selected.name)) throw new Error('ارفع ملف قصة بصيغة XLSX أو XLSM');
       if (selected.size > 20 * 1024 * 1024) throw new Error('حجم الملف أكبر من 20 ميجابايت');
       const baseName = selected.name.replace(/\.(xlsx|xlsm)$/i, '');
-      const match = baseName.match(/^s(\d+)_(.+)_([0-9]+(?:[._][0-9]+)?)$/i);
-      if (!match) throw new Error('اسم الملف غير مطابق للنمط المتوقع: s101_trend029_44_5');
+      const match = baseName.match(/^s(\d+)_(.+)_(\d+)[._](\d+)$/i) || baseName.match(/^s(\d+)_(.+)_(\d+(?:\.\d+)?)$/i);
+      if (!match) throw new Error('اسم الملف غير مطابق للنمط المتوقع: s102_harir010_53_5');
       const machine = match[1];
       const story = match[2];
-      const gear = Number(match[3].replace('_', '.'));
+      const gear = Number(match[4] ? match[3] + '.' + match[4] : match[3]);
       if (!Number.isFinite(gear) || gear <= 0) throw new Error('المسنن التشغيلي في اسم الملف غير صالح');
       const buffer = await selected.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
@@ -370,6 +376,7 @@ export function CuttingView() {
       const rows = matrix.map((cells, index) => ({
         sourceRow: index + 5,
         drawingCode: String(cells[3] ?? '').trim(),
+        ...(() => { const parsed = String(cells[3] ?? '').trim().match(/^([a-z0-9]+)f([a-z]{2,3})(?=_|$)(.*)$/i); const size = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i); const widthM = size ? Number(size[1].replace(',', '.')) : NaN; const lengthM = size ? Number(size[2].replace(',', '.')) : NaN; return { sizeCode: size ? size[1] + 'x' + size[2] : '', rollWidthCm: Number.isFinite(widthM) && widthM > 0 && widthM <= 4 ? widthM * 100 : null, rollLengthCm: Number.isFinite(lengthM) && lengthM > 0 && lengthM <= 100 ? lengthM * 100 : null }; })(),
         count: Number(cells[4] || 0),
         cm: Number(cells[5] || 0),
         picks: Number(cells[6] || 0),
@@ -494,13 +501,15 @@ export function CuttingView() {
               </div>
               <div className="overflow-x-auto border rounded-lg">
                 <table className="w-full min-w-[850px] text-right text-xs">
-                  <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','معنى اللون','العدد الأصلي','العدد بعد ×2','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
+                  <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','معنى اللون','المقاس','العدد الأصلي','العدد بعد ×2','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
                   <tbody>{previewRows.map(row => {
-                    const parsed = row.drawingCode.match(/^([a-z0-9]+)f([a-z]{3})/i);
+                    const parsed = row.drawingCode.match(/^([a-z0-9]+)f([a-z]{2,3})(?=_|$)(.*)$/i);
                     const colorCode = parsed?.[2]?.toLowerCase() || '';
+                    const sizeMatch = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
+                    const sizeCode = sizeMatch ? sizeMatch[1] + 'x' + sizeMatch[2] : '—';
                     return <tr key={row.sourceRow} className="border-t">
                       <td className="p-2">{row.sourceRow}</td><td className="p-2 font-mono">{row.drawingCode}</td>
-                      <td className="p-2 font-mono">{colorCode || '—'}</td><td className="p-2">{data.colorCodes.find(item => item.code.toLowerCase() === colorCode)?.nameAr || <span className="text-amber-700 font-semibold">كود غير معرف</span>}</td><td className="p-2">{row.count}</td><td className="p-2 font-semibold">{row.count * 2}</td>
+                      <td className="p-2 font-mono">{colorCode || '—'}</td><td className="p-2">{data.colorCodes.find(item => item.code.toLowerCase() === colorCode)?.nameAr || <span className="text-amber-700 font-semibold">كود غير معرف</span>}</td><td className="p-2 font-mono">{sizeCode}</td><td className="p-2">{row.count}</td><td className="p-2 font-semibold">{row.count * 2}</td>
                       <td className="p-2">{row.cm}</td><td className="p-2">{row.picks}</td><td className="p-2">{row.cutbar1}</td><td className="p-2">{row.cutbar2}</td>
                     </tr>;
                   })}</tbody>
@@ -529,13 +538,13 @@ export function CuttingView() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1200px] text-right text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','مسنن تشغيلي','مسنن الرسم','كود التصميم','اللون','العدد الأصلي','العدد الفعلي ×2','CM','Picks','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
+            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','مسنن تشغيلي','مسنن الرسم','كود التصميم','اللون','المقاس','العدد الأصلي','العدد الفعلي ×2','CM','Picks','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filtered.map(row => <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                 <td className="p-3"><div className="font-semibold">{row.storyName}</div><div className="text-[10px] text-slate-500">{row.fileName}</div></td>
                 <td className="p-3">{row.orderNumber || <span className="text-amber-700">غير مربوطة</span>}</td>
                 <td className="p-3">{row.machineNumber}</td><td className="p-3">{row.operatingGear ?? '—'}</td><td className="p-3">{row.drawingGear ?? '—'}</td>
-                <td className="p-3 font-mono">{row.designCode || row.drawingCode}</td><td className="p-3">{row.colorName || <span className="text-amber-700">غير معرف: {row.colorCode || '—'}</span>}</td>
+                <td className="p-3 font-mono">{row.designCode || row.drawingCode}</td><td className="p-3">{row.colorName || <span className="text-amber-700">غير معرف: {row.colorCode || '—'}</span>}</td><td className="p-3 font-mono">{row.sizeCode || '—'}</td>
                 <td className="p-3">{row.sourceCount}</td><td className="p-3 font-semibold">{row.adjustedCount}</td><td className="p-3">{row.cmValue}</td><td className="p-3">{row.picksValue}</td>
                 <td className="p-3"><button type="button" onClick={() => downloadOriginal(row)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل</button></td>
               </tr>)}
