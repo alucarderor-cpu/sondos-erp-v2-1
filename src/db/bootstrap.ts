@@ -163,6 +163,12 @@ CREATE TABLE IF NOT EXISTS production_entries (
   order_item_id INTEGER REFERENCES order_items(id),
   quantity_produced DOUBLE PRECISION NOT NULL DEFAULT 0,
   unit TEXT NOT NULL DEFAULT 'قطعة',
+  story_file_name TEXT NOT NULL DEFAULT '',
+  operating_gear NUMERIC,
+  drawing_gear NUMERIC,
+  pick_ratio NUMERIC,
+  square_meters_per_bunt NUMERIC,
+  reed_spec TEXT NOT NULL DEFAULT '',
   operating_hours DOUBLE PRECISION NOT NULL DEFAULT 0,
   downtime_minutes INTEGER NOT NULL DEFAULT 0,
   downtime_reason_id INTEGER REFERENCES downtime_reasons(id),
@@ -231,6 +237,13 @@ CREATE TABLE IF NOT EXISTS bunt_calculations (
   formula_factor DOUBLE PRECISION NOT NULL DEFAULT 1,
   quantity_produced DOUBLE PRECISION NOT NULL,
   calculated_bunt DOUBLE PRECISION NOT NULL,
+  calculated_square_meters DOUBLE PRECISION NOT NULL DEFAULT 0,
+  square_meters_per_bunt NUMERIC,
+  story_file_name TEXT NOT NULL DEFAULT '',
+  operating_gear NUMERIC,
+  drawing_gear NUMERIC,
+  pick_ratio NUMERIC,
+  reed_spec TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'draft',
   review_notes TEXT DEFAULT '',
   reversal_of_id INTEGER,
@@ -381,6 +394,20 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 const COMPATIBILITY_SQL = `
 UPDATE public.production_entries SET unit = 'بنط' WHERE unit IS NULL OR unit = '' OR unit = 'قطعة';
+ALTER TABLE public.production_entries ADD COLUMN IF NOT EXISTS story_file_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.production_entries ADD COLUMN IF NOT EXISTS operating_gear NUMERIC;
+ALTER TABLE public.production_entries ADD COLUMN IF NOT EXISTS drawing_gear NUMERIC;
+ALTER TABLE public.production_entries ADD COLUMN IF NOT EXISTS pick_ratio NUMERIC;
+ALTER TABLE public.production_entries ADD COLUMN IF NOT EXISTS square_meters_per_bunt NUMERIC;
+ALTER TABLE public.production_entries ADD COLUMN IF NOT EXISTS reed_spec TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.production_participants ADD COLUMN IF NOT EXISTS attributed_square_meters DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE public.bunt_calculations ADD COLUMN IF NOT EXISTS calculated_square_meters DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE public.bunt_calculations ADD COLUMN IF NOT EXISTS square_meters_per_bunt NUMERIC;
+ALTER TABLE public.bunt_calculations ADD COLUMN IF NOT EXISTS story_file_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.bunt_calculations ADD COLUMN IF NOT EXISTS operating_gear NUMERIC;
+ALTER TABLE public.bunt_calculations ADD COLUMN IF NOT EXISTS drawing_gear NUMERIC;
+ALTER TABLE public.bunt_calculations ADD COLUMN IF NOT EXISTS pick_ratio NUMERIC;
+ALTER TABLE public.bunt_calculations ADD COLUMN IF NOT EXISTS reed_spec TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS speed NUMERIC;
 ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS speed_unit TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS reed_spec TEXT NOT NULL DEFAULT '';
