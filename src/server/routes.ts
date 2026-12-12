@@ -1796,7 +1796,7 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       if (!drawingCode || ![sourceCount, cmValue, picksValue, cutbar1, cutbar2].every(Number.isFinite) || sourceCount < 0) {
         throw new Error('يوجد صف غير صالح في ملف القصة عند السطر ' + String(row.sourceRow || index + 5));
       }
-      const parsed = drawingCode.match(/^([a-z0-9]+)f([a-z]{2,3})(?=_|$)(.*)$/i);
+      const parsed = drawingCode.match(/^([a-z0-9]+)f([a-z]{2,3})(.*)$/i);
       const designCode = parsed?.[1] || drawingCode;
       const colorCode = parsed?.[2]?.toLowerCase() || '';
       const sizeMatch = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
