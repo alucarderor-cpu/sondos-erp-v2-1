@@ -247,7 +247,12 @@ apiRouter.post('/customers', requireAuth, requirePermission('customers.create'),
     if (!nameAr || !String(nameAr).trim()) {
       return res.status(400).json({ error: 'اسم العميل مطلوب' });
     }
-    const code = `CUS-${Date.now().toString().slice(-5)}`;
+    const existingCustomers = await db.select({ code: customers.code }).from(customers);
+    const nextCustomerSequence = existingCustomers.reduce((max, row) => {
+      const numericCode = /^\d+$/.test(String(row.code || '')) ? Number(row.code) : 0;
+      return Math.max(max, numericCode);
+    }, 0) + 1;
+    const code = String(nextCustomerSequence).padStart(2, '0');
     const inserted = await db
       .insert(customers)
       .values({
@@ -409,6 +414,7 @@ apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_
     const enriched = allOrders.map((o) => ({
       ...o,
       customerName: custMap.get(o.customerId)?.nameAr ?? 'عميل',
+      customerCode: custMap.get(o.customerId)?.code ?? '',
       items: allItems.filter((i) => i.orderId === o.id).map((item) => {
         const link = allDesignLinks.find((d) => d.orderItemId === item.id);
         const design = link ? designsWithPreviews.find((d) => d.id === link.designId) : undefined;
@@ -435,8 +441,17 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
     if (invalidQuantityItem) {
       return res.status(400).json({ error: 'كمية كل مقاس ولون يجب أن تكون عددًا صحيحًا موجبًا وزوجيًا (2، 4، 6...)' });
     }
-    const orderNumber = `ORD-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
     const created = await db.transaction(async (tx) => {
+      const [customer] = await tx.select({ id: customers.id, code: customers.code }).from(customers).where(eq(customers.id, Number(customerId))).limit(1);
+      if (!customer) throw new Error('العميل المحدد غير موجود');
+      const customerCode = /^\d+$/.test(String(customer.code || '')) ? String(customer.code).padStart(2, '0') : String(customer.id).padStart(2, '0');
+      const customerOrders = await tx.select({ orderNumber: orders.orderNumber }).from(orders).where(eq(orders.customerId, Number(customerId)));
+      const nextOrderSequence = customerOrders.reduce((max, row) => {
+        const compact = String(row.orderNumber || '').replace(/[^0-9]/g, '');
+        const sequence = compact.startsWith(customerCode) ? Number(compact.slice(customerCode.length)) : 0;
+        return Math.max(max, Number.isFinite(sequence) ? sequence : 0);
+      }, 0) + 1;
+      const orderNumber = customerCode + String(nextOrderSequence).padStart(2, '0');
       const [ord] = await tx
         .insert(orders)
         .values({
