@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, EmptyState } from '../components/UiPrimitives.tsx';
 
 const DESIGN_COLOR_PRESETS = ['بيج * بيج', 'بيج * رصاصي', 'بيج * تركواز', 'بيج * كحلي', 'بيج * احمر', 'بيج * بني', 'رصاصي * رصاصي', 'رصاصي * كحلي', 'رصاصي * تركواز', 'ذهبي * بني', 'ذهبي * رصاصي', 'رصاصي * مكس', 'بيج * ميكس'];
+const splitDesignColors = (value: string) => value.split('||').map((color) => color.trim()).filter(Boolean);
 
 interface DesignRow {
   id: number;
@@ -111,7 +112,7 @@ export function DesignsView() {
           <label className="space-y-1">كود التصميم<input required value={designCode} onChange={e => setDesignCode(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
           <label className="space-y-1">اسم التصميم<input required value={nameAr} onChange={e => setNameAr(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
           <label className="space-y-1">الوصف<input value={description} onChange={e => setDescription(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
-          <label className="space-y-1 md:col-span-3">لون التصميم<select value={colors} onChange={e=>setColors(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2"><option value="">اختر لون التصميم</option>{colors && !DESIGN_COLOR_PRESETS.includes(colors) && <option value={colors}>{colors} (قيمة محفوظة)</option>}{DESIGN_COLOR_PRESETS.map(color=><option key={color} value={color}>{color}</option>)}</select></label>
+          <label className="space-y-1 md:col-span-3">ألوان التصميم (يمكن اختيار أكثر من لون)<select multiple size={6} value={splitDesignColors(colors)} onChange={e=>setColors(Array.from(e.currentTarget.selectedOptions).map(option=>option.value).join("||"))} className="w-full border rounded-md bg-transparent px-3 py-2">{Array.from(new Set([...splitDesignColors(colors), ...DESIGN_COLOR_PRESETS])).map(color=><option key={color} value={color}>{color}</option>)}</select><span className="text-[10px] text-slate-500">استخدم Ctrl لاختيار أكثر من لون على الكمبيوتر.</span></label>
           <label className="space-y-1 md:col-span-3">مسنن الرسم<input value={drawingGear} onChange={e=>setDrawingGear(e.target.value)} placeholder="أدخل مسنن الرسم" className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
         </div>
         <label className="block text-xs space-y-1">
