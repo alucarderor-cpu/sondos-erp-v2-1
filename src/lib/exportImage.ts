@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 export type ImageReportRow = { label: string; value: string; imageUrl?: string };
 
 const COLORS = {
@@ -162,4 +163,28 @@ export async function downloadOrderSheetImage(title: string, metadata: { custome
   rows.forEach((row,index)=>{ctx.fillStyle=index%2?'#f8fafc':'#fff';ctx.fillRect(margin,y,width-margin*2,rowHeight);ctx.strokeStyle='#e2e8f0';ctx.strokeRect(margin,y,width-margin*2,rowHeight);ctx.fillStyle='#0f172a';ctx.font='bold 19px Arial';ctx.fillText(row.design,width-margin-12,y+48,colWidth-16);ctx.font='18px Arial';ctx.fillText(row.color,width-margin-colWidth-12,y+48,colWidth-16);sizeKeys.forEach((size,i)=>{ctx.textAlign='center';ctx.font='bold 19px Arial';ctx.fillText(String(row.sizes.get(size)||'—'),width-margin-(i+2)*colWidth-colWidth/2,y+48);});ctx.font='bold 20px Arial';ctx.fillText(row.quantity.toLocaleString('en-US'),width-margin-(sizeKeys.length+2)*colWidth-colWidth/2,y+48);ctx.fillText(row.area.toFixed(2),width-margin-(sizeKeys.length+3)*colWidth-colWidth/2,y+48);const image=images[index];if(image){const scale=Math.min(70/image.width,70/image.height);ctx.drawImage(image,width-margin-colWidth+8,y+18,image.width*scale,image.height*scale);}ctx.textAlign='right';y+=rowHeight;});
   const totalQty=rows.reduce((sum,row)=>sum+row.quantity,0),totalArea=rows.reduce((sum,row)=>sum+row.area,0);y+=24;ctx.fillStyle='#ecfdf5';ctx.fillRect(margin,y,width-margin*2,78);ctx.fillStyle='#065f46';ctx.font='bold 27px Arial';ctx.fillText('إجمالي القطع: '+totalQty.toLocaleString('en-US'),width-margin-30,y+50);ctx.fillText('إجمالي المساحة: '+totalArea.toFixed(2)+' م²',width-650,y+50);ctx.fillStyle='#64748b';ctx.font='21px Arial';ctx.fillText('ملاحظات: '+(metadata.notes||'—'),width-margin,y+120,width-margin*2);ctx.fillText('الحالة: '+metadata.status,width-margin,y+158);
   canvas.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=fileName+'.png';document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1500);},'image/png');
+}
+
+
+export type WorkbookSheet = { name: string; rows: Array<Record<string, string | number | boolean | null | undefined>> };
+
+export function downloadWorkbook(title: string, subtitle: string, sheets: WorkbookSheet[], fileName: string): void {
+  const workbook = XLSX.utils.book_new();
+  const safeSheets = sheets.length ? sheets : [{ name: 'التقرير', rows: [] }];
+  for (const sheet of safeSheets) {
+    const rows = sheet.rows.length ? sheet.rows : [{ 'البيانات': 'لا توجد بيانات' }];
+    const worksheet = XLSX.utils.json_to_sheet(rows);
+    const headers = Object.keys(rows[0] || {});
+    worksheet['!cols'] = headers.map((header) => ({
+      wch: Math.min(42, Math.max(14, header.length + 4, ...rows.slice(0, 100).map((row) => String(row[header] ?? '').length + 2))),
+    }));
+    worksheet['!views'] = [{ rightToLeft: true, state: 'frozen', ySplit: 1 }];
+    worksheet['!autofilter'] = { ref: worksheet['!ref'] || 'A1:A1' };
+    XLSX.utils.book_append_sheet(workbook, worksheet, sheet.name.slice(0, 31));
+  }
+  const meta = XLSX.utils.aoa_to_sheet([[title], [subtitle]]);
+  meta['!cols'] = [{ wch: 70 }];
+  meta['!views'] = [{ rightToLeft: true }];
+  XLSX.utils.book_append_sheet(workbook, meta, 'معلومات التقرير');
+  XLSX.writeFile(workbook, fileName.replace(/\\.xlsx$/i, '') + '.xlsx', { compression: true });
 }
