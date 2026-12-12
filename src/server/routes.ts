@@ -377,6 +377,13 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
     if (!customerId || !orderDate || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'يرجى تحديد العميل والتاريخ وبند واحد على الأقل' });
     }
+    const invalidQuantityItem = items.find((item: Record<string, unknown>) => {
+      const quantity = Number(item.orderedQty);
+      return !Number.isInteger(quantity) || quantity <= 0 || quantity % 2 !== 0;
+    });
+    if (invalidQuantityItem) {
+      return res.status(400).json({ error: 'كمية كل مقاس ولون يجب أن تكون عددًا صحيحًا موجبًا وزوجيًا (2، 4، 6...)' });
+    }
     const orderNumber = `ORD-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
     const created = await db.transaction(async (tx) => {
       const [ord] = await tx
@@ -473,6 +480,9 @@ apiRouter.patch('/orders/:id/items/:itemId', requireAuth, requirePermission('ord
     const quantity = orderedQty !== undefined ? Number(orderedQty) : existing.orderedQty;
     if (![width, length, density, factor, quantity].every(Number.isFinite) || width <= 0 || length <= 0 || density <= 0 || factor <= 0 || quantity <= 0) {
       return res.status(400).json({ error: 'راجع المقاس والكثافة والمعامل والكمية؛ يجب أن تكون قيمًا أكبر من صفر' });
+    }
+    if (!Number.isInteger(quantity) || quantity % 2 !== 0) {
+      return res.status(400).json({ error: 'كمية كل مقاس ولون يجب أن تكون عددًا صحيحًا موجبًا وزوجيًا (2، 4، 6...)' });
     }
     const buntPerUnit = computeBuntPerUnit(width, length, density, factor);
     const updated = await db.transaction(async (tx) => {
