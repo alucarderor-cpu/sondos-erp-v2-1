@@ -1812,7 +1812,7 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       if (!drawingCode || ![sourceCount, cmValue, picksValue, cutbar1, cutbar2].every(Number.isFinite) || sourceCount < 0) {
         throw new Error('يوجد صف غير صالح في ملف القصة عند السطر ' + String(row.sourceRow || index + 5));
       }
-      const parsed = drawingCode.match(/^([a-z0-9]+)f([a-z]{2,3})(.*)$/i);
+      const parsed = drawingCode.match(/^(.+?)f([a-z]{2,3})(.*)$/i);
       const designCode = parsed?.[1] || drawingCode;
       const colorCode = parsed?.[2]?.toLowerCase() || '';
       const sizeMatch = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
@@ -2485,15 +2485,15 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       existing.machineIds.add(entry.machineId);
       // The production form records actual operating hours (already excluding stoppage).
       // Downtime is retained as a separate KPI and must not be subtracted from these hours again.
-      const netHours = Math.max(0, Number(part.hoursWorked || entry.operatingHours || 0) + Number(part.overtimeHours || 0));
+      const netHours = Math.max(0, Number(part.hoursWorked ?? entry.operatingHours ?? 0) + Number(part.overtimeHours || 0));
       existing.totalHours += netHours;
       const shift = allShifts.find((item) => item.id === entry.shiftId);
-      const machine = allMachines.find((item) => item.id === entry.machineId);
-      const machineTargetRate = Number(machine?.targetBuntPerHour || 0);
       const shiftTarget = Number(shift?.targetBunt || 0);
-      const targetForEntry = machineTargetRate > 0
-        ? machineTargetRate * netHours
-        : shift && Number(shift.durationHours) > 0 ? shiftTarget * (netHours / Number(shift.durationHours)) : 0;
+      // Rank workers against the configured shift target rate, prorated by their actual hours plus overtime.
+      // Optional machine-level target rates must not override the factory's agreed 36/32/41 shift standards.
+      const targetForEntry = shift && Number(shift.durationHours) > 0
+        ? (shiftTarget / Number(shift.durationHours)) * netHours
+        : 0;
       existing.targetQuantity += targetForEntry;
       existing.overtimeHours += Number(part.overtimeHours || 0);
       // Each crew member is credited with the full loom output for this entry.
@@ -2651,14 +2651,12 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const entry = prodMap.get(part.productionEntryId);
       const employee = empMap.get(part.employeeId);
       if (!entry || !employee) return [];
-      const hours = Math.max(0, Number(part.hoursWorked || entry.operatingHours || 0) + Number(part.overtimeHours || 0));
+      const hours = Math.max(0, Number(part.hoursWorked ?? entry.operatingHours ?? 0) + Number(part.overtimeHours || 0));
       const shift = allShifts.find((item) => item.id === entry.shiftId);
-      const machine = allMachines.find((item) => item.id === entry.machineId);
-      const machineTargetRate = Number(machine?.targetBuntPerHour || 0);
       const shiftTarget = Number(shift?.targetBunt || 0);
-      const targetQuantity = machineTargetRate > 0
-        ? machineTargetRate * hours
-        : shift && Number(shift.durationHours) > 0 ? shiftTarget * (hours / Number(shift.durationHours)) : 0;
+      const targetQuantity = shift && Number(shift.durationHours) > 0
+        ? (shiftTarget / Number(shift.durationHours)) * hours
+        : 0;
       return [{
         date: entry.productionDate,
         employeeId: employee.id,
