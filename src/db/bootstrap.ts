@@ -523,6 +523,10 @@ ALTER TABLE public.order_stories ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.order_stories FROM anon, authenticated;
 ALTER TABLE public.lookup_definitions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.lookup_definitions FROM anon, authenticated;
+CREATE INDEX IF NOT EXISTS idx_order_stories_machine_id ON public.order_stories(machine_id);
+CREATE INDEX IF NOT EXISTS idx_order_stories_order_id ON public.order_stories(order_id);
+CREATE INDEX IF NOT EXISTS idx_order_stories_order_item_id ON public.order_stories(order_item_id);
+CREATE INDEX IF NOT EXISTS idx_order_stories_design_id ON public.order_stories(design_id);
 CREATE TABLE IF NOT EXISTS public.order_designs (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   order_id INTEGER NOT NULL REFERENCES public.orders(id),
