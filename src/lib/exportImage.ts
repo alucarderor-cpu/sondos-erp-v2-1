@@ -186,5 +186,5 @@ export function downloadWorkbook(title: string, subtitle: string, sheets: Workbo
   meta['!cols'] = [{ wch: 70 }];
   meta['!views'] = [{ rightToLeft: true }];
   XLSX.utils.book_append_sheet(workbook, meta, 'معلومات التقرير');
-  XLSX.writeFile(workbook, fileName.replace(/\\.xlsx$/i, '') + '.xlsx', { compression: true });
+  XLSX.writeFile(workbook, (fileName.toLowerCase().endsWith('.xlsx') ? fileName : fileName + '.xlsx'), { compression: true });
 }
