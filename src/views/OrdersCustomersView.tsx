@@ -8,7 +8,7 @@ import { EmptyState, ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '.
 
 const splitDesignColors = (value: string) => value.split('||').map((color) => color.trim()).filter(Boolean);
 const COLOR_SWATCHES: Record<string, string> = { 'بيج':'#ead9b5', 'رصاصي':'#9ca3af', 'رمادي':'#9ca3af', 'تركواز':'#40b7b2', 'كحلي':'#243b64', 'أحمر':'#d9534f', 'احمر':'#d9534f', 'بني':'#8b5e3c', 'ذهبي':'#d4af37', 'أبيض':'#ffffff', 'ابيض':'#ffffff', 'أسود':'#333333', 'اسود':'#333333', 'أخضر':'#4f8a55', 'اخضر':'#4f8a55', 'أزرق':'#4385c5', 'ازرق':'#4385c5', 'وردي':'#e6a6b8', 'موف':'#9b82bd', 'برتقالي':'#e99542', 'مكس':'#b8b8b8', 'ميكس':'#b8b8b8' };
-const colorCellBackground = (value: string) => { const parts = value.split(/[|*×]/).map(v => v.trim()).filter(Boolean); const colors = parts.map(v => COLOR_SWATCHES[v] || '#dbe4e8'); if (!colors.length) return 'transparent'; if (colors.length === 1) return colors[0] + '55'; return `linear-gradient(90deg, ${colors[0]}66 0%, ${colors[0]}66 50%, ${colors[1]}66 50%, ${colors[1]}66 100%)`; };
+const colorCellBackground = (value: string) => { const parts = value.split(/[|*×]/).map(v => v.trim()).filter(Boolean); const colors = parts.map(v => COLOR_SWATCHES[v] || '#dbe4e8'); if (!colors.length) return 'transparent'; if (colors.length === 1) return colors[0] + 'DD'; return `linear-gradient(90deg, ${colors[0]}DD 0%, ${colors[0]}DD 50%, ${colors[1]}DD 50%, ${colors[1]}DD 100%)`; };
 const colorCellTextColor = (value: string) => {
   const parts = value.split(/[|*×]/).map(v => v.trim()).filter(Boolean);
   if (!parts.length) return undefined;
