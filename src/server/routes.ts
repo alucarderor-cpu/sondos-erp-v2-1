@@ -412,7 +412,7 @@ apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_
       items: allItems.filter((i) => i.orderId === o.id).map((item) => {
         const link = allDesignLinks.find((d) => d.orderItemId === item.id);
         const design = link ? designsWithPreviews.find((d) => d.id === link.designId) : undefined;
-        return { ...item, design: design ? { id: design.id, designCode: design.designCode, nameAr: design.nameAr, previewPath: design.previewPath, mimeType: design.mimeType, fileName: design.fileName } : null };
+        return { ...item, design: design ? { id: design.id, designCode: design.designCode, nameAr: design.nameAr, colors: design.colors, drawingGear: design.drawingGear, previewPath: design.previewPath, mimeType: design.mimeType, fileName: design.fileName } : null };
       }),
     }));
     res.json({ orders: enriched, customers: allCustomers });
@@ -2438,6 +2438,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         entriesCount: number;
         machineIds: Set<number>;
         totalHours: number;
+        targetQuantity: number;
         overtimeHours: number;
         attributedQuantity: number;
         attributedBunt: number;
@@ -2457,6 +2458,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         entriesCount: 0,
         machineIds: new Set<number>(),
         totalHours: 0,
+        targetQuantity: 0,
         overtimeHours: 0,
         attributedQuantity: 0,
         attributedBunt: 0,
@@ -2469,6 +2471,14 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const grossHours = Number(part.hoursWorked || 0) + Number(part.overtimeHours || 0);
       const netHours = Math.max(0, grossHours - Number(entry.downtimeMinutes || 0) / 60);
       existing.totalHours += netHours;
+      const shift = allShifts.find((item) => item.id === entry.shiftId);
+      const machine = allMachines.find((item) => item.id === entry.machineId);
+      const machineTargetRate = Number(machine?.targetBuntPerHour || 0);
+      const shiftTarget = Number(shift?.targetBunt || 0);
+      const targetForEntry = machineTargetRate > 0
+        ? machineTargetRate * netHours
+        : shift && Number(shift.durationHours) > 0 ? shiftTarget * (netHours / Number(shift.durationHours)) : 0;
+      existing.targetQuantity += targetForEntry;
       existing.overtimeHours += Number(part.overtimeHours || 0);
       existing.attributedQuantity += Number(part.attributedQuantity || 0);
       existing.attributedBunt += Number(part.attributedBunt || 0);
@@ -2484,6 +2494,8 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         entriesCount: w.entriesCount,
         machinesWorkedCount: w.machineIds.size,
         totalHours: Number(w.totalHours.toFixed(2)),
+        targetQuantity: Number(w.targetQuantity.toFixed(2)),
+        efficiency: w.targetQuantity > 0 ? Number((w.attributedBunt / w.targetQuantity * 100).toFixed(1)) : 0,
         overtimeHours: Number(w.overtimeHours.toFixed(2)),
         attributedQuantity: Number(w.attributedQuantity.toFixed(2)),
         attributedBunt: Number(w.attributedBunt.toFixed(2)),
@@ -2492,7 +2504,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         buntPerHour: w.totalHours > 0 ? Number((w.attributedBunt / w.totalHours).toFixed(3)) : 0,
         quantityPerHour: w.totalHours > 0 ? Number((w.attributedQuantity / w.totalHours).toFixed(3)) : 0,
       }))
-      .sort((a, b) => b.buntPerHour - a.buntPerHour);
+      .sort((a, b) => b.efficiency - a.efficiency || b.buntPerHour - a.buntPerHour);
 
     // Downtime Breakdown
     const downtimeAgg = new Map<string, { reasonName: string; minutes: number; occurrences: number }>();
