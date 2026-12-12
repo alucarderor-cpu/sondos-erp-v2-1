@@ -1671,11 +1671,12 @@ apiRouter.post('/bunt/:id/approve', requireAuth, requirePermission('bunt.approve
 // 8. Cutting
 apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [rows, allMachines, allOrders, allDesigns] = await Promise.all([
+    const [rows, allMachines, allOrders, allDesigns, colorDefinitions] = await Promise.all([
       db.select().from(orderStories).orderBy(desc(orderStories.createdAt)).limit(500),
       db.select().from(machines),
       db.select().from(orders),
       db.select().from(designs),
+      db.select().from(lookupDefinitions).where(and(eq(lookupDefinitions.category, 'color_code'), eq(lookupDefinitions.isActive, true))),
     ]);
     const machineMap = new Map(allMachines.map((m) => [m.id, m]));
     const orderMap = new Map(allOrders.map((o) => [o.id, o]));
@@ -1689,6 +1690,7 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
       })),
       machines: allMachines.map((m) => ({ id: m.id, machineNumber: m.machineNumber, nameAr: m.nameAr, pickRatio: m.pickRatio })),
       orders: allOrders.map((o) => ({ id: o.id, orderNumber: o.orderNumber, customerId: o.customerId })),
+      colorCodes: colorDefinitions.map((row) => ({ code: row.code, nameAr: row.nameAr })),
     });
   } catch (error) {
     console.error('Fetch story files failed:', error);
