@@ -333,9 +333,11 @@ export function OrdersView() {
           const quantities:Record<string,number>={};
           for(let c=2;c<=range.e.c;c++){
             const qty=parseQty(matrix[cr]?.[c]);if(qty<=0)continue;
-            const h=String(headers[c]??'').trim(),roll=h.match(/رول\s*(\d+)/i),carpet=h.replace(/[×XхХ]/g,'x').match(/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)/i);
-            if(roll)quantities['roll:'+Number(roll[1])]=qty;
-            else if(carpet)quantities['carpet:'+Number(carpet[1])+'x'+Number(carpet[2])]=qty;
+            const h=String(headers[c]??'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim(),normalizedHeader=h.replace(/\s+/g,'').toLowerCase().replace(/[×XхХ*]/g,'x');
+            const carpet=normalizedHeader.match(/(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)/i);
+            const roll=normalizedHeader.match(/(?:رول|roll|عرض)?(60|80|100|120|150)(?:سم|cm)?/i);
+            if(carpet)quantities['carpet:'+Number(carpet[1])+'x'+Number(carpet[2])]=qty;
+            else if(roll)quantities['roll:'+Number(roll[1])]=qty;
           }
           if(color)previousColor=color;
           if(color&&Object.keys(quantities).length)lines.push({id:'import-'+r+'-'+cr,designId:design?String(design.id):'',designCode:code,color,quantities});
