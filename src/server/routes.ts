@@ -17,6 +17,7 @@ import {
   importBatches,
   importRows,
   inventoryTransactions,
+  lookupDefinitions,
   machines,
   orderDesigns,
   orderStories,
@@ -707,6 +708,53 @@ apiRouter.patch('/orders/:id/status', requireAuth, requirePermission('orders.man
 });
 
 // 4. Machines, Shifts & Downtime Reasons
+apiRouter.get('/definitions', requireAuth, requirePermission('orders.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const rows = await db.select().from(lookupDefinitions).orderBy(lookupDefinitions.category, lookupDefinitions.code);
+    res.json(rows);
+  } catch (error) {
+    console.error('Fetch lookup definitions failed:', error);
+    res.status(500).json({ error: 'تعذر تحميل القوائم والتعريفات' });
+  }
+});
+
+apiRouter.post('/definitions', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const category = String(req.body?.category || '').trim();
+    const code = String(req.body?.code || '').trim();
+    const nameAr = String(req.body?.nameAr || '').trim();
+    const allowed = ['color_code', 'color', 'roll_size', 'carpet_size', 'drawing_abbreviation'];
+    if (!allowed.includes(category) || !code || !nameAr) return res.status(400).json({ error: 'حدد نوع التعريف والكود والاسم' });
+    const [created] = await db.insert(lookupDefinitions).values({ category, code, nameAr, notes: String(req.body?.notes || ''), isActive: true }).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'CREATE', tableName: 'lookup_definitions', recordId: created.id, summaryAr: 'إضافة تعريف ' + category + ': ' + code, afterData: created });
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('Create lookup definition failed:', error);
+    res.status(409).json({ error: 'التعريف موجود بالفعل أو البيانات غير صالحة' });
+  }
+});
+
+apiRouter.patch('/definitions/:id', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(lookupDefinitions).where(eq(lookupDefinitions.id, id));
+    if (!existing) return res.status(404).json({ error: 'التعريف غير موجود' });
+    const [updated] = await db.update(lookupDefinitions).set({
+      category: req.body?.category !== undefined ? String(req.body.category) : existing.category,
+      code: req.body?.code !== undefined ? String(req.body.code).trim() : existing.code,
+      nameAr: req.body?.nameAr !== undefined ? String(req.body.nameAr).trim() : existing.nameAr,
+      notes: req.body?.notes !== undefined ? String(req.body.notes) : existing.notes,
+      isActive: req.body?.isActive !== undefined ? Boolean(req.body.isActive) : existing.isActive,
+      updatedAt: new Date(),
+    }).where(eq(lookupDefinitions.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'lookup_definitions', recordId: id, summaryAr: 'تعديل تعريف ' + updated.category + ': ' + updated.code, beforeData: existing, afterData: updated });
+    res.json(updated);
+  } catch (error) {
+    console.error('Update lookup definition failed:', error);
+    res.status(409).json({ error: 'تعذر تحديث التعريف؛ قد يكون الكود مستخدمًا بالفعل' });
+  }
+});
+
 apiRouter.get('/machines', requireAuth, requirePermission('machines.view'), async (_req: AuthRequest, res: Response) => {
   try {
     const [allMachines, allShifts, allReasons] = await Promise.all([
