@@ -8,6 +8,7 @@ import {
   Cog,
   Factory,
   LogOut,
+  ListTree,
   Menu,
   Moon,
   Scissors,
@@ -31,12 +32,14 @@ import { EmployeesAttendanceView, MachinesShiftsView } from './views/MachinesEmp
 import { InventoryView, PurchasesView } from './views/InventoryPurchasesView.tsx';
 import { ReportsImportView } from './views/ReportsImportView.tsx';
 import { DesignsView } from './views/DesignsView.tsx';
+import { DefinitionsView } from './views/DefinitionsView.tsx';
 import { AuditLogsView, UsersRolesView } from './views/UsersAuditView.tsx';
 
 const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   dashboard: Activity,
   orders: ClipboardList,
   designs: ImageIcon,
+  definitions: ListTree,
   customers: Users,
   production: Factory,
   bunt: Calculator,
@@ -141,6 +144,8 @@ function ErpShell() {
         return <OrdersView />;
       case 'designs':
         return <DesignsView />;
+      case 'definitions':
+        return <DefinitionsView />;
       case 'customers':
         return <CustomersView />;
       case 'production':
