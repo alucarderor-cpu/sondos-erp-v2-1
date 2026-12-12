@@ -2467,10 +2467,9 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       };
       existing.entriesCount += 1;
       existing.machineIds.add(entry.machineId);
-      // Net productive time excludes this machine/shift's recorded downtime.
-      // Keep worker summary and daily detail on the same denominator.
-      const grossHours = Number(part.hoursWorked || 0) + Number(part.overtimeHours || 0);
-      const netHours = Math.max(0, grossHours - Number(entry.downtimeMinutes || 0) / 60);
+      // The production form records actual operating hours (already excluding stoppage).
+      // Downtime is retained as a separate KPI and must not be subtracted from these hours again.
+      const netHours = Math.max(0, Number(part.hoursWorked || entry.operatingHours || shift?.durationHours || 0) + Number(part.overtimeHours || 0));
       existing.totalHours += netHours;
       const shift = allShifts.find((item) => item.id === entry.shiftId);
       const machine = allMachines.find((item) => item.id === entry.machineId);
@@ -2632,7 +2631,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const entry = prodMap.get(part.productionEntryId);
       const employee = empMap.get(part.employeeId);
       if (!entry || !employee) return [];
-      const hours = Math.max(0, Number(part.hoursWorked || 0) + Number(part.overtimeHours || 0) - Number(entry.downtimeMinutes || 0) / 60);
+      const hours = Math.max(0, Number(part.hoursWorked || entry.operatingHours || shift?.durationHours || 0) + Number(part.overtimeHours || 0));
       const shift = allShifts.find((item) => item.id === entry.shiftId);
       const machine = allMachines.find((item) => item.id === entry.machineId);
       const machineTargetRate = Number(machine?.targetBuntPerHour || 0);
