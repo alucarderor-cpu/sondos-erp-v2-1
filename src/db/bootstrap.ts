@@ -65,6 +65,11 @@ CREATE TABLE IF NOT EXISTS machines (
   model TEXT DEFAULT 'نول سجاد صناعي',
   status TEXT NOT NULL DEFAULT 'active',
   max_width_cm DOUBLE PRECISION DEFAULT 400,
+  speed NUMERIC,
+  speed_unit TEXT NOT NULL DEFAULT '',
+  reed_spec TEXT NOT NULL DEFAULT '',
+  gear_spec TEXT NOT NULL DEFAULT '',
+  color_names JSONB NOT NULL DEFAULT '["","","","","","","",""]'::jsonb,
   notes TEXT DEFAULT '',
   updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
@@ -185,6 +190,34 @@ CREATE TABLE IF NOT EXISTS production_participants (
   attributed_quantity DOUBLE PRECISION NOT NULL DEFAULT 0,
   attributed_bunt DOUBLE PRECISION NOT NULL DEFAULT 0,
   notes TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS designs (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  design_code TEXT NOT NULL,
+  name_ar TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  colors TEXT NOT NULL DEFAULT '',
+  drawing_gear TEXT NOT NULL DEFAULT '',
+  storage_path TEXT NOT NULL DEFAULT '',
+  preview_path TEXT NOT NULL DEFAULT '',
+  file_name TEXT NOT NULL DEFAULT '',
+  mime_type TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  notes TEXT NOT NULL DEFAULT '',
+  created_by_uid TEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS order_designs (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  order_id INTEGER NOT NULL REFERENCES orders(id),
+  order_item_id INTEGER REFERENCES order_items(id),
+  design_id BIGINT NOT NULL REFERENCES designs(id),
+  notes TEXT NOT NULL DEFAULT '',
+  linked_by_uid TEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS bunt_calculations (
@@ -346,12 +379,42 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 `;
 
+const COMPATIBILITY_SQL = `
+ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS speed NUMERIC;
+ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS speed_unit TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS reed_spec TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS gear_spec TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS color_names JSONB NOT NULL DEFAULT '["","","","","","","",""]'::jsonb;
+CREATE TABLE IF NOT EXISTS public.designs (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  design_code TEXT NOT NULL,
+  name_ar TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  colors TEXT NOT NULL DEFAULT '',
+  drawing_gear TEXT NOT NULL DEFAULT '',
+  storage_path TEXT NOT NULL DEFAULT '',
+  preview_path TEXT NOT NULL DEFAULT '',
+  file_name TEXT NOT NULL DEFAULT '',
+  mime_type TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  notes TEXT NOT NULL DEFAULT '',
+  created_by_uid TEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.designs ADD COLUMN IF NOT EXISTS drawing_gear TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS public.order_designs (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  order_id INTEGER NOT NULL REFERENCES public.orders(id),
+  order_item_id INTEGER REFERENCES public.order_items(id),
+  design_id BIGINT NOT NULL REFERENCES public.designs(id),
+  notes TEXT NOT NULL DEFAULT '',
+  linked_by_uid TEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+`;
+
 export async function ensureSchemaReady(): Promise<void> {
-  const check = await pool.query<{ ready: string | null }>(
-    "SELECT to_regclass('public.audit_logs') AS ready"
-  );
-  if (check.rows[0]?.ready) {
-    return;
-  }
   await pool.query(SCHEMA_SQL);
+  await pool.query(COMPATIBILITY_SQL);
 }
