@@ -172,7 +172,7 @@ export function downloadWorkbook(title: string, subtitle: string, sheets: Workbo
   const workbook = XLSX.utils.book_new();
   const safeSheets = sheets.length ? sheets : [{ name: 'التقرير', rows: [] }];
   for (const sheet of safeSheets) {
-    const rows = sheet.rows.length ? sheet.rows : [{ 'البيانات': 'لا توجد بيانات' }];
+    const rows: Array<Record<string, string | number | boolean | null | undefined>> = sheet.rows.length ? sheet.rows : [{ 'البيانات': 'لا توجد بيانات' }];
     const worksheet = XLSX.utils.json_to_sheet(rows);
     const headers = Object.keys(rows[0] || {});
     worksheet['!cols'] = headers.map((header) => ({
