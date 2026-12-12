@@ -89,6 +89,7 @@ export const machines = pgTable('machines', {
   speed: numeric('speed', { mode: 'number' }),
   speedUnit: text('speed_unit').notNull().default(''),
   reedSpec: text('reed_spec').notNull().default(''),
+  pickRatio: numeric('pick_ratio', { mode: 'number' }),
   gearSpec: text('gear_spec').notNull().default(''),
   colorNames: jsonb('color_names').$type<string[]>().notNull().default(['', '', '', '', '', '', '', '']),
   notes: text('notes').default(''),
