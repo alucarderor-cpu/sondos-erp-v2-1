@@ -64,6 +64,14 @@ interface AdditionalOrderItemDraft {
   colors: string;
 }
 
+interface DefinitionRow {
+  id: number;
+  category: string;
+  code: string;
+  nameAr: string;
+  isActive: boolean;
+}
+
 interface OrderRow {
   id: number;
   orderNumber: string;
@@ -81,6 +89,7 @@ export function OrdersView() {
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [customers, setCustomers] = useState<Array<{ id: number; nameAr: string; code: string }>>([]);
   const [designs, setDesigns] = useState<DesignRow[]>([]);
+  const [definitions, setDefinitions] = useState<DefinitionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -96,6 +105,13 @@ export function OrdersView() {
   const [savingItem, setSavingItem] = useState(false);
   const startEditingItem = (orderId: number, item: OrderItemRow) => { setEditingItem({ orderId, item }); setItemDraft({ productName: item.productName, carpetType: item.carpetType, widthCm: item.widthCm, lengthCm: item.lengthCm, densityPicks: item.densityPicks, customFormulaFactor: item.customFormulaFactor, orderedQty: item.orderedQty, unit: item.unit, notes: item.notes || '', colors: item.colors || '', designId: item.design ? String(item.design.id) : '' }); };
   const saveOrderItem = async (e: React.FormEvent) => { e.preventDefault(); if (!editingItem) return; try { setSavingItem(true); await apiFetch('/api/orders/' + editingItem.orderId + '/items/' + editingItem.item.id, { method: 'PATCH', body: JSON.stringify({ ...itemDraft, designId: itemDraft.designId ? Number(itemDraft.designId) : null }) }); setEditingItem(null); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر تعديل بند الطلبية'); } finally { setSavingItem(false); } };
+  const rollWidths = definitions.filter(row => row.category === 'roll_size').map(row => Number(row.code)).filter(Number.isFinite);
+  const carpetSizes = definitions.filter(row => row.category === 'carpet_size').map(row => row.code);
+  const colorPresets = definitions.filter(row => row.category === 'color').map(row => row.nameAr);
+  const availableRollWidths = rollWidths.length ? rollWidths : ROLL_WIDTH_PRESETS;
+  const availableCarpetSizes = carpetSizes.length ? carpetSizes : CARPET_SIZE_PRESETS;
+  const availableColors = colorPresets.length ? colorPresets : DESIGN_COLOR_PRESETS;
+
   const areaPerUnitM2 = (item: OrderItemRow | AdditionalOrderItemDraft) => Number(((Number(item.widthCm) * Number(item.lengthCm)) / 10000).toFixed(4));
   const totalOrderAreaM2 = (order: OrderRow) => order.items.reduce((sum, item) => sum + areaPerUnitM2(item) * Number(item.orderedQty || 0), 0);
 
@@ -201,13 +217,15 @@ export function OrdersView() {
     try {
       setLoading(true);
       setError(null);
-      const [res, designRows] = await Promise.all([
+      const [res, designRows, definitionRows] = await Promise.all([
         apiFetch<{ orders: OrderRow[]; customers: Array<{ id: number; nameAr: string; code: string }> }>('/api/orders'),
         apiFetch<DesignRow[]>('/api/designs'),
+        apiFetch<DefinitionRow[]>('/api/definitions'),
       ]);
       setOrders(res.orders);
       setCustomers(res.customers);
       setDesigns(designRows);
+      setDefinitions(definitionRows.filter(row => row.isActive));
       if (res.customers[0] && !customerId) setCustomerId(String(res.customers[0].id));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل الطلبيات');
@@ -325,15 +343,15 @@ export function OrdersView() {
             <label>اسم الصنف<input required value={itemDraft.productName} onChange={e => setItemDraft(p => ({...p, productName:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>النوع<select value={itemDraft.carpetType} onChange={e => setItemDraft(p => ({...p, carpetType:e.target.value, widthCm:e.target.value==='رول'?60:200, lengthCm:e.target.value==='رول'?2500:300}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option>سجاد</option><option>رول</option><option>مشاية</option></select></label>
             {itemDraft.carpetType === 'رول' ? <>
-              <label>عرض الرول<select value={itemDraft.widthCm} onChange={e=>setItemDraft(p=>({...p,widthCm:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent">{ROLL_WIDTH_PRESETS.map(v=><option key={v} value={v}>رول {v}</option>)}</select></label>
+              <label>عرض الرول<select value={itemDraft.widthCm} onChange={e=>setItemDraft(p=>({...p,widthCm:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent">{availableRollWidths.map(v=><option key={v} value={v}>رول {v}</option>)}</select></label>
               <label>طول الرول (متر)<input type="number" min="1" step="0.5" required value={itemDraft.lengthCm/100} onChange={e=>setItemDraft(p=>({...p,lengthCm:Number(e.target.value)*100}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
-            </> : <label className="md:col-span-2">مقاس السجاد<select value={itemDraft.widthCm+'x'+itemDraft.lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);setItemDraft(p=>({...p,widthCm:w,lengthCm:l}));}} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent">{CARPET_SIZE_PRESETS.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></label>}
+            </> : <label className="md:col-span-2">مقاس السجاد<select value={itemDraft.widthCm+'x'+itemDraft.lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);setItemDraft(p=>({...p,widthCm:w,lengthCm:l}));}} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent">{availableCarpetSizes.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></label>}
             <label>الكثافة<input type="number" min="1" required value={itemDraft.densityPicks} onChange={e => setItemDraft(p => ({...p, densityPicks:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>معامل المعادلة<input type="number" min="0.000001" step="any" required value={itemDraft.customFormulaFactor} onChange={e => setItemDraft(p => ({...p, customFormulaFactor:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>الكمية<input type="number" min="2" step="2" required value={itemDraft.orderedQty} onChange={e => setItemDraft(p => ({...p, orderedQty:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>الوحدة<select value={itemDraft.unit} onChange={e => setItemDraft(p => ({...p, unit:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="قطعة">قطعة</option><option value="متر">متر</option></select></label>
             <label className="md:col-span-2">التصميم<select value={itemDraft.designId} onChange={e => { const selected = designs.find(d => String(d.id) === e.target.value); setItemDraft(p => ({...p, designId:e.target.value, colors:selected?.colors || ''})); }} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="">بدون تصميم</option>{designs.filter(d => !d.linkedCustomerId || d.linkedCustomerId === Number(editingItem ? orders.find(o => o.id === editingItem.orderId)?.customerId : customerId)).map(d => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}</select></label>
-            <label className="md:col-span-2">لون الطلبية<select value={itemDraft.colors} onChange={e=>setItemDraft(p=>({...p,colors:e.target.value}))} disabled={Boolean(itemDraft.designId)} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="">اختر اللون</option>{itemDraft.colors && !DESIGN_COLOR_PRESETS.includes(itemDraft.colors) && <option value={itemDraft.colors}>{itemDraft.colors} (محفوظ)</option>}{DESIGN_COLOR_PRESETS.map(color=><option key={color} value={color}>{color}</option>)}</select><span className="text-[10px] text-slate-500">{itemDraft.designId?'لون الطلبية يتبع لون التصميم المحدد.':'اختر اللون من القائمة الثابتة.'}</span></label>
+            <label className="md:col-span-2">لون الطلبية<select value={itemDraft.colors} onChange={e=>setItemDraft(p=>({...p,colors:e.target.value}))} disabled={Boolean(itemDraft.designId)} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="">اختر اللون</option>{itemDraft.colors && !availableColors.includes(itemDraft.colors) && <option value={itemDraft.colors}>{itemDraft.colors} (محفوظ)</option>}{availableColors.map(color=><option key={color} value={color}>{color}</option>)}</select><span className="text-[10px] text-slate-500">{itemDraft.designId?'لون الطلبية يتبع لون التصميم المحدد.':'اختر اللون من القائمة الثابتة.'}</span></label>
             <label className="md:col-span-2">ملاحظات<input value={itemDraft.notes} onChange={e => setItemDraft(p => ({...p, notes:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
           </div>
           <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingItem(null)} className="px-3 py-2 border rounded-md">إلغاء</button><button disabled={savingItem} type="submit" className="px-4 py-2 bg-teal-700 text-white rounded-md">{savingItem ? 'جارٍ الحفظ...' : 'حفظ البند'}</button></div>
@@ -430,7 +448,7 @@ export function OrdersView() {
             </div>
             <div>
               <label className="block text-slate-600 dark:text-slate-400 mb-1">لون الطلبية</label>
-              <select value={colors} onChange={e=>setColors(e.target.value)} disabled={Boolean(designId)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="">اختر اللون</option>{colors && !DESIGN_COLOR_PRESETS.includes(colors) && <option value={colors}>{colors} (محفوظ)</option>}{DESIGN_COLOR_PRESETS.map(color=><option key={color} value={color}>{color}</option>)}</select>
+              <select value={colors} onChange={e=>setColors(e.target.value)} disabled={Boolean(designId)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="">اختر اللون</option>{colors && !availableColors.includes(colors) && <option value={colors}>{colors} (محفوظ)</option>}{availableColors.map(color=><option key={color} value={color}>{color}</option>)}</select>
               {designId && <p className="mt-1 text-[10px] text-slate-500">اللون مرتبط بلون التصميم المختار.</p>}
             </div>
             <div>
@@ -456,9 +474,9 @@ export function OrdersView() {
               </div>
             </div>
             {carpetType === 'رول' ? <>
-              <div><label className="block text-slate-600 dark:text-slate-400 mb-1">عرض الرول</label><select value={widthCm} onChange={e=>setWidthCm(Number(e.target.value))} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{ROLL_WIDTH_PRESETS.map(v=><option key={v} value={v}>رول {v}</option>)}</select></div>
+              <div><label className="block text-slate-600 dark:text-slate-400 mb-1">عرض الرول</label><select value={widthCm} onChange={e=>setWidthCm(Number(e.target.value))} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableRollWidths.map(v=><option key={v} value={v}>رول {v}</option>)}</select></div>
               <div><label className="block text-slate-600 dark:text-slate-400 mb-1">طول الرول (متر) — الافتراضي 25</label><input type="number" min="1" step="0.5" value={lengthCm/100} onChange={e=>setLengthCm(Number(e.target.value)*100)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"/></div>
-            </> : <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">مقاس السجاد</label><select value={widthCm+'x'+lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);setWidthCm(w);setLengthCm(l);}} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{CARPET_SIZE_PRESETS.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></div>}
+            </> : <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">مقاس السجاد</label><select value={widthCm+'x'+lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);setWidthCm(w);setLengthCm(l);}} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableCarpetSizes.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></div>}
             <div>
               <label className="block text-slate-600 dark:text-slate-400 mb-1">الكثافة (فتلة/بيك)</label>
               <input
@@ -514,12 +532,12 @@ export function OrdersView() {
                   <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الوحدة</label><select value={item.unit} onChange={(e) => updateAdditionalItem(index, { unit: e.target.value })} className="w-full px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="قطعة">قطعة</option><option value="متر">متر</option></select></div>
                 </div>
                 {item.carpetType === 'رول' ? <>
-                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">عرض الرول</label><select value={item.widthCm} onChange={e=>updateAdditionalItem(index,{widthCm:Number(e.target.value)})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{ROLL_WIDTH_PRESETS.map(v=><option key={v} value={v}>رول {v}</option>)}</select></div>
+                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">عرض الرول</label><select value={item.widthCm} onChange={e=>updateAdditionalItem(index,{widthCm:Number(e.target.value)})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableRollWidths.map(v=><option key={v} value={v}>رول {v}</option>)}</select></div>
                   <div><label className="block text-slate-600 dark:text-slate-400 mb-1">طول الرول (متر)</label><input type="number" min="1" step="0.5" value={item.lengthCm/100} onChange={e=>updateAdditionalItem(index,{lengthCm:Number(e.target.value)*100})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
-                </> : <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">مقاس السجاد</label><select value={item.widthCm+'x'+item.lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);updateAdditionalItem(index,{widthCm:w,lengthCm:l});}} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{CARPET_SIZE_PRESETS.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></div>}
+                </> : <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">مقاس السجاد</label><select value={item.widthCm+'x'+item.lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);updateAdditionalItem(index,{widthCm:w,lengthCm:l});}} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableCarpetSizes.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></div>}
                 <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الكثافة (فتلة/بيك)</label><input type="number" min="1" required value={item.densityPicks} onChange={(e) => updateAdditionalItem(index, { densityPicks: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
                 <div><label className="block text-slate-600 dark:text-slate-400 mb-1">معامل المعادلة</label><input type="number" min="0.00001" step="0.00001" required value={item.customFormulaFactor} onChange={(e) => updateAdditionalItem(index, { customFormulaFactor: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
-                <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">لون الطلبية</label><select value={item.colors} disabled={Boolean(item.designId)} onChange={e=>updateAdditionalItem(index,{colors:e.target.value})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="">اختر اللون</option>{item.colors && !DESIGN_COLOR_PRESETS.includes(item.colors) && <option value={item.colors}>{item.colors} (محفوظ)</option>}{DESIGN_COLOR_PRESETS.map(color=><option key={color} value={color}>{color}</option>)}</select></div>
+                <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">لون الطلبية</label><select value={item.colors} disabled={Boolean(item.designId)} onChange={e=>updateAdditionalItem(index,{colors:e.target.value})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="">اختر اللون</option>{item.colors && !availableColors.includes(item.colors) && <option value={item.colors}>{item.colors} (محفوظ)</option>}{availableColors.map(color=><option key={color} value={color}>{color}</option>)}</select></div>
               </div>
               <p className="text-[11px] text-teal-700 dark:text-teal-400">البنط المحسوب للوحدة: {Number(((item.widthCm * item.lengthCm * item.densityPicks * item.customFormulaFactor) / 1000).toFixed(4))} بنط / {item.unit}</p>
             </div>
