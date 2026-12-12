@@ -128,7 +128,7 @@ export function OrdersView() {
         { label: 'إجمالي مساحة البند', value: (areaPerUnitM2(item) * item.orderedQty).toFixed(2) + ' م²' },
         { label: 'الألوان', value: item.colors || 'غير محددة' },
         { label: 'التصميم', value: item.design ? item.design.designCode + ' — ' + item.design.nameAr : 'بدون تصميم' },
-        { label: 'البنط لكل وحدة', value: String(item.buntPerUnit) + ' بنط/' + item.unit },
+        { label: 'المساحة لكل وحدة', value: areaPerUnitM2(item).toFixed(2) + ' م²' },
       ]),
       { label: 'إجمالي مساحة الطلبية', value: totalOrderAreaM2(order).toFixed(2) + ' م²' },
       { label: 'إجمالي عدد الوحدات', value: String(order.items.reduce((sum, item) => sum + Number(item.orderedQty || 0), 0)) },
@@ -238,7 +238,7 @@ export function OrdersView() {
     load();
   }, []);
 
-  const previewBuntPerUnit = Number(((widthCm * lengthCm * densityPicks * factor) / 1000).toFixed(4));
+  const previewAreaM2 = Number(((widthCm * lengthCm) / 10000).toFixed(4));
 
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -304,7 +304,7 @@ export function OrdersView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="الطلبيات وبنود معادلة البنط"
+        title="الطلبيات وبنود المقاسات والتصميمات"
         subtitle="لكل طلبية وبند معادلة بنط مخصصة حسب العرض والطول والكثافة"
         action={
           hasPermission('orders.create') && (
@@ -365,7 +365,7 @@ export function OrdersView() {
           className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4"
         >
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            إنشاء طلبية جديدة وتحديد معادلة البنط
+            إنشاء طلبية جديدة وإضافة التصميمات والألوان والمقاسات
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
             <div>
@@ -550,9 +550,9 @@ export function OrdersView() {
 
           <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
             <div className="text-slate-600 dark:text-slate-300">
-              معادلة البنط المحسوبة للوحدة:{' '}
+              المساحة المحسوبة لكل وحدة:{' '}
               <span className="font-mono tabular-nums font-bold text-teal-700 dark:text-teal-400">
-                {previewBuntPerUnit} بنط / {unit}
+                {previewAreaM2} م² / وحدة
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -598,7 +598,7 @@ export function OrdersView() {
                   <th className="py-2.5 px-4">رقم الطلبية</th>
                   <th className="py-2.5 px-4">العميل</th>
                   <th className="py-2.5 px-4">التاريخ والتسليم</th>
-                  <th className="py-2.5 px-4">البنود ومعادلة البنط</th>
+                  <th className="py-2.5 px-4">بنود الطلبية والمقاسات</th>
                   <th className="py-2.5 px-4">الحالة</th>
                 <th className="py-2.5 px-4">إجراءات</th>
                   {hasPermission('orders.update') && <th className="py-2.5 px-4">تعديل</th>}
@@ -626,7 +626,7 @@ export function OrdersView() {
                           <span className="font-mono tabular-nums text-indigo-700 dark:text-indigo-300">{(areaPerUnitM2(it) * it.orderedQty).toFixed(2)} م²</span>
                           <span className="text-slate-400 mx-1.5">·</span>
                           <span className="font-mono tabular-nums text-teal-700 dark:text-teal-400 font-semibold">
-                            {it.buntPerUnit} بنط/{it.unit}
+                            {areaPerUnitM2(it).toFixed(2)} م²/وحدة
                           </span>
                           {hasPermission('orders.update') && !['delivered', 'cancelled'].includes(o.status) && <div className="mt-1 flex gap-2"><button type="button" onClick={() => startEditingItem(o.id, it)} className="text-[11px] text-teal-700 hover:underline">تعديل البند</button><button type="button" onClick={() => deleteOrderItem(o.id, it)} className="text-[11px] text-rose-700 hover:underline">حذف البند</button></div>}<div className="text-[11px] text-slate-500 font-mono tabular-nums">
                             {it.widthCm}×{it.lengthCm} سم · كثافة {it.densityPicks} · معامل {it.customFormulaFactor}
