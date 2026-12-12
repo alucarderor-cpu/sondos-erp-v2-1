@@ -19,6 +19,7 @@ import {
   inventoryTransactions,
   machines,
   orderDesigns,
+  orderStories,
   orderItems,
   orders,
   permissions,
@@ -95,6 +96,55 @@ async function uploadDesignFile(fileName: string, mimeType: string, base64: stri
   return storagePath;
 }
 
+
+async function createStorageSignedUrl(bucket: string, storagePath: string): Promise<string> {
+  if (!storagePath) return '';
+  const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
+  const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(supabaseUrl + '/storage/v1/object/sign/' + bucket + '/' + encodedPath, {
+    method: 'POST',
+    headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expiresIn: 3600 }),
+  });
+  if (!response.ok) throw new Error('تعذر إنشاء رابط تنزيل آمن لملف القصة');
+  const data = await response.json() as { signedURL?: string };
+  if (!data.signedURL) return '';
+  return data.signedURL.startsWith('http') ? data.signedURL : supabaseUrl + '/storage/v1' + (data.signedURL.startsWith('/') ? '' : '/') + data.signedURL;
+}
+
+async function uploadStoryWorkbook(fileName: string, mimeType: string, base64: string): Promise<string> {
+  const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
+  const bucket = 'story-files';
+  const bucketUrl = supabaseUrl + '/storage/v1/bucket/' + bucket;
+  const bucketCheck = await fetch(bucketUrl, { headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey } });
+  if (!bucketCheck.ok) {
+    const created = await fetch(supabaseUrl + '/storage/v1/bucket', {
+      method: 'POST',
+      headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: bucket, name: bucket, public: false, file_size_limit: 20971520, allowed_mime_types: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel.sheet.macroEnabled.12', 'application/octet-stream'] }),
+    });
+    if (!created.ok) {
+      const verify = await fetch(bucketUrl, { headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey } });
+      if (!verify.ok) throw new Error('تعذر تجهيز مخزن ملفات القصات في Supabase Storage');
+    }
+  }
+  const safeName = fileName.replace(/[^\\p{L}\\p{N}._-]+/gu, '_').slice(-120) || 'story.xlsx';
+  const storagePath = Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '-' + safeName;
+  const bytes = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64');
+  if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new Error('حجم ملف القصة يجب ألا يتجاوز 20 ميجابايت');
+  const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(supabaseUrl + '/storage/v1/object/' + bucket + '/' + encodedPath, {
+    method: 'POST',
+    headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': mimeType || 'application/octet-stream', 'x-upsert': 'false' },
+    body: bytes,
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    console.error('Story file upload failed:', response.status, detail);
+    throw new Error('تعذر حفظ ملف القصة الأصلي في مخزن الملفات');
+  }
+  return storagePath;
+}
 
 function computeBuntPerUnit(widthCm: number, lengthCm: number, densityPicks: number, factor: number): number {
   const val = (widthCm * lengthCm * densityPicks * factor) / 1000;
@@ -1580,6 +1630,127 @@ apiRouter.post('/bunt/:id/approve', requireAuth, requirePermission('bunt.approve
 });
 
 // 8. Cutting
+apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [rows, allMachines, allOrders, allDesigns] = await Promise.all([
+      db.select().from(orderStories).orderBy(desc(orderStories.createdAt)).limit(500),
+      db.select().from(machines),
+      db.select().from(orders),
+      db.select().from(designs),
+    ]);
+    const machineMap = new Map(allMachines.map((m) => [m.id, m]));
+    const orderMap = new Map(allOrders.map((o) => [o.id, o]));
+    const designMap = new Map(allDesigns.map((d) => [d.id, d]));
+    res.json({
+      stories: rows.map((row) => ({
+        ...row,
+        machineNumber: machineMap.get(row.machineId)?.machineNumber ?? '',
+        orderNumber: row.orderId ? orderMap.get(row.orderId)?.orderNumber ?? '' : '',
+        designName: row.designId ? designMap.get(row.designId)?.nameAr ?? '' : '',
+      })),
+      machines: allMachines.map((m) => ({ id: m.id, machineNumber: m.machineNumber, nameAr: m.nameAr, pickRatio: m.pickRatio })),
+      orders: allOrders.map((o) => ({ id: o.id, orderNumber: o.orderNumber, customerId: o.customerId })),
+    });
+  } catch (error) {
+    console.error('Fetch story files failed:', error);
+    res.status(500).json({ error: 'تعذر تحميل قصات الطلبيات' });
+  }
+});
+
+apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { fileName, mimeType, fileBase64, sheetName, storyName, machineNumber, operatingGear, orderId, rows } = req.body || {};
+    if (!String(fileName || '').trim() || !String(fileBase64 || '').trim() || !Array.isArray(rows) || rows.length === 0) {
+      return res.status(400).json({ error: 'ملف القصة أو صفوفه غير مكتملة' });
+    }
+    const machineRows = await db.select().from(machines).where(eq(machines.machineNumber, String(machineNumber || '')));
+    const machine = machineRows[0];
+    if (!machine) return res.status(400).json({ error: 'رقم النول الموجود في اسم الملف غير مسجل في الماكينات' });
+    const gear = Number(operatingGear);
+    const ratio = machine.pickRatio == null ? null : Number(machine.pickRatio);
+    if (!Number.isFinite(gear) || gear <= 0) return res.status(400).json({ error: 'المسنن التشغيلي في اسم الملف غير صالح' });
+    if (ratio == null || !Number.isFinite(ratio) || ratio <= 0) return res.status(409).json({ error: 'يجب تسجيل نسبة الطرح للماكينة قبل استيراد القصة' });
+    const selectedOrderId = orderId ? Number(orderId) : null;
+    if (selectedOrderId) {
+      const [selectedOrder] = await db.select({ id: orders.id }).from(orders).where(eq(orders.id, selectedOrderId));
+      if (!selectedOrder) return res.status(400).json({ error: 'الطلبية المختارة غير موجودة' });
+    }
+    const normalizedRows = rows.map((row: Record<string, unknown>, index: number) => {
+      const drawingCode = String(row.drawingCode || '').trim();
+      const sourceCount = Number(row.count || 0);
+      const cmValue = Number(row.cm || 0);
+      const picksValue = Number(row.picks || 0);
+      const cutbar1 = Number(row.cutbar1 || 0);
+      const cutbar2 = Number(row.cutbar2 || 0);
+      if (!drawingCode || ![sourceCount, cmValue, picksValue, cutbar1, cutbar2].every(Number.isFinite) || sourceCount < 0) {
+        throw new Error('يوجد صف غير صالح في ملف القصة عند السطر ' + String(row.sourceRow || index + 5));
+      }
+      const parsed = drawingCode.match(/^([a-z0-9]+)f([a-z]{3})/i);
+      const designCode = parsed?.[1] || drawingCode;
+      const colorCode = parsed?.[2]?.toLowerCase() || '';
+      return {
+        storyKey: String(fileName).trim() + '::' + String(row.sourceRow || index + 5),
+        fileName: String(fileName).trim(),
+        storagePath: '',
+        sheetName: String(sheetName || ''),
+        storyName: String(storyName || ''),
+        machineId: machine.id,
+        orderId: selectedOrderId,
+        designCode,
+        colorCode,
+        colorName: colorCode === 'ggr' ? 'رصاصي * رصاصي' : '',
+        operatingGear: gear,
+        drawingGear: Number((gear + ratio).toFixed(4)),
+        pickRatio: ratio,
+        sourceCount,
+        adjustedCount: sourceCount * 2,
+        cmValue,
+        picksValue,
+        cutbar1,
+        cutbar2,
+        sourceRow: Number(row.sourceRow || index + 5),
+        drawingCode,
+        rawPayload: row,
+      };
+    });
+    const existing = await db.select({ id: orderStories.id }).from(orderStories).where(inArray(orderStories.storyKey, normalizedRows.map((r) => r.storyKey)));
+    if (existing.length) return res.status(409).json({ error: 'تم استيراد هذا الملف أو بعض صفوفه من قبل؛ لم نكرر السجلات.' });
+    const storagePath = await uploadStoryWorkbook(String(fileName), String(mimeType || 'application/octet-stream'), String(fileBase64));
+    const inserted = await db.insert(orderStories).values(normalizedRows.map((row) => ({
+      ...row,
+      storagePath,
+      status: selectedOrderId ? 'linked' : 'unlinked',
+      createdByUid: req.authContext!.uid,
+    }))).returning();
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'IMPORT',
+      tableName: 'order_stories',
+      recordId: String(inserted.length),
+      summaryAr: 'استيراد قصة ' + String(storyName || fileName) + ' للنول ' + String(machineNumber) + ' — ' + inserted.length + ' تصميم',
+      afterData: { fileName, machineNumber, operatingGear: gear, drawingGear: gear + ratio, pickRatio: ratio, orderId: selectedOrderId, rows: inserted.length },
+    });
+    res.status(201).json({ success: true, importedRows: inserted.length, machineNumber, operatingGear: gear, drawingGear: Number((gear + ratio).toFixed(4)), pickRatio: ratio, storagePath });
+  } catch (error) {
+    console.error('Import story workbook failed:', error);
+    res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر استيراد ملف القصة' });
+  }
+});
+
+apiRouter.get('/stories/:id/download', requireAuth, requirePermission('cutting.view'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [row] = await db.select().from(orderStories).where(eq(orderStories.id, id));
+    if (!row) return res.status(404).json({ error: 'ملف القصة غير موجود' });
+    const url = await createStorageSignedUrl('story-files', row.storagePath);
+    res.json({ url });
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر إنشاء رابط تنزيل ملف القصة' });
+  }
+});
+
 apiRouter.get('/cutting', requireAuth, requirePermission('cutting.view'), async (_req: AuthRequest, res: Response) => {
   try {
     const [entries, allOrders, allItems, allEmps] = await Promise.all([
