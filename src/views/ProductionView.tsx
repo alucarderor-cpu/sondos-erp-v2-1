@@ -413,40 +413,36 @@ export function ProductionView() {
 
             {crew.map((member, idx) => (
               <div key={idx} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs">
-                <div className="md:col-span-5">
-                  <select
-                    value={member.employeeId}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const emp = data.employees.find((x) => String(x.id) === val);
-                      setCrew((prev) =>
-                        prev.map((c, i) =>
-                          i === idx
-                            ? { ...c, employeeId: val, participantRole: emp?.roleType === 'assistant' ? 'assistant' : 'weaver' }
-                            : c
-                        )
-                      );
-                    }}
-                    className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-                  >
-                    {data.employees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.fullName} ({emp.roleType === 'weaver' ? 'نساج' : emp.roleType === 'assistant' ? 'مساعد' : emp.roleType})
-                      </option>
-                    ))}
-                  </select>
-                </div>
                 <div className="md:col-span-2">
                   <select
                     value={member.participantRole}
-                    onChange={(e) =>
-                      setCrew((prev) => prev.map((c, i) => (i === idx ? { ...c, participantRole: e.target.value } : c)))
-                    }
+                    onChange={(e) => {
+                      const nextRole = e.target.value;
+                      const eligible = data.employees.filter((emp) => emp.roleType === nextRole);
+                      setCrew((prev) => prev.map((c, i) => i === idx
+                        ? { ...c, participantRole: nextRole, employeeId: eligible.some((emp) => String(emp.id) === c.employeeId) ? c.employeeId : (eligible[0] ? String(eligible[0].id) : '') }
+                        : c));
+                    }}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
                   >
                     <option value="weaver">نساج</option>
-                    <option value="assistant">مساعد نساج</option>
+                    <option value="assistant">مساعد</option>
                   </select>
+                </div>
+                <div className="md:col-span-5">
+                  <select
+                    value={member.employeeId}
+                    onChange={(e) => setCrew((prev) => prev.map((c, i) => i === idx ? { ...c, employeeId: e.target.value } : c))}
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
+                  >
+                    <option value="">-- اختر {member.participantRole === 'weaver' ? 'النساج' : 'المساعد'} --</option>
+                    {data.employees.filter((emp) => emp.roleType === member.participantRole).map((emp) => (
+                      <option key={emp.id} value={emp.id}>{emp.fullName}</option>
+                    ))}
+                  </select>
+                  {data.employees.every((emp) => emp.roleType !== member.participantRole) && (
+                    <p className="mt-1 text-[10px] text-amber-600">لا توجد أسماء مسجلة ضمن هذه الفئة.</p>
+                  )}
                 </div>
                 <div className="md:col-span-2">
                   <input
