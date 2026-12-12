@@ -15,12 +15,6 @@ interface ProductionPayload {
     orderNumber: string;
     productName: string;
     buntPerUnit: number;
-    storyFileName: string;
-    operatingGear: number | null;
-    drawingGear: number | null;
-    pickRatio: number | null;
-    squareMetersPerBunt: number | null;
-    reedSpec: string;
     quantityProduced: number;
     unit: string;
     storyFileName: string;
@@ -45,6 +39,7 @@ interface ProductionPayload {
       shareRatio: number;
       attributedQuantity: number;
       attributedBunt: number;
+      attributedSquareMeters: number;
     }>;
     criteria: {
       hasQuantity: boolean;
