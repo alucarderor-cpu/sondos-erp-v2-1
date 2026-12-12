@@ -236,7 +236,7 @@ export function OrdersView() {
   const previewOrderTotalAreaM2 = previewAreaM2 * orderedQty + additionalItems.reduce((sum, item) => sum + (Number(item.widthCm || 0) * Number(item.lengthCm || 0) / 10000) * Number(item.orderedQty || 0), 0);
 
 
-  const sheetSizeColumns = [...availableRollWidths.map((w) => ({ key: 'roll:' + w, label: 'رول ' + w, type: 'رول' as const, widthCm: w, lengthCm: 2500 })), ...availableCarpetSizes.map((s) => { const [w,h] = s.toLowerCase().replace('×','x').split('x').map(Number); return { key: 'carpet:' + s, label: s.replace('x',' × '), type: 'سجاد' as const, widthCm: w, lengthCm: h }; })];
+  const sheetSizeColumns = [...availableRollWidths.map((w) => ({ key: 'roll:' + w, label: 'رول ' + w, type: 'رول' as const, widthCm: w, lengthCm: 2500 })), ...availableCarpetSizes.map((s) => { const [w,h] = s.toLowerCase().replace('×','x').split('x').map(Number); return { key: 'carpet:' + w + 'x' + h, label: s.replace('x',' × ').replace('X',' × '), type: 'سجاد' as const, widthCm: w, lengthCm: h }; })];
   const updateSheetLine = (id: string, patch: Partial<SheetOrderLine>) => setSheetLines(rows => rows.map(row => row.id === id ? {...row,...patch} : row));
   const addSheetLine = () => setSheetLines(rows => [...rows,{id:'line-'+Date.now(),designId:'',color:'',quantities:{}}]);
   const sheetLineItems = sheetLines.flatMap(line => sheetSizeColumns.flatMap(col => { const qty=Number(line.quantities[col.key]||0); if(qty<=0)return []; const design=designs.find(d=>String(d.id)===line.designId); return [{productName:design?design.designCode+' — '+design.nameAr:'صنف سجاد',carpetType:col.type,widthCm:col.widthCm,lengthCm:col.lengthCm,densityPicks:48,customFormulaFactor:0.0005,orderedQty:qty,unit:col.type==='رول'?'رول':'قطعة',designId:line.designId?Number(line.designId):null,colors:line.color}]; }));
@@ -255,7 +255,7 @@ export function OrdersView() {
       const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true}), ws=wb.Sheets['أمر إنتاج']||wb.Sheets[wb.SheetNames[0]];
       if(!ws)throw new Error('ورقة أمر إنتاج غير موجودة');
       const rows=XLSX.utils.sheet_to_json<any[]>(ws,{header:1,raw:false,defval:''}), cell=(r:number,c:number)=>String(rows[r]?.[c]??'').trim();
-      const customerName=cell(5,0), dateText=cell(0,13), extNo=cell(5,10);let date=new Date().toISOString().slice(0,10);
+      const customerName=cell(5,0), dateText=cell(0,13), extNo=cell(5,10);if(extNo&&orders.some(o=>o.customerName.trim().toLowerCase()===customerName.toLowerCase()&&o.notes.includes('رقم الطلب الخارجي: '+extNo)))throw new Error('يبدو أن هذه الطلبية مستوردة من قبل لنفس العميل ورقم الطلب. راجع قائمة الطلبيات قبل إعادة الاستيراد.');let date=new Date().toISOString().slice(0,10);
       const dm=dateText.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);if(dm)date=dm[3]+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0');else if(dateText){const d=new Date(dateText);if(!Number.isNaN(d.getTime()))date=d.toISOString().slice(0,10);}
       const lines:SheetOrderLine[]=[];
       for(let r=0;r<rows.length;r++){const m=cell(r,0).match(/^التصميم\s*:\s*(.*)$/i);if(!m)continue;const code=m[1].trim(),headers=rows[r+1]||[];
