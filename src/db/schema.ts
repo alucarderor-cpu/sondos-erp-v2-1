@@ -247,6 +247,17 @@ export const orderStories = pgTable('order_stories', {
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
+export const lookupDefinitions = pgTable('lookup_definitions', {
+  id: serial('id').primaryKey(),
+  category: text('category').notNull(),
+  code: text('code').notNull(),
+  nameAr: text('name_ar').notNull(),
+  notes: text('notes').notNull().default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
 export const orderDesigns = pgTable('order_designs', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   orderId: integer('order_id').notNull().references(() => orders.id),
