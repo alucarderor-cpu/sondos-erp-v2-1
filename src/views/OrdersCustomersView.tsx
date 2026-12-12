@@ -79,6 +79,7 @@ interface OrderRow {
   orderNumber: string;
   customerId: number;
   customerName: string;
+  customerCode?: string;
   orderDate: string;
   dueDate: string;
   status: string;
@@ -400,7 +401,7 @@ export function OrdersView() {
                 {filtered.map((o) => (
                   <tr key={o.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 align-top">
                     <td className="py-3 px-4 font-mono tabular-nums font-semibold">{o.orderNumber}</td>
-                    <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">{o.customerName}</td>
+                    <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">{o.customerName}<div className="mt-1 text-[10px] font-mono text-slate-500">كود العميل: {o.customerCode || '—'}</div></td>
                     <td className="py-3 px-4 font-mono tabular-nums text-slate-500 dark:text-slate-400">
                       <div>{o.orderDate}</div>
                       {o.dueDate && <div className="text-[11px]">تسليم: {o.dueDate}</div>}
