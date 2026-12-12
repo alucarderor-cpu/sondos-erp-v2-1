@@ -164,7 +164,7 @@ export function MachinesShiftsView() {
     <div className="space-y-6">
       <PageHeader
         title="الماكينات والورديات وأسباب التوقف"
-        subtitle="إدارة بيانات الماكينات والورديات وأسباب التوقف"
+        subtitle="إدارة السرعة والمشط ونسبة الطرح والمستهدف بنط/ساعة لكل ماكينة، بالإضافة إلى الورديات وأسباب التوقف"
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
@@ -189,7 +189,7 @@ export function MachinesShiftsView() {
           <p className="text-[11px] text-slate-500 mt-1">يمكن لمدير النظام تعديل المواصفات الفنية والحالة من نفس الجدول</p>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1250px] text-right border-collapse">
+          <table className="w-full min-w-[1400px] text-right border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 <th className="py-2.5 px-3">الرقم</th>
