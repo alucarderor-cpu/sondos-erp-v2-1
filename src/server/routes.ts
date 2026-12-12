@@ -2496,9 +2496,13 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         : shift && Number(shift.durationHours) > 0 ? shiftTarget * (netHours / Number(shift.durationHours)) : 0;
       existing.targetQuantity += targetForEntry;
       existing.overtimeHours += Number(part.overtimeHours || 0);
-      existing.attributedQuantity += Number(part.attributedQuantity || 0);
-      existing.attributedBunt += Number(part.attributedBunt || 0);
-      existing.attributedSquareMeters += Number(part.attributedSquareMeters || 0);
+      // Each crew member is credited with the full loom output for this entry.
+      // Derive it from the production entry, not cached participant attribution fields,
+      // which may be stale or incomplete on older imported records.
+      const entryBunt = Number(entry.quantityProduced || 0);
+      existing.attributedQuantity += entryBunt;
+      existing.attributedBunt += entryBunt;
+      existing.attributedSquareMeters += entryBunt * Number(entry.squareMetersPerBunt || 0);
       workerAgg.set(emp.id, existing);
     }
 
@@ -2664,11 +2668,12 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         roleType: employee.roleType,
         hours: Number(hours.toFixed(2)),
         overtimeHours: Number(part.overtimeHours || 0),
-        quantity: Number(part.attributedQuantity || 0),
+        // One full entry output is credited to every listed crew member.
+        quantity: Number(entry.quantityProduced || 0),
         targetQuantity: Number(targetQuantity.toFixed(2)),
         targetSource: machineTargetRate > 0 ? 'مستهدف الماكينة' : shiftTarget > 0 && Number(shift?.durationHours || 0) > 0 ? 'مستهدف الوردية' : 'لا يوجد مستهدف',
-        bunt: Number(part.attributedBunt || 0),
-        squareMeters: Number(part.attributedSquareMeters || 0),
+        bunt: Number(entry.quantityProduced || 0),
+        squareMeters: Number((Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0)).toFixed(3)),
       }];
     });
 
