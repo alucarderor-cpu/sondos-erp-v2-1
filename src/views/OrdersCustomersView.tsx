@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Plus } from 'lucide-react';
-import { downloadWorkbook } from '../lib/exportImage.ts';
+import { downloadOrderSheetImage, downloadWorkbook } from '../lib/exportImage.ts';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { EmptyState, ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
@@ -9,6 +9,17 @@ import { EmptyState, ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '.
 const splitDesignColors = (value: string) => value.split('||').map((color) => color.trim()).filter(Boolean);
 const COLOR_SWATCHES: Record<string, string> = { 'بيج':'#ead9b5', 'رصاصي':'#9ca3af', 'رمادي':'#9ca3af', 'تركواز':'#40b7b2', 'كحلي':'#243b64', 'أحمر':'#d9534f', 'احمر':'#d9534f', 'بني':'#8b5e3c', 'ذهبي':'#d4af37', 'أبيض':'#ffffff', 'ابيض':'#ffffff', 'أسود':'#333333', 'اسود':'#333333', 'أخضر':'#4f8a55', 'اخضر':'#4f8a55', 'أزرق':'#4385c5', 'ازرق':'#4385c5', 'وردي':'#e6a6b8', 'موف':'#9b82bd', 'برتقالي':'#e99542', 'مكس':'#b8b8b8', 'ميكس':'#b8b8b8' };
 const colorCellBackground = (value: string) => { const parts = value.split(/[|*×]/).map(v => v.trim()).filter(Boolean); const colors = parts.map(v => COLOR_SWATCHES[v] || '#dbe4e8'); if (!colors.length) return 'transparent'; if (colors.length === 1) return colors[0] + '55'; return `linear-gradient(90deg, ${colors[0]}66 0%, ${colors[0]}66 50%, ${colors[1]}66 50%, ${colors[1]}66 100%)`; };
+const colorCellTextColor = (value: string) => {
+  const parts = value.split(/[|*×]/).map(v => v.trim()).filter(Boolean);
+  if (!parts.length) return undefined;
+  const luminances = parts.map(part => {
+    const hex = (COLOR_SWATCHES[part] || '#dbe4e8').replace('#', '');
+    const channels = [0, 2, 4].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255).map(channel => channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4));
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  });
+  const average = luminances.reduce((sum, value) => sum + value, 0) / luminances.length;
+  return average > 0.42 ? '#111827' : '#ffffff';
+};
 
 interface CustomerRow {
   id: number;
@@ -119,6 +130,27 @@ export function OrdersView() {
 
   const areaPerUnitM2 = (item: OrderItemRow | AdditionalOrderItemDraft) => Number(((Number(item.widthCm) * Number(item.lengthCm)) / 10000).toFixed(4));
   const totalOrderAreaM2 = (order: OrderRow) => order.items.reduce((sum, item) => sum + areaPerUnitM2(item) * Number(item.orderedQty || 0), 0);
+
+  const exportOrderImage = async (order: OrderRow) => {
+    const imageItems = order.items.map(item => ({
+      design: item.design ? item.design.designCode + ' — ' + item.design.nameAr : item.productName,
+      color: item.colors || '—',
+      type: item.carpetType,
+      size: item.carpetType === 'رول' ? 'رول ' + item.widthCm + ' سم' : item.widthCm + '×' + item.lengthCm + ' سم',
+      quantity: Number(item.orderedQty || 0),
+      area: Number((areaPerUnitM2(item) * Number(item.orderedQty || 0)).toFixed(3)),
+      unit: item.unit || 'قطعة',
+      imageUrl: item.design?.previewPath || undefined,
+    }));
+    await downloadOrderSheetImage('أمر إنتاج — مصنع السندس', {
+      customer: order.customerName + (order.customerCode ? ' (' + order.customerCode + ')' : ''),
+      orderNumber: order.orderNumber,
+      orderDate: order.orderDate,
+      dueDate: order.dueDate || '—',
+      notes: order.notes || '—',
+      status: order.status,
+    }, imageItems, order.orderNumber + '-production-order');
+  };
 
   const exportOrderWorkbook = (order: OrderRow) => {
     const items = order.items.map((item, index) => ({
@@ -504,7 +536,7 @@ export function OrdersView() {
                 </button>})()}
               </td>
               <td className="p-2 border min-w-[160px]"><select value={line.color} onChange={e=>updateSheetLine(line.id,{color:e.target.value})} className="w-full min-h-[44px] border border-slate-200 dark:border-slate-700 rounded-lg px-2 bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100"><option value="">اختر اللون</option>{colorsForDesign(line.designId).map(c=><option key={c} value={c}>{c}</option>)}</select></td>
-              {sheetSizeColumns.map(c=><td key={c.key} className="p-1 border"><input type="number" min="0" step="2" value={line.quantities[c.key]||''} onChange={e=>updateSheetLine(line.id,{quantities:{...line.quantities,[c.key]:Number(e.target.value)}})} className="w-[72px] border rounded p-2 text-center bg-transparent"/></td>)}
+              {sheetSizeColumns.map(c=><td key={c.key} className="p-1 border"><input type="number" min="0" step="2" value={line.quantities[c.key]||''} onChange={e=>updateSheetLine(line.id,{quantities:{...line.quantities,[c.key]:Number(e.target.value)}})} className="w-[72px] border border-slate-300 dark:border-slate-600 rounded p-2 text-center bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-semibold" style={{ color: colorCellTextColor(line.color) }}/></td>)}
               <td className="p-2 border text-center font-bold">{qty}</td><td className="p-2 border text-center">{area.toFixed(2)}</td><td className="p-2 border text-center"><button type="button" onClick={()=>setSheetLines(rows=>rows.filter(r=>r.id!==line.id))} className="text-red-600">حذف</button></td>
             </tr>})}</tbody>
             <tfoot><tr className="bg-teal-50 dark:bg-teal-950/30 font-bold"><td colSpan={2} className="p-2 border">الإجمالي</td>{sheetSizeColumns.map(c=><td key={c.key} className="p-2 border text-center">{sheetLines.reduce((s,l)=>s+Number(l.quantities[c.key]||0),0)}</td>)}<td className="p-2 border text-center">{sheetTotalQty}</td><td className="p-2 border text-center">{sheetTotalArea.toFixed(2)}</td><td className="border"/></tr></tfoot>
@@ -580,6 +612,7 @@ export function OrdersView() {
                     <td className="py-3 px-4">
                       <StatusLabel status={o.status} />
                       <button type="button" onClick={() => exportOrderWorkbook(o)} className="mt-2 block px-2.5 py-1.5 border border-teal-600 text-teal-700 dark:text-teal-400 rounded-md text-[11px] whitespace-nowrap">تصدير أمر الطلبية Excel</button>
+                      <button type="button" onClick={() => void exportOrderImage(o)} className="mt-2 block px-2.5 py-1.5 border border-indigo-600 text-indigo-700 dark:text-indigo-300 rounded-md text-[11px] whitespace-nowrap">تصدير أمر الطلبية صورة PNG</button>
                       {hasPermission('orders.manage') && o.status !== 'delivered' && <button type="button" onClick={() => deleteOrder(o)} className="mt-2 block px-2.5 py-1.5 border border-rose-300 text-rose-700 rounded-md text-[11px] whitespace-nowrap">حذف الطلبية</button>}
                     </td>
                     {hasPermission('orders.update') && (
