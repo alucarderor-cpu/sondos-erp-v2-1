@@ -96,6 +96,9 @@ export function OrdersView() {
   const [savingItem, setSavingItem] = useState(false);
   const startEditingItem = (orderId: number, item: OrderItemRow) => { setEditingItem({ orderId, item }); setItemDraft({ productName: item.productName, carpetType: item.carpetType, widthCm: item.widthCm, lengthCm: item.lengthCm, densityPicks: item.densityPicks, customFormulaFactor: item.customFormulaFactor, orderedQty: item.orderedQty, unit: item.unit, notes: item.notes || '', colors: item.colors || '', designId: item.design ? String(item.design.id) : '' }); };
   const saveOrderItem = async (e: React.FormEvent) => { e.preventDefault(); if (!editingItem) return; try { setSavingItem(true); await apiFetch('/api/orders/' + editingItem.orderId + '/items/' + editingItem.item.id, { method: 'PATCH', body: JSON.stringify({ ...itemDraft, designId: itemDraft.designId ? Number(itemDraft.designId) : null }) }); setEditingItem(null); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر تعديل بند الطلبية'); } finally { setSavingItem(false); } };
+  const areaPerUnitM2 = (item: OrderItemRow | AdditionalOrderItemDraft) => Number(((Number(item.widthCm) * Number(item.lengthCm)) / 10000).toFixed(4));
+  const totalOrderAreaM2 = (order: OrderRow) => order.items.reduce((sum, item) => sum + areaPerUnitM2(item) * Number(item.orderedQty || 0), 0);
+
   const exportOrderImage = (order: OrderRow) => {
     const rows = [
       { label: 'العميل', value: order.customerName },
@@ -105,10 +108,14 @@ export function OrdersView() {
       ...order.items.flatMap((item, index) => [
         { label: 'الصنف ' + (index + 1), value: item.productName + ' — ' + item.carpetType },
         { label: 'المقاس والكمية', value: item.widthCm + ' × ' + item.lengthCm + ' سم — ' + item.orderedQty + ' ' + item.unit },
+        { label: 'المساحة لكل وحدة', value: areaPerUnitM2(item).toFixed(2) + ' م²' },
+        { label: 'إجمالي مساحة البند', value: (areaPerUnitM2(item) * item.orderedQty).toFixed(2) + ' م²' },
         { label: 'الألوان', value: item.colors || 'غير محددة' },
         { label: 'التصميم', value: item.design ? item.design.designCode + ' — ' + item.design.nameAr : 'بدون تصميم' },
         { label: 'البنط لكل وحدة', value: String(item.buntPerUnit) + ' بنط/' + item.unit },
       ]),
+      { label: 'إجمالي مساحة الطلبية', value: totalOrderAreaM2(order).toFixed(2) + ' م²' },
+      { label: 'إجمالي عدد الوحدات', value: String(order.items.reduce((sum, item) => sum + Number(item.orderedQty || 0), 0)) },
       { label: 'ملاحظات', value: order.notes || '—' },
       { label: 'حالة الطلبية', value: order.status },
     ];
@@ -598,6 +605,8 @@ export function OrdersView() {
                           <span className="text-slate-400 mx-1.5">·</span>
                           <span className="font-mono tabular-nums">{it.orderedQty} {it.unit}</span>
                           <span className="text-slate-400 mx-1.5">·</span>
+                          <span className="font-mono tabular-nums text-indigo-700 dark:text-indigo-300">{(areaPerUnitM2(it) * it.orderedQty).toFixed(2)} م²</span>
+                          <span className="text-slate-400 mx-1.5">·</span>
                           <span className="font-mono tabular-nums text-teal-700 dark:text-teal-400 font-semibold">
                             {it.buntPerUnit} بنط/{it.unit}
                           </span>
@@ -606,6 +615,9 @@ export function OrdersView() {
                           </div>
                         </div>
                       ))}
+                      <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-700 font-semibold text-teal-800 dark:text-teal-300">
+                        إجمالي مساحة الطلبية: {totalOrderAreaM2(o).toFixed(2)} م²
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <StatusLabel status={o.status} />
