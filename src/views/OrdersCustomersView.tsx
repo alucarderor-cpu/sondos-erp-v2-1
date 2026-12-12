@@ -66,7 +66,7 @@ interface AdditionalOrderItemDraft {
   colors: string;
 }
 
-interface SheetOrderLine { id: string; designId: string; color: string; quantities: Record<string, number>; }
+interface SheetOrderLine { id: string; designId: string; designCode?: string; color: string; quantities: Record<string, number>; }
 interface DefinitionRow {
   id: number;
   category: string;
@@ -262,11 +262,11 @@ export function OrdersView() {
         for(let cr=r+2;cr<rows.length;cr++){const first=cell(cr,0),color=cell(cr,1);if(/^التصميم\s*:/i.test(first)||/إجمالي القطع|إجمالي المتر/i.test(color))break;if(!color)continue;
           const design=designs.find(d=>d.designCode.trim().toLowerCase()===code.toLowerCase()),quantities:Record<string,number>={};
           for(let c=2;c<=11;c++){const raw=String(rows[cr]?.[c]??'').replace(/[,،]/g,'').trim(),qty=Number(raw);if(!raw||!Number.isFinite(qty)||qty<=0)continue;const h=String(headers[c]??'').trim(),roll=h.match(/رول\s*(\d+)/i),carpet=h.replace(/[×X]/g,'x').match(/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)/i);if(roll)quantities['roll:'+Number(roll[1])]=qty;else if(carpet)quantities['carpet:'+Number(carpet[1])+'x'+Number(carpet[2])]=qty;}
-          if(Object.keys(quantities).length)lines.push({id:'import-'+r+'-'+cr,designId:design?String(design.id):'',color,quantities});
+          if(Object.keys(quantities).length)lines.push({id:'import-'+r+'-'+cr,designId:design?String(design.id):'',designCode:code,color,quantities});
         }
       }
       if(!lines.length)throw new Error('لم أجد صفوف ألوان بها كميات.');
-      const customer=customers.find(c=>c.nameAr.trim().toLowerCase()===customerName.toLowerCase());setCustomerId(customer?String(customer.id):'');setOrderDate(date);setNotes('رقم الطلب الخارجي: '+(extNo||'غير محدد'));setSheetLines(lines);setImportFileName(file.name+' | رقم Excel: '+(extNo||'—'));
+      const customer=customers.find(c=>c.nameAr.trim().toLowerCase()===customerName.toLowerCase());setCustomerId(customer?String(customer.id):'');setOrderDate(date);setProductName(cell(5,5));setNotes('رقم الطلب الخارجي: '+(extNo||'غير محدد'));setSheetLines(lines);setImportFileName(file.name+' | رقم Excel: '+(extNo||'—'));
       const missing=lines.filter(l=>!l.designId).length,odd=lines.flatMap(l=>Object.values(l.quantities)).filter(q=>!Number.isInteger(q)||q%2!==0).length;
       setImportMessage('تمت قراءة '+lines.length+' صف لون. العميل: '+(customer?'مطابق':'غير مطابق — اختره يدويًا')+'. تصميمات غير مطابقة: '+missing+'. كميات فردية تحتاج مراجعة: '+odd+'.');setShowCreate(true);
     }catch(err){setImportMessage('');setError(err instanceof Error?err.message:'تعذر قراءة ملف الطلبية');}
@@ -358,7 +358,7 @@ export function OrdersView() {
           <div className="overflow-x-auto border rounded"><table className="min-w-[1500px] w-full text-xs border-collapse">
             <thead><tr className="bg-slate-100 dark:bg-slate-800"><th className="p-2 border">التصميم</th><th className="p-2 border">اللون</th>{sheetSizeColumns.map(c=><th key={c.key} className="p-2 border">{c.label}</th>)}<th className="p-2 border">الإجمالي</th><th className="p-2 border">م²</th><th className="p-2 border">حذف</th></tr></thead>
             <tbody>{sheetLines.map(line=>{const active=sheetSizeColumns.filter(c=>Number(line.quantities[c.key]||0)>0),qty=active.reduce((s,c)=>s+Number(line.quantities[c.key]||0),0),area=active.reduce((s,c)=>s+c.widthCm*c.lengthCm/10000*Number(line.quantities[c.key]||0),0);return <tr key={line.id}>
-              <td className="p-1 border min-w-[190px]"><select value={line.designId} onChange={e=>updateSheetLine(line.id,{designId:e.target.value,color:''})} className="w-full border rounded p-2 bg-transparent"><option value="">اختر التصميم</option>{designs.filter(d=>!d.linkedCustomerId||d.linkedCustomerId===Number(customerId)).map(d=><option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}</select></td>
+              <td className="p-1 border min-w-[190px]"><select value={line.designId} onChange={e=>updateSheetLine(line.id,{designId:e.target.value,designCode:'',color:''})} className="w-full border rounded p-2 bg-transparent"><option value="">{line.designCode ? 'غير مطابق: '+line.designCode : 'اختر التصميم'}</option>{designs.filter(d=>!d.linkedCustomerId||d.linkedCustomerId===Number(customerId)).map(d=><option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}</select></td>
               <td className="p-1 border min-w-[160px]"><select value={line.color} onChange={e=>updateSheetLine(line.id,{color:e.target.value})} className="w-full border rounded p-2 bg-transparent"><option value="">اختر اللون</option>{colorsForDesign(line.designId).map(c=><option key={c} value={c}>{c}</option>)}</select></td>
               {sheetSizeColumns.map(c=><td key={c.key} className="p-1 border"><input type="number" min="0" step="2" value={line.quantities[c.key]||''} onChange={e=>updateSheetLine(line.id,{quantities:{...line.quantities,[c.key]:Number(e.target.value)}})} className="w-[72px] border rounded p-2 text-center bg-transparent"/></td>)}
               <td className="p-2 border text-center font-bold">{qty}</td><td className="p-2 border text-center">{area.toFixed(2)}</td><td className="p-2 border text-center"><button type="button" onClick={()=>setSheetLines(rows=>rows.filter(r=>r.id!==line.id))} className="text-red-600">حذف</button></td>
@@ -366,7 +366,7 @@ export function OrdersView() {
             <tfoot><tr className="bg-teal-50 dark:bg-teal-950/30 font-bold"><td colSpan={2} className="p-2 border">الإجمالي</td>{sheetSizeColumns.map(c=><td key={c.key} className="p-2 border text-center">{sheetLines.reduce((s,l)=>s+Number(l.quantities[c.key]||0),0)}</td>)}<td className="p-2 border text-center">{sheetTotalQty}</td><td className="p-2 border text-center">{sheetTotalArea.toFixed(2)}</td><td className="border"/></tr></tfoot>
           </table></div>
           <div className="flex flex-wrap justify-between items-center gap-3"><button type="button" onClick={addSheetLine} className="border border-dashed border-teal-700 text-teal-700 rounded px-3 py-2">+ إضافة لون / صف</button><strong className="text-xs">إجمالي القطع {sheetTotalQty.toLocaleString('en-US')} — المساحة {sheetTotalArea.toFixed(2)} م²</strong></div>
-          <div className="flex justify-end gap-2 border-t pt-3"><button type="button" onClick={()=>setShowCreate(false)} className="border rounded px-4 py-2">إلغاء</button><button type="submit" disabled={saving||!sheetLineItems.length} className="bg-teal-700 text-white rounded px-4 py-2">{saving?'جارٍ الحفظ...':'حفظ الطلبية'}</button></div>
+          <div className="flex justify-end gap-2 border-t pt-3"><button type="button" onClick={()=>setShowCreate(false)} className="border rounded px-4 py-2">إلغاء</button><button type="submit" disabled={saving||!sheetLineItems.length} className="bg-teal-700 text-white rounded px-4 py-2">{saving?'جارٍ الحفظ...':importFileName?'استيراد وحفظ الطلبية':'حفظ الطلبية'}</button></div>
         </form>
       )}
 
