@@ -2350,7 +2350,7 @@ apiRouter.post('/purchases/orders/:id/receive', requireAuth, requirePermission('
 // 11. Reports & Analytics + Excel Import
 apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBunt, allBatches, allOrders, allOrderItems, allDesigns, allCutting, allHolidays] = await Promise.all([
+    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBunt, allBatches, allOrders, allOrderItems, allDesigns, allOrderDesigns, allStories, allCutting, allHolidays] = await Promise.all([
       db.select().from(productionEntries),
       db.select().from(productionParticipants),
       db.select().from(employees),
@@ -2362,6 +2362,8 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       db.select().from(orders),
       db.select().from(orderItems),
       db.select().from(designs),
+      db.select().from(orderDesigns),
+      db.select().from(orderStories),
       db.select().from(cuttingEntries),
       db.select().from(holidays),
     ]);
@@ -2503,6 +2505,38 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       dailyAgg.set(entry.productionDate, cur);
     }
 
+    const designMap = new Map(allDesigns.map((design) => [design.id, design]));
+    const orderItemPerformance = allOrderItems.map((item) => {
+      const order = orderMap.get(item.orderId);
+      const link = allOrderDesigns.find((row) => row.orderItemId === item.id) || allOrderDesigns.find((row) => row.orderId === item.orderId && !row.orderItemId);
+      const design = link ? designMap.get(link.designId) : undefined;
+      const productionRows = activeProd.filter((entry) => entry.orderItemId === item.id);
+      const actualBunt = productionRows.reduce((sum, entry) => sum + Number(entry.quantityProduced || 0), 0);
+      const actualSquareMeters = productionRows.reduce((sum, entry) => sum + Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0), 0);
+      const targetSquareMeters = (Number(item.widthCm || 0) * Number(item.lengthCm || 0) / 10000) * Number(item.orderedQty || 0);
+      const storyNames = [...new Set(productionRows.map((entry) => entry.storyFileName).filter(Boolean))];
+      const storyDesignCodes = [...new Set(allStories.filter((story) => storyNames.includes(story.fileName)).map((story) => story.designCode).filter(Boolean))];
+      return {
+        orderId: item.orderId,
+        orderNumber: order?.orderNumber ?? '',
+        orderDate: order?.orderDate ?? '',
+        itemId: item.id,
+        productName: item.productName,
+        carpetType: item.carpetType,
+        size: Number(item.widthCm) + ' × ' + Number(item.lengthCm) + ' سم',
+        colors: item.colors || '',
+        designCode: design?.designCode ?? storyDesignCodes.join('، '),
+        designName: design?.nameAr ?? '',
+        orderedQuantity: Number(item.orderedQty || 0),
+        targetSquareMeters: Number(targetSquareMeters.toFixed(2)),
+        actualBunt: Number(actualBunt.toFixed(2)),
+        actualSquareMeters: Number(actualSquareMeters.toFixed(2)),
+        remainingSquareMeters: Number((targetSquareMeters - actualSquareMeters).toFixed(2)),
+        completionPercent: targetSquareMeters > 0 ? Number((actualSquareMeters / targetSquareMeters * 100).toFixed(1)) : 0,
+        storyLinked: storyNames.length > 0,
+      };
+    });
+
     const orderDaily = new Map<string, { date: string; ordersCount: number; itemCount: number; orderedQuantity: number }>();
     for (const order of allOrders) {
       const current = orderDaily.get(order.orderDate) ?? { date: order.orderDate, ordersCount: 0, itemCount: 0, orderedQuantity: 0 };
@@ -2602,6 +2636,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     res.json({
       byMachine,
       byShift,
+      orderItemPerformance,
       workerPerformance,
       workerDailyPerformance,
       machineDailySummary: Array.from(machineDaily.values()),
