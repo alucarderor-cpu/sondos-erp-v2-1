@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Upload, AlertTriangle, CheckCircle2, Download } from 'lucide-react';
-import { downloadDataImage } from '../lib/exportImage.ts';
+import { downloadWorkbook } from '../lib/exportImage.ts';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
@@ -209,31 +209,65 @@ export function ReportsImportView() {
   const periodWeavers = periodWorkerPerformance.filter((w) => w.roleType === 'weaver');
   const periodAssistants = periodWorkerPerformance.filter((w) => w.roleType === 'assistant');
   const top10Weavers = periodWeavers.slice(0, 10);
-  const exportWorkerImage = (title: string, rows: typeof periodWorkerPerformance, suffix: string) => downloadDataImage(title, 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to + ' · الترتيب حسب نسبة الكفاءة', rows.map((w, i) => ({ label: (i + 1) + ' - ' + w.fullName, value: 'الكفاءة ' + w.efficiency + '% · البنط الفعلي ' + w.attributedBunt + ' · المستهدف البنط ' + w.targetQuantity + ' (' + w.targetSource + ') · البنط ' + w.attributedBunt + ' · المساحة ' + w.attributedSquareMeters + ' م² · ساعات العمل ' + w.totalHours })), 'workers-' + suffix + '-' + reportPeriod + '-' + reportDate);
+  const exportWorkerWorkbook = (title: string, rows: typeof periodWorkerPerformance, suffix: string) => downloadWorkbook(
+    title,
+    'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to + ' — الكفاءة = البنط الفعلي ÷ المستهدف المحسوب لساعات العمل الفعلية والإضافي.',
+    [{ name: 'أداء العاملين', rows: rows.map((w, i) => ({
+      'الترتيب': i + 1, 'اسم العامل': w.fullName, 'الوظيفة': w.roleType === 'weaver' ? 'ناسج' : 'مساعد',
+      'عدد الورديات': w.entriesCount, 'عدد الماكينات': w.machinesWorkedCount, 'ساعات العمل': w.totalHours,
+      'ساعات إضافية': w.overtimeHours, 'البنط الفعلي': w.attributedBunt, 'البنط المستهدف': w.targetQuantity,
+      'الكفاءة %': w.efficiency, 'المساحة م²': w.attributedSquareMeters, 'بنط/ساعة': w.buntPerHour,
+      'مصدر المستهدف': w.targetSource
+    })) }],
+    'workers-' + suffix + '-' + reportPeriod + '-' + reportDate
+  );
   const periodMachineSummary = Array.from(periodMachines.reduce((map, row) => { const current = map.get(row.machineNumber) || { machineNumber: row.machineNumber, entriesCount: 0, totalQuantity: 0, totalSquareMeters: 0, operatingHours: 0, downtimeMinutes: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.totalSquareMeters += row.totalSquareMeters; current.operatingHours += row.operatingHours; current.downtimeMinutes += row.downtimeMinutes; map.set(row.machineNumber, current); return map; }, new Map<string, { machineNumber: string; entriesCount: number; totalQuantity: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>()).values());
   const periodShiftSummary = Array.from(periodShifts.reduce((map, row) => { const current = map.get(row.shiftName) || { shiftName: row.shiftName, durationHours: row.durationHours, targetBunt: row.targetBunt, entriesCount: 0, totalQuantity: 0, totalBunt: 0, totalSquareMeters: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.totalBunt += row.totalBunt; current.totalSquareMeters += row.totalSquareMeters; map.set(row.shiftName, current); return map; }, new Map<string, { shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>()).values());
   const periodDowntimeSummary = Array.from(periodDowntime.reduce((map, row) => { const current = map.get(row.reasonName) || { reasonName: row.reasonName, minutes: 0, occurrences: 0 }; current.minutes += row.minutes; current.occurrences += row.occurrences; map.set(row.reasonName, current); return map; }, new Map<string, { reasonName: string; minutes: number; occurrences: number }>()).values());
   const orderItemTotals = (data?.orderItemPerformance || []).reduce((acc, row) => ({ target: acc.target + row.targetSquareMeters, actual: acc.actual + row.actualSquareMeters, remaining: acc.remaining + row.remainingSquareMeters }), { target: 0, actual: 0, remaining: 0 });
-  const exportOrderItemImage = () => downloadDataImage('مقارنة مساحة الطلبيات بالإنتاج', 'حسب المقاسات والتصميمات والألوان', (data?.orderItemPerformance || []).map(row => ({ label: row.orderNumber + ' · ' + (row.designCode || row.productName) + ' · ' + row.colors + ' · ' + row.size, value: 'المطلوب ' + row.targetSquareMeters.toFixed(2) + ' م² · المنتج ' + row.actualSquareMeters.toFixed(2) + ' م² · المتبقي ' + row.remainingSquareMeters.toFixed(2) + ' م² · الإنجاز ' + row.completionPercent + '%' })), 'order-item-area-comparison');
+  const exportOrderItemWorkbook = () => downloadWorkbook(
+    'مقارنة مساحة الطلبيات بالإنتاج', 'مقارنة المطلوب والمنفذ والمتبقي حسب الطلبية والتصميم واللون والمقاس.',
+    [{ name: 'مقارنة البنود', rows: (data?.orderItemPerformance || []).map(row => ({
+      'رقم الطلبية': row.orderNumber, 'التصميم': row.designCode || row.productName, 'اسم التصميم': row.designName,
+      'اللون': row.colors, 'المقاس': row.size, 'الكمية المطلوبة': row.orderedQuantity,
+      'المساحة المطلوبة م²': row.targetSquareMeters, 'البنط المنتج': row.actualBunt,
+      'المساحة المنتجة م²': row.actualSquareMeters, 'المتبقي م²': row.remainingSquareMeters,
+      'نسبة الإنجاز %': row.completionPercent
+    })) }],
+    'order-item-area-comparison'
+  );
   const periodOrderTotals = periodOrders.reduce((acc, row) => ({ count: acc.count + row.ordersCount, items: acc.items + row.itemCount, quantity: acc.quantity + row.orderedQuantity }), { count: 0, items: 0, quantity: 0 });
   const periodDesignCount = periodDesigns.reduce((sum, row) => sum + row.designsCount, 0);
   const periodCutTotals = periodCutting.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, cut: acc.cut + row.cutQuantity, waste: acc.waste + row.wasteQuantity }), { entries: 0, cut: 0, waste: 0 });
-  const exportPeriodImage = () => downloadDataImage('تقرير الإنتاج ' + periodName, 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to, [
-    { label: 'إجمالي الإنتاج', value: String(periodTotals.quantity) },
-    { label: 'إجمالي البنط', value: periodTotals.bunt.toFixed(2) },
-    { label: 'إجمالي المساحة المحسوبة', value: periodTotals.squareMeters.toFixed(2) + ' م²' },
-    { label: 'عدد سجلات الإنتاج', value: String(periodTotals.entries) },
-    ...periodRows.map((row) => ({ label: 'يوم ' + row.date, value: row.entriesCount + ' سجل · الإنتاج ' + row.totalQuantity + ' · البنط ' + row.totalBunt.toFixed(2) + ' · المساحة ' + row.totalSquareMeters.toFixed(2) + ' م²' })),
-    { label: 'الطلبيات وعدد البنود', value: periodOrderTotals.count + ' طلبية · ' + periodOrderTotals.items + ' بند · الكمية ' + periodOrderTotals.quantity },
-    { label: 'التصميمات', value: String(periodDesignCount) },
-    { label: 'القص والهالك', value: 'كمية القص ' + periodCutTotals.cut + ' · الهالك ' + periodCutTotals.waste + ' · السجلات ' + periodCutTotals.entries },
-    { label: 'أيام العطلات الرسمية', value: String(periodHolidayCount) },
-  ], 'production-' + reportPeriod + '-' + reportDate);
-  const exportMachineImage = () => downloadDataImage('تقرير أداء الماكينات', 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to, [
-    ...periodMachineSummary.map((m) => ({ label: 'الماكينة ' + m.machineNumber, value: 'الإنتاج ' + m.totalQuantity + ' · المساحة ' + m.totalSquareMeters.toFixed(2) + ' م² · السجلات ' + m.entriesCount + ' · ساعات التشغيل ' + m.operatingHours + ' · التوقف ' + m.downtimeMinutes + ' دقيقة' })),
-    ...periodShiftSummary.map((s) => ({ label: 'الوردية ' + s.shiftName, value: 'المستهدف ' + s.targetBunt + ' · متوسط البنط ' + (s.entriesCount ? (s.totalBunt / s.entriesCount).toFixed(2) : '0') + ' · الإجمالي ' + s.totalBunt })),
-    ...periodDowntimeSummary.map((d) => ({ label: 'سبب التوقف: ' + d.reasonName, value: d.minutes + ' دقيقة · عدد مرات التكرار ' + d.occurrences })),
-  ], 'machines-' + reportPeriod + '-' + reportDate);
+  const exportPeriodWorkbook = () => downloadWorkbook(
+    'تقرير الإنتاج ' + periodName, 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to,
+    [
+      { name: 'ملخص الفترة', rows: [
+        { 'المؤشر': 'إجمالي الإنتاج', 'القيمة': periodTotals.quantity },
+        { 'المؤشر': 'إجمالي البنط', 'القيمة': periodTotals.bunt },
+        { 'المؤشر': 'إجمالي المساحة م²', 'القيمة': periodTotals.squareMeters },
+        { 'المؤشر': 'عدد سجلات الإنتاج', 'القيمة': periodTotals.entries },
+        { 'المؤشر': 'عدد الطلبيات', 'القيمة': periodOrderTotals.count },
+        { 'المؤشر': 'عدد بنود الطلبيات', 'القيمة': periodOrderTotals.items },
+        { 'المؤشر': 'كمية الطلبيات', 'القيمة': periodOrderTotals.quantity },
+        { 'المؤشر': 'عدد التصميمات', 'القيمة': periodDesignCount },
+        { 'المؤشر': 'كمية القص', 'القيمة': periodCutTotals.cut },
+        { 'المؤشر': 'الهالك', 'القيمة': periodCutTotals.waste },
+        { 'المؤشر': 'أيام العطلات الرسمية', 'القيمة': periodHolidayCount }
+      ]},
+      { name: 'الإنتاج اليومي', rows: periodRows.map(row => ({ 'التاريخ': row.date, 'عدد السجلات': row.entriesCount, 'الإنتاج': row.totalQuantity, 'البنط': row.totalBunt, 'المساحة م²': row.totalSquareMeters })) }
+    ],
+    'production-' + reportPeriod + '-' + reportDate
+  );
+  const exportMachineWorkbook = () => downloadWorkbook(
+    'تقرير أداء الماكينات', 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to,
+    [
+      { name: 'الماكينات', rows: periodMachineSummary.map(m => ({ 'الماكينة': m.machineNumber, 'عدد السجلات': m.entriesCount, 'الإنتاج': m.totalQuantity, 'المساحة م²': m.totalSquareMeters, 'ساعات التشغيل': m.operatingHours, 'التوقف بالدقائق': m.downtimeMinutes })) },
+      { name: 'الورديات', rows: periodShiftSummary.map(s => ({ 'الوردية': s.shiftName, 'مدة الوردية': s.durationHours, 'المستهدف': s.targetBunt, 'عدد السجلات': s.entriesCount, 'متوسط البنط': s.entriesCount ? s.totalBunt / s.entriesCount : 0, 'إجمالي البنط': s.totalBunt, 'المساحة م²': s.totalSquareMeters })) },
+      { name: 'أسباب التوقف', rows: periodDowntimeSummary.map(d => ({ 'سبب التوقف': d.reasonName, 'الدقائق': d.minutes, 'عدد مرات التكرار': d.occurrences })) }
+    ],
+    'machines-' + reportPeriod + '-' + reportDate
+  );
   if (loading) return <LoadingRows cols={6} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
@@ -272,7 +306,7 @@ export function ReportsImportView() {
         <select value={reportPeriod} onChange={(e) => setReportPeriod(e.target.value as typeof reportPeriod)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="day">يومي</option><option value="week">أسبوعي</option><option value="month">شهري</option><option value="year">سنوي</option></select>
         <input type="date" value={reportDate} onChange={(e) => setReportDate(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"/>
         <span className="text-xs text-slate-500">{periodBounds.from} — {periodBounds.to}</span>
-        <button type="button" onClick={exportPeriodImage} className="mr-auto px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير ملخص الفترة صورة</button>
+        <button type="button" onClick={exportPeriodWorkbook} className="mr-auto px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير ملخص الفترة Excel</button>
       </div>}
 
       {tab === 'workers' && (
@@ -280,16 +314,16 @@ export function ReportsImportView() {
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div><h3 className="text-sm font-semibold">أفضل 10 نساجين — {periodName}</h3><p className="text-[11px] text-slate-500 mt-1">الترتيب حسب الكفاءة الإجمالية: مجموع البنط الفعلي ÷ مجموع البنط المستهدف لساعات التشغيل الفعلية والإضافي. ساعات التشغيل المدخلة فعلية بالفعل، لذلك لا نخصم التوقف منها مرة ثانية. لا تدخل السجلات غير المعتمدة في الحساب.</p></div>
-              <button type="button" onClick={() => exportWorkerImage('أفضل 10 نساجين ' + periodName, top10Weavers, 'top10-weavers')} className="inline-flex items-center gap-1 px-3 py-2 border border-teal-600 text-teal-700 rounded-md text-xs"><Download className="w-3 h-3"/>تصدير تقرير النساجين</button>
+              <button type="button" onClick={() => exportWorkerWorkbook('أفضل 10 نساجين ' + periodName, top10Weavers, 'top10-weavers')} className="inline-flex items-center gap-1 px-3 py-2 border border-teal-600 text-teal-700 rounded-md text-xs"><Download className="w-3 h-3"/>تصدير Excel للنساجين</button>
             </div>
             <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm border-collapse"><thead><tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500"><th className="px-4 py-3 whitespace-nowrap">الترتيب</th><th className="px-4 py-3 whitespace-nowrap">النساج</th><th className="px-4 py-3 whitespace-nowrap">إجمالي البنط</th><th className="px-4 py-3 whitespace-nowrap">المساحة م²</th><th className="px-4 py-3 whitespace-nowrap">المستهدف</th><th className="px-4 py-3 whitespace-nowrap">ساعات العمل</th><th className="px-4 py-3 whitespace-nowrap">الكفاءة</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">{top10Weavers.map((w,i)=><tr key={w.employeeId}><td className="py-2.5 px-4 font-mono">{i+1}</td><td className="py-2.5 px-4 font-semibold">{w.fullName}</td><td className="py-2.5 px-4 font-mono">{w.attributedBunt}</td><td className="py-2.5 px-4 font-mono">{w.attributedSquareMeters.toFixed(2)}</td><td className="py-2.5 px-4 font-mono">{w.targetQuantity}<div className="text-[9px] text-slate-500">{w.targetSource}</div></td><td className="py-2.5 px-4 font-mono">{w.totalHours}</td><td className="py-2.5 px-4 font-mono font-bold text-teal-700">{w.efficiency}%</td></tr>)}{top10Weavers.length===0&&<tr><td colSpan={7} className="p-4 text-center text-slate-500">لا توجد سجلات إنتاج للنساجين في الفترة المحددة.</td></tr>}</tbody></table></div>
           </section>
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"><div><h3 className="text-sm font-semibold">تقرير جميع النساجين — {periodName}</h3><p className="text-[11px] text-slate-500 mt-1">كل النساجين الذين لديهم إنتاج في الفترة المختارة، مرتبين بالكفاءة.</p></div><button type="button" onClick={() => exportWorkerImage('تقرير جميع النساجين ' + periodName, periodWeavers, 'all-weavers')} className="inline-flex items-center gap-1 px-3 py-2 border rounded-md text-xs"><Download className="w-3 h-3"/>تصدير صورة</button></div>
+            <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"><div><h3 className="text-sm font-semibold">تقرير جميع النساجين — {periodName}</h3><p className="text-[11px] text-slate-500 mt-1">كل النساجين الذين لديهم إنتاج في الفترة المختارة، مرتبين بالكفاءة.</p></div><button type="button" onClick={() => exportWorkerImage('تقرير جميع النساجين ' + periodName, periodWeavers, 'all-weavers')} className="inline-flex items-center gap-1 px-3 py-2 border rounded-md text-xs"><Download className="w-3 h-3"/>تصدير Excel</button></div>
             <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm border-collapse"><thead><tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500"><th className="px-4 py-3 whitespace-nowrap">النساج</th><th className="px-4 py-3 whitespace-nowrap">عدد الورديات</th><th className="px-4 py-3 whitespace-nowrap">الإنتاج</th><th className="px-4 py-3 whitespace-nowrap">المساحة م²</th><th className="px-4 py-3 whitespace-nowrap">المستهدف</th><th className="px-4 py-3 whitespace-nowrap">الساعات</th><th className="px-4 py-3 whitespace-nowrap">الكفاءة</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">{periodWeavers.map(w=><tr key={w.employeeId}><td className="py-2.5 px-4 font-semibold">{w.fullName}</td><td className="py-2.5 px-4 font-mono">{w.entriesCount}</td><td className="py-2.5 px-4 font-mono">{w.attributedBunt}</td><td className="py-2.5 px-4 font-mono">{w.attributedSquareMeters.toFixed(2)}</td><td className="py-2.5 px-4 font-mono">{w.targetQuantity}<div className="text-[9px] text-slate-500">{w.targetSource}</div></td><td className="py-2.5 px-4 font-mono">{w.totalHours}</td><td className="py-2.5 px-4 font-mono font-bold text-teal-700">{w.efficiency}%</td></tr>)}{periodWeavers.length===0&&<tr><td colSpan={7} className="p-4 text-center text-slate-500">لا توجد سجلات للنساجين في الفترة المحددة.</td></tr>}</tbody></table></div>
           </section>
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold">تقرير المساعدين — {periodName}</h3><p className="text-[11px] text-slate-500 mt-1">قائمة مستقلة للمساعدين، دون خلطها بترتيب النساجين.</p></div><button type="button" onClick={() => exportWorkerImage('تقرير المساعدين ' + periodName, periodAssistants, 'assistants')} className="inline-flex items-center gap-1 px-3 py-2 border border-slate-300 rounded-md text-xs"><Download className="w-3 h-3"/>تصدير تقرير المساعدين</button></div>
+            <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold">تقرير المساعدين — {periodName}</h3><p className="text-[11px] text-slate-500 mt-1">قائمة مستقلة للمساعدين، دون خلطها بترتيب النساجين.</p></div><button type="button" onClick={() => exportWorkerImage('تقرير المساعدين ' + periodName, periodAssistants, 'assistants')} className="inline-flex items-center gap-1 px-3 py-2 border border-slate-300 rounded-md text-xs"><Download className="w-3 h-3"/>تصدير Excel للمساعدين</button></div>
             <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-right text-sm border-collapse"><thead><tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500"><th className="px-4 py-3 whitespace-nowrap">المساعد</th><th className="px-4 py-3 whitespace-nowrap">السجلات</th><th className="px-4 py-3 whitespace-nowrap">الإنتاج المنسوب</th><th className="px-4 py-3 whitespace-nowrap">المستهدف</th><th className="px-4 py-3 whitespace-nowrap">ساعات العمل</th><th className="px-4 py-3 whitespace-nowrap">الكفاءة</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">{periodAssistants.map(w=><tr key={w.employeeId}><td className="py-2.5 px-4 font-semibold">{w.fullName}</td><td className="py-2.5 px-4 font-mono">{w.entriesCount}</td><td className="py-2.5 px-4 font-mono">{w.attributedQuantity}</td><td className="py-2.5 px-4 font-mono">{w.targetQuantity}<div className="text-[9px] text-slate-500">{w.targetSource}</div></td><td className="py-2.5 px-4 font-mono">{w.totalHours}</td><td className="py-2.5 px-4 font-mono">{w.efficiency}%</td></tr>)}{periodAssistants.length===0&&<tr><td colSpan={6} className="p-4 text-center text-slate-500">لا توجد سجلات للمساعدين في الفترة المحددة.</td></tr>}</tbody></table></div>
           </section>
         </div>
@@ -299,7 +333,7 @@ export function ReportsImportView() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
-              <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-sm font-semibold">إنتاج كل ماكينة</h3><p className="mt-1 text-xs text-slate-500">ملخص الإنتاج وساعات التشغيل والتوقف خلال الفترة المحددة</p></div><button type="button" onClick={exportMachineImage} className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"><Download className="h-4 w-4"/>تصدير التقرير بالكامل</button></div>
+              <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-sm font-semibold">إنتاج كل ماكينة</h3><p className="mt-1 text-xs text-slate-500">ملخص الإنتاج وساعات التشغيل والتوقف خلال الفترة المحددة</p></div><button type="button" onClick={exportMachineWorkbook} className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"><Download className="h-4 w-4"/>تصدير Excel للماكينات والورديات</button></div>
             </div>
             <table className="w-full min-w-[680px] text-right text-sm border-collapse">
               <thead>
@@ -375,7 +409,7 @@ export function ReportsImportView() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><h3 className="text-sm font-semibold">مقارنة مساحة كل بند مطلوب بالإنتاج الفعلي</h3><p className="text-[11px] text-slate-500">المساحة المطلوبة من مقاس وكمية الطلبية، والمساحة المنتجة من البنط عند ربط سجل الإنتاج بملف قصة.</p></div>
-            <button type="button" onClick={exportOrderItemImage} className="inline-flex items-center gap-2 px-3 py-2 border rounded-md text-xs"><Download className="w-3.5 h-3.5" />تصدير المقارنة</button>
+            <button type="button" onClick={exportOrderItemWorkbook} className="inline-flex items-center gap-2 px-3 py-2 border rounded-md text-xs"><Download className="w-3.5 h-3.5" />تصدير المقارنة</button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">المساحة المطلوبة</div><strong className="text-lg">{orderItemTotals.target.toFixed(2)} م²</strong></div>
