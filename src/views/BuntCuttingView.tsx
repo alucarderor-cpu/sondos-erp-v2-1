@@ -19,11 +19,18 @@ interface BuntPayload {
     formulaFactor: number;
     quantityProduced: number;
     calculatedBunt: number;
+    calculatedSquareMeters: number;
+    squareMetersPerBunt: number | null;
+    storyFileName: string;
+    operatingGear: number | null;
+    drawingGear: number | null;
+    pickRatio: number | null;
+    reedSpec: string;
     status: string;
     reviewNotes: string;
   }>;
-  productionEntries: Array<{ id: number; entryNumber: string; productionDate: string; quantityProduced: number; orderItemId: number | null }>;
-  orderItems: Array<{ id: number; productName: string; buntPerUnit: number }>;
+  productionEntries: Array<{ id: number; entryNumber: string; productionDate: string; quantityProduced: number; orderItemId: number | null; squareMetersPerBunt: number | null; storyFileName: string; drawingGear: number | null; operatingGear: number | null }>;
+  orderItems: Array<{ id: number; productName: string; buntPerUnit: number; widthCm?: number; lengthCm?: number }>;
 }
 
 export function BuntView() {
@@ -62,6 +69,8 @@ export function BuntView() {
     load();
   }, []);
 
+  const selectedProduction = data?.productionEntries.find(row => String(row.id) === productionEntryId);
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -98,7 +107,7 @@ export function BuntView() {
     <div className="space-y-6">
       <PageHeader
         title="حسابات البنط"
-        subtitle="البنط هو كمية الإنتاج نفسها؛ المراجعة والاعتماد يحفظان نفس العدد دون ضربه في معامل أو تقسيمه على أفراد الطاقم."
+        subtitle="البنط هو كمية الإنتاج نفسها. عند ربط الوردية بملف قصة، نحسب المساحة بمعامل الملف: (1000 ÷ مسنن الرسم) × 10 × 8 ÷ 100."
         action={
           hasPermission('bunt.create') && (
             <button
@@ -129,10 +138,15 @@ export function BuntView() {
             >
               {data.productionEntries.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.entryNumber} ({p.productionDate} · {p.quantityProduced})
+                  {p.entryNumber} ({p.productionDate} · {p.quantityProduced} بنط)
                 </option>
               ))}
             </select>
+          </div>
+          <div className="md:col-span-2 rounded-lg border p-3 bg-slate-50 dark:bg-slate-800">
+            {selectedProduction?.squareMetersPerBunt ? (
+              <div className="text-teal-800 dark:text-teal-300">القصة: {selectedProduction.storyFileName} · المسنن التشغيلي {selectedProduction.operatingGear} · مسنن الرسم {selectedProduction.drawingGear}<div className="mt-1 font-semibold">المساحة المحسوبة: {(selectedProduction.quantityProduced * selectedProduction.squareMetersPerBunt).toFixed(2)} م²</div></div>
+            ) : <div className="text-amber-700 dark:text-amber-400">سجل الإنتاج المختار غير مرتبط بملف قصة؛ سيتم حفظ البنط فقط دون إظهار مساحة غير مؤكدة.</div>}
           </div>
           <div>
             <label className="block text-slate-600 dark:text-slate-400 mb-1">بند الطلبية (المعادلة)</label>
@@ -178,6 +192,8 @@ export function BuntView() {
                 <th className="py-2.5 px-4">بيانات بند الطلبية</th>
                 <th className="py-2.5 px-4">بنط الإنتاج</th>
                 <th className="py-2.5 px-4">إجمالي البنط</th>
+                <th className="py-2.5 px-4">المساحة م²</th>
+                <th className="py-2.5 px-4">معامل م²/بنط</th>
                 <th className="py-2.5 px-4">الحالة</th>
                 <th className="py-2.5 px-4">اعتماد الدالة</th>
               </tr>
@@ -197,6 +213,8 @@ export function BuntView() {
                   <td className="py-3 px-4 font-mono tabular-nums font-bold text-teal-700 dark:text-teal-400">
                     {b.calculatedBunt}
                   </td>
+                  <td className="py-3 px-4 font-mono tabular-nums">{b.calculatedSquareMeters > 0 ? b.calculatedSquareMeters.toFixed(2) : '—'}</td>
+                  <td className="py-3 px-4 font-mono tabular-nums">{b.squareMetersPerBunt ? b.squareMetersPerBunt.toFixed(4) : '—'}</td>
                   <td className="py-3 px-4">
                     <StatusLabel status={b.status} />
                   </td>
