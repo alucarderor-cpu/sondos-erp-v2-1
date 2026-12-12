@@ -19,12 +19,15 @@ interface DesignRow {
   mimeType: string;
   status: string;
   linkedCustomerId?: number | null;
+  sizeOptions: string;
 }
 
 export function DesignsView() {
   const { hasPermission } = useAuth();
   const [designs, setDesigns] = useState<DesignRow[]>([]);
+  const [customers, setCustomers] = useState<Array<{ id: number; nameAr: string; code: string }>>([]);
   const [colorPresets, setColorPresets] = useState<string[]>(DESIGN_COLOR_PRESETS);
+  const [sizePresets, setSizePresets] = useState<Array<{ value: string; label: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -34,6 +37,8 @@ export function DesignsView() {
   const [description, setDescription] = useState('');
   const [colors, setColors] = useState('');
   const [drawingGear, setDrawingGear] = useState('');
+  const [linkedCustomerId, setLinkedCustomerId] = useState('');
+  const [sizeOptions, setSizeOptions] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -41,10 +46,19 @@ export function DesignsView() {
     try {
       setLoading(true);
       setError(null);
-      const [designRows, definitions] = await Promise.all([apiFetch<DesignRow[]>('/api/designs'), apiFetch<Array<{ category: string; nameAr: string; isActive: boolean }>>('/api/definitions')]);
+      const [designRows, definitions, customerRows] = await Promise.all([
+        apiFetch<DesignRow[]>('/api/designs'),
+        apiFetch<Array<{ category: string; code: string; nameAr: string; isActive: boolean }>>('/api/definitions'),
+        apiFetch<Array<{ id: number; nameAr: string; code: string }>>('/api/customers'),
+      ]);
       setDesigns(designRows);
+      setCustomers(customerRows);
       const activeColors = definitions.filter(row => row.category === 'color' && row.isActive).map(row => row.nameAr);
       setColorPresets(activeColors.length ? activeColors : DESIGN_COLOR_PRESETS);
+      setSizePresets(definitions.filter(row => row.isActive && ['roll_size', 'carpet_size'].includes(row.category)).map(row => ({
+        value: (row.category === 'roll_size' ? 'roll:' + row.code : 'carpet:' + row.code.toLowerCase().replace(/[×*]/g, 'x')),
+        label: row.category === 'roll_size' ? 'رول ' + row.code + ' سم' : row.nameAr,
+      })));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل مكتبة التصميمات');
     } finally {
@@ -55,12 +69,12 @@ export function DesignsView() {
   useEffect(() => { load(); }, []);
 
   const openCreate = () => {
-    setEditing(null); setDesignCode(''); setNameAr(''); setDescription(''); setColors(''); setDrawingGear(''); setFile(null); setShowForm(true);
+    setEditing(null); setDesignCode(''); setNameAr(''); setDescription(''); setColors(''); setDrawingGear(''); setLinkedCustomerId(''); setSizeOptions(''); setFile(null); setShowForm(true);
   };
 
   const openEdit = (design: DesignRow) => {
     setEditing(design); setDesignCode(design.designCode); setNameAr(design.nameAr);
-    setDescription(design.description || ''); setColors(design.colors || ''); setDrawingGear(design.drawingGear || ''); setFile(null); setShowForm(true);
+    setDescription(design.description || ''); setColors(design.colors || ''); setDrawingGear(design.drawingGear || ''); setLinkedCustomerId(design.linkedCustomerId ? String(design.linkedCustomerId) : ''); setSizeOptions(design.sizeOptions || ''); setFile(null); setShowForm(true);
   };
 
   const readFile = (selected: File): Promise<string> => new Promise((resolve, reject) => {
@@ -74,7 +88,7 @@ export function DesignsView() {
     event.preventDefault();
     try {
       setSaving(true); setError(null);
-      const payload: Record<string, unknown> = { designCode, nameAr, description, colors, drawingGear };
+      const payload: Record<string, unknown> = { designCode, nameAr, description, colors, drawingGear, linkedCustomerId: linkedCustomerId ? Number(linkedCustomerId) : null, sizeOptions };
       if (file) {
         if (file.size > 10 * 1024 * 1024) throw new Error('حجم الملف يجب ألا يتجاوز 10 ميجابايت');
         payload.fileName = file.name;
@@ -112,8 +126,25 @@ export function DesignsView() {
           <label className="space-y-1">كود التصميم<input required value={designCode} onChange={e => setDesignCode(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
           <label className="space-y-1">اسم التصميم<input required value={nameAr} onChange={e => setNameAr(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
           <label className="space-y-1">الوصف<input value={description} onChange={e => setDescription(e.target.value)} className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
-          <label className="space-y-1 md:col-span-3">ألوان التصميم (يمكن اختيار أكثر من لون)<select multiple size={6} value={splitDesignColors(colors)} onChange={e=>setColors(Array.from(e.currentTarget.selectedOptions).map(option=>option.value).join("||"))} className="w-full border rounded-md bg-transparent px-3 py-2">{Array.from(new Set([...splitDesignColors(colors), ...DESIGN_COLOR_PRESETS])).map(color=><option key={color} value={color}>{color}</option>)}</select><span className="text-[10px] text-slate-500">استخدم Ctrl لاختيار أكثر من لون على الكمبيوتر.</span></label>
-          <label className="space-y-1 md:col-span-3">مسنن الرسم<input value={drawingGear} onChange={e=>setDrawingGear(e.target.value)} placeholder="أدخل مسنن الرسم" className="w-full border rounded-md bg-transparent px-3 py-2" /></label>
+          <label className="space-y-1 md:col-span-3">العميل التابع له التصميم
+            <select value={linkedCustomerId} onChange={e=>setLinkedCustomerId(e.target.value)} className="w-full border rounded-md bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 px-3 py-2">
+              <option value="">غير محدد — يحدد عند أول ربط بطلبية</option>
+              {customers.map(customer=><option key={customer.id} value={customer.id}>{customer.code} — {customer.nameAr}</option>)}
+            </select>
+          </label>
+          <label className="space-y-1 md:col-span-3">ألوان التصميم (يمكن اختيار أكثر من لون)
+            <select multiple size={6} value={splitDesignColors(colors)} onChange={e=>setColors(Array.from(e.currentTarget.selectedOptions).map(option=>option.value).join("||"))} className="w-full border rounded-md bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 px-3 py-2">
+              {Array.from(new Set([...splitDesignColors(colors), ...colorPresets])).map(color=><option key={color} value={color}>{color}</option>)}
+            </select>
+            <span className="text-[10px] text-slate-500">استخدم Ctrl لاختيار أكثر من لون.</span>
+          </label>
+          <label className="space-y-1 md:col-span-3">مقاسات التصميم (اختر سجاد و/أو رول)
+            <select multiple size={8} value={sizeOptions.split("||").filter(Boolean)} onChange={e=>setSizeOptions(Array.from(e.currentTarget.selectedOptions).map(option=>option.value).join("||"))} className="w-full border rounded-md bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 px-3 py-2">
+              {sizePresets.map(size=><option key={size.value} value={size.value}>{size.label}</option>)}
+            </select>
+            <span className="text-[10px] text-slate-500">اختيار المقاسات هنا يحفظها مع التصميم للرجوع إليها عند تجهيز الطلبيات.</span>
+          </label>
+          <label className="space-y-1 md:col-span-3">مسنن الرسم<input value={drawingGear} onChange={e=>setDrawingGear(e.target.value)} placeholder="أدخل مسنن الرسم" className="w-full border rounded-md bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 px-3 py-2" /></label>
         </div>
         <label className="block text-xs space-y-1">
           {editing ? 'استبدال ملف التصميم (اختياري)' : 'ملف التصميم'}
@@ -148,6 +179,8 @@ export function DesignsView() {
                 {design.description && <p className="text-xs text-slate-500">{design.description}</p>}
                 {design.colors && <p className="text-xs text-indigo-700 dark:text-indigo-300">الألوان: {design.colors}</p>}
                 {design.drawingGear && <p className="text-xs text-slate-600 dark:text-slate-300">مسنن الرسم: {design.drawingGear}</p>}
+                {design.linkedCustomerId && <p className="text-xs text-slate-600 dark:text-slate-300">العميل: {customers.find(customer => customer.id === design.linkedCustomerId)?.nameAr || 'مرتبط بعميل'}</p>}
+                {design.sizeOptions && <p className="text-xs text-slate-600 dark:text-slate-300">المقاسات: {design.sizeOptions.split('||').map(value => { const [type, size] = value.split(':'); return type === 'roll' ? 'رول ' + size : size?.replace('x', '×'); }).join('، ')}</p>}
                 {design.fileName && <p className="flex items-center gap-1.5 text-[11px] text-slate-500"><FileText className="w-3.5 h-3.5" />{design.fileName}</p>}
                 <p className="text-[11px] text-slate-500">{design.linkedCustomerId ? 'مرتبط بعميل وبيُسمح بإعادة استخدامه في طلبياته فقط' : 'لم يرتبط بعميل بعد'}</p>
                 {hasPermission('orders.update') && <button type="button" onClick={() => openEdit(design)} className="inline-flex items-center gap-1.5 text-xs text-teal-700 hover:underline"><Pencil className="w-3.5 h-3.5" /> تعديل التصميم</button>}
