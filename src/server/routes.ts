@@ -1715,13 +1715,30 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
     });
     const existing = await db.select({ id: orderStories.id }).from(orderStories).where(inArray(orderStories.storyKey, normalizedRows.map((r) => r.storyKey)));
     if (existing.length) return res.status(409).json({ error: 'تم استيراد هذا الملف أو بعض صفوفه من قبل؛ لم نكرر السجلات.' });
+    const codes = [...new Set(normalizedRows.map((row) => row.designCode).filter(Boolean))];
+    const matchedDesigns = codes.length ? await db.select().from(designs).where(inArray(designs.designCode, codes)) : [];
+    const designMap = new Map(matchedDesigns.map((design) => [design.designCode.toLowerCase(), design]));
+    const rowsWithDesigns = normalizedRows.map((row) => ({ ...row, designId: designMap.get(row.designCode.toLowerCase())?.id ?? null }));
+    if (selectedOrderId) {
+      const [selectedOrder] = await db.select().from(orders).where(eq(orders.id, selectedOrderId));
+      for (const designId of [...new Set(rowsWithDesigns.map((row) => row.designId).filter((id): id is number => id !== null))]) {
+        await assertDesignCustomer(db, designId, selectedOrder.customerId);
+      }
+    }
     const storagePath = await uploadStoryWorkbook(String(fileName), String(mimeType || 'application/octet-stream'), String(fileBase64));
-    const inserted = await db.insert(orderStories).values(normalizedRows.map((row) => ({
+    const inserted = await db.insert(orderStories).values(rowsWithDesigns.map((row) => ({
       ...row,
       storagePath,
       status: selectedOrderId ? 'linked' : 'unlinked',
       createdByUid: req.authContext!.uid,
     }))).returning();
+    if (selectedOrderId) {
+      const linkedDesignIds = [...new Set(rowsWithDesigns.map((row) => row.designId).filter((id): id is number => id !== null))];
+      const priorLinks = linkedDesignIds.length ? await db.select({ designId: orderDesigns.designId }).from(orderDesigns).where(and(eq(orderDesigns.orderId, selectedOrderId), inArray(orderDesigns.designId, linkedDesignIds))) : [];
+      const alreadyLinked = new Set(priorLinks.map((link) => link.designId));
+      const newLinks = linkedDesignIds.filter((id) => !alreadyLinked.has(id)).map((designId) => ({ orderId: selectedOrderId, designId, linkedByUid: req.authContext!.uid }));
+      if (newLinks.length) await db.insert(orderDesigns).values(newLinks);
+    }
     await writeAuditLog({
       actorUid: req.authContext!.uid,
       actorEmail: req.authContext!.email,
