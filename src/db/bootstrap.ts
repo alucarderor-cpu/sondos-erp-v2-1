@@ -519,6 +519,10 @@ INSERT INTO public.lookup_definitions (category, code, name_ar) VALUES
 ('carpet_size', '300x500', '300 × 500 سم'),
 ('carpet_size', '400x600', '400 × 600 سم')
 ON CONFLICT (category, code) DO NOTHING;
+ALTER TABLE public.order_stories ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.order_stories FROM anon, authenticated;
+ALTER TABLE public.lookup_definitions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.lookup_definitions FROM anon, authenticated;
 CREATE TABLE IF NOT EXISTS public.order_designs (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   order_id INTEGER NOT NULL REFERENCES public.orders(id),
