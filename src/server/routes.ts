@@ -2688,7 +2688,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         // One full entry output is credited to every listed crew member.
         quantity: Number(entry.quantityProduced || 0),
         targetQuantity: Number(targetQuantity.toFixed(2)),
-        targetSource: machineTargetRate > 0 ? 'مستهدف الماكينة' : shiftTarget > 0 && Number(shift?.durationHours || 0) > 0 ? 'مستهدف الوردية' : 'لا يوجد مستهدف',
+        targetSource: shiftTarget > 0 && Number(shift?.durationHours || 0) > 0 ? 'مستهدف الوردية حسب ساعات العامل' : 'لا يوجد مستهدف',
         bunt: Number(entry.quantityProduced || 0),
         squareMeters: Number((Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0)).toFixed(3)),
       }];
