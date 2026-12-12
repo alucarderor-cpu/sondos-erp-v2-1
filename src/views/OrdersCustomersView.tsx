@@ -326,7 +326,7 @@ export function OrdersView() {
       const customerName=cell(5,0), dateText=cell(0,13), extNo=cell(5,10);if(extNo&&orders.some(o=>o.customerName.trim().toLowerCase()===customerName.toLowerCase()&&o.notes.includes('رقم الطلب الخارجي: '+extNo)))throw new Error('يبدو أن هذه الطلبية مستوردة من قبل لنفس العميل ورقم الطلب. راجع قائمة الطلبيات قبل إعادة الاستيراد.');let date=new Date().toISOString().slice(0,10);
       const dm=dateText.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);if(dm)date=dm[3]+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0');else if(dateText){const d=new Date(dateText);if(!Number.isNaN(d.getTime()))date=d.toISOString().slice(0,10);}
       const lines:SheetOrderLine[]=[];
-      for(let r=0;r<matrix.length;r++){const m=cell(r,0).match(/^التصميم\s*:\s*(.*)$/i);if(!m)continue;const code=m[1].trim(),headers=matrix[r+1]||[];
+      for(let r=0;r<matrix.length;r++){const m=cell(r,0).match(/^التصميم\s*:\s*(.*)$/i);if(!m)continue;const code=m[1].trim(),headers=matrix[r+1]||[],design=designs.find(d=>d.designCode.trim().toLowerCase()===code.toLowerCase());
         let previousColor='';
         for(let cr=r+2;cr<matrix.length;cr++){const first=cell(cr,0),rawColor=cell(cr,1);if(/^التصميم\s*:/i.test(first)||/إجمالي القطع|إجمالي المتر/i.test(rawColor))break;
           const color=rawColor||previousColor;
@@ -338,7 +338,7 @@ export function OrdersView() {
             else if(carpet)quantities['carpet:'+Number(carpet[1])+'x'+Number(carpet[2])]=qty;
           }
           if(color)previousColor=color;
-          if(color&&Object.keys(quantities).length)lines.push({id:'import-'+r+'-'+cr,designId:'',designCode:code,color,quantities});
+          if(color&&Object.keys(quantities).length)lines.push({id:'import-'+r+'-'+cr,designId:design?String(design.id):'',designCode:code,color,quantities});
         }
       }
       if(!lines.length)throw new Error('لم أجد صفوف ألوان بها كميات.');
