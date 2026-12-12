@@ -216,6 +216,37 @@ export const designs = pgTable('designs', {
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });
 
+export const orderStories = pgTable('order_stories', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  storyKey: text('story_key').notNull().unique(),
+  fileName: text('file_name').notNull(),
+  storagePath: text('storage_path').notNull(),
+  sheetName: text('sheet_name').notNull().default(''),
+  storyName: text('story_name').notNull().default(''),
+  machineId: integer('machine_id').references(() => machines.id).notNull(),
+  orderId: integer('order_id').references(() => orders.id),
+  orderItemId: integer('order_item_id').references(() => orderItems.id),
+  designId: bigint('design_id', { mode: 'number' }).references(() => designs.id),
+  drawingCode: text('drawing_code').notNull().default(''),
+  designCode: text('design_code').notNull().default(''),
+  colorCode: text('color_code').notNull().default(''),
+  colorName: text('color_name').notNull().default(''),
+  operatingGear: numeric('operating_gear', { mode: 'number' }),
+  drawingGear: numeric('drawing_gear', { mode: 'number' }),
+  pickRatio: numeric('pick_ratio', { mode: 'number' }),
+  sourceCount: doublePrecision('source_count').notNull().default(0),
+  adjustedCount: doublePrecision('adjusted_count').notNull().default(0),
+  cmValue: doublePrecision('cm_value').notNull().default(0),
+  picksValue: doublePrecision('picks_value').notNull().default(0),
+  cutbar1: doublePrecision('cutbar_1').notNull().default(0),
+  cutbar2: doublePrecision('cutbar_2').notNull().default(0),
+  sourceRow: integer('source_row').notNull(),
+  status: text('status').notNull().default('unlinked'),
+  rawPayload: jsonb('raw_payload'),
+  createdByUid: text('created_by_uid').default('system'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
 export const orderDesigns = pgTable('order_designs', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   orderId: integer('order_id').notNull().references(() => orders.id),
