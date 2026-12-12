@@ -169,6 +169,7 @@ export const ERP_MODULES: NavModuleMeta[] = [
   { key: 'dashboard', labelAr: 'لوحة التحكم', groupAr: 'النظرة العامة', requiredPermission: 'dashboard.view' },
   { key: 'orders', labelAr: 'الطلبيات', groupAr: 'المبيعات والتخطيط', requiredPermission: 'orders.view' },
   { key: 'designs', labelAr: 'التصميمات', groupAr: 'المبيعات والتخطيط', requiredPermission: 'orders.view' },
+  { key: 'definitions', labelAr: 'القوائم والتعريفات', groupAr: 'المبيعات والتخطيط', requiredPermission: 'orders.view' },
   { key: 'customers', labelAr: 'العملاء', groupAr: 'المبيعات والتخطيط', requiredPermission: 'customers.view' },
   { key: 'production', labelAr: 'الإنتاج والنسج', groupAr: 'التشغيل والإنتاج', requiredPermission: 'production.view' },
   { key: 'bunt', labelAr: 'حسابات البنط', groupAr: 'التشغيل والإنتاج', requiredPermission: 'bunt.view' },
