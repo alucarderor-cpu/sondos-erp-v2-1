@@ -241,7 +241,7 @@ export function OrdersView() {
   const previewAreaM2 = Number(((widthCm * lengthCm) / 10000).toFixed(4));
   const previewOrderTotalQuantity = orderedQty + additionalItems.reduce((sum, item) => sum + Number(item.orderedQty || 0), 0);
   const previewOrderTotalAreaM2 = previewAreaM2 * orderedQty + additionalItems.reduce((sum, item) => sum + (Number(item.widthCm || 0) * Number(item.lengthCm || 0) / 10000) * Number(item.orderedQty || 0), 0);
-  const previewOrderTotalBunt = (widthCm * lengthCm * densityPicks * factor / 1000) * orderedQty + additionalItems.reduce((sum, item) => sum + (item.widthCm * item.lengthCm * item.densityPicks * item.customFormulaFactor / 1000) * item.orderedQty, 0);
+
 
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -344,9 +344,9 @@ export function OrdersView() {
           <h3 className="text-sm font-semibold">تعديل البند {editingItem.item.itemCode} — {editingItem.item.productName}</h3>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
             <label>اسم الصنف<input required value={itemDraft.productName} onChange={e => setItemDraft(p => ({...p, productName:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
-            <label>النوع<select value={itemDraft.carpetType} onChange={e => setItemDraft(p => ({...p, carpetType:e.target.value, widthCm:e.target.value==='رول'?60:200, lengthCm:e.target.value==='رول'?2500:300}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option>سجاد</option><option>رول</option><option>مشاية</option></select></label>
+            <label>النوع<select value={itemDraft.carpetType} onChange={e => setItemDraft(p => ({...p, carpetType:e.target.value, widthCm:e.target.value==='رول'?100:200, lengthCm:e.target.value==='رول'?2500:300}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option>سجاد</option><option>رول</option><option>مشاية</option></select></label>
             {itemDraft.carpetType === 'رول' ? <>
-              <label>عرض الرول<select value={itemDraft.widthCm} onChange={e=>setItemDraft(p=>({...p,widthCm:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent">{availableRollWidths.map(v=><option key={v} value={v}>رول {v}</option>)}</select></label>
+              <label>عرض الرول<select value={itemDraft.widthCm} onChange={e=>setItemDraft(p=>({...p,widthCm:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent">{availableRollWidths.map(v=><option key={v} value={v}>عرض {Number(v/100).toLocaleString('en-US')} متر</option>)}</select></label>
               <label>طول الرول (متر)<input type="number" min="1" step="0.5" required value={itemDraft.lengthCm/100} onChange={e=>setItemDraft(p=>({...p,lengthCm:Number(e.target.value)*100}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             </> : <label className="md:col-span-2">مقاس السجاد<select value={itemDraft.widthCm+'x'+itemDraft.lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);setItemDraft(p=>({...p,widthCm:w,lengthCm:l}));}} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent">{availableCarpetSizes.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></label>}
             <label>الكثافة<input type="number" min="1" required value={itemDraft.densityPicks} onChange={e => setItemDraft(p => ({...p, densityPicks:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
@@ -368,7 +368,7 @@ export function OrdersView() {
           className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4"
         >
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            إنشاء طلبية جديدة وإضافة التصميمات والألوان والمقاسات
+            إنشاء طلبية جديدة — بيانات العميل وبنود التصنيع
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
             <div>
@@ -441,7 +441,7 @@ export function OrdersView() {
               <label className="block text-slate-600 dark:text-slate-400 mb-1">النوع</label>
               <select
                 value={carpetType}
-                onChange={(e) => { const type=e.target.value; setCarpetType(type); if(type==='رول'){setWidthCm(60);setLengthCm(2500);} else {setWidthCm(200);setLengthCm(300);} }}
+                onChange={(e) => { const type=e.target.value; setCarpetType(type); if(type==='رول'){setWidthCm(100);setLengthCm(2500);} else {setWidthCm(200);setLengthCm(300);} }}
                 className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
               >
                 <option value="سجاد">سجاد</option>
@@ -477,7 +477,7 @@ export function OrdersView() {
               </div>
             </div>
             {carpetType === 'رول' ? <>
-              <div><label className="block text-slate-600 dark:text-slate-400 mb-1">عرض الرول</label><select value={widthCm} onChange={e=>setWidthCm(Number(e.target.value))} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableRollWidths.map(v=><option key={v} value={v}>رول {v}</option>)}</select></div>
+              <div><label className="block text-slate-600 dark:text-slate-400 mb-1">عرض الرول (متر)</label><select value={widthCm} onChange={e=>setWidthCm(Number(e.target.value))} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableRollWidths.map(v=><option key={v} value={v}>عرض {Number(v/100).toLocaleString('en-US')} متر</option>)}</select></div>
               <div><label className="block text-slate-600 dark:text-slate-400 mb-1">طول الرول (متر) — الافتراضي 25</label><input type="number" min="1" step="0.5" value={lengthCm/100} onChange={e=>setLengthCm(Number(e.target.value)*100)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"/></div>
             </> : <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">مقاس السجاد</label><select value={widthCm+'x'+lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);setWidthCm(w);setLengthCm(l);}} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableCarpetSizes.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></div>}
             <div>
@@ -505,6 +505,11 @@ export function OrdersView() {
             </div>
           </div>
 
+          <div className="rounded-lg border border-teal-200 dark:border-teal-900 bg-teal-50/60 dark:bg-teal-950/20 p-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div><div className="text-slate-500">مقاس البند الأول</div><strong className="font-mono">{carpetType === 'رول' ? (widthCm / 100).toFixed(2) + ' × ' + (lengthCm / 100).toFixed(2) + ' متر' : widthCm + ' × ' + lengthCm + ' سم'}</strong></div>
+            <div><div className="text-slate-500">مساحة الوحدة</div><strong className="font-mono">{previewAreaM2.toFixed(2)} م²</strong></div>
+            <div><div className="text-slate-500">إجمالي مساحة البند الأول</div><strong className="font-mono">{(previewAreaM2 * orderedQty).toFixed(2)} م²</strong></div>
+          </div>
           {additionalItems.map((item, index) => (
             <div key={index} className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between">
@@ -526,7 +531,7 @@ export function OrdersView() {
                 </div>
                 <div>
                   <label className="block text-slate-600 dark:text-slate-400 mb-1">النوع</label>
-                  <select value={item.carpetType} onChange={(e) => updateAdditionalItem(index, { carpetType: e.target.value, widthCm:e.target.value==='رول'?60:200, lengthCm:e.target.value==='رول'?2500:300 })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
+                  <select value={item.carpetType} onChange={(e) => updateAdditionalItem(index, { carpetType: e.target.value, widthCm:e.target.value==='رول'?100:200, lengthCm:e.target.value==='رول'?2500:300 })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
                     <option value="سجاد">سجاد</option><option value="رول">رول</option><option value="مشاية">مشاية</option>
                   </select>
                 </div>
@@ -535,14 +540,18 @@ export function OrdersView() {
                   <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الوحدة</label><select value={item.unit} onChange={(e) => updateAdditionalItem(index, { unit: e.target.value })} className="w-full px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="قطعة">قطعة</option><option value="متر">متر</option></select></div>
                 </div>
                 {item.carpetType === 'رول' ? <>
-                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">عرض الرول</label><select value={item.widthCm} onChange={e=>updateAdditionalItem(index,{widthCm:Number(e.target.value)})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableRollWidths.map(v=><option key={v} value={v}>رول {v}</option>)}</select></div>
+                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">عرض الرول (متر)</label><select value={item.widthCm} onChange={e=>updateAdditionalItem(index,{widthCm:Number(e.target.value)})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableRollWidths.map(v=><option key={v} value={v}>عرض {Number(v/100).toLocaleString('en-US')} متر</option>)}</select></div>
                   <div><label className="block text-slate-600 dark:text-slate-400 mb-1">طول الرول (متر)</label><input type="number" min="1" step="0.5" value={item.lengthCm/100} onChange={e=>updateAdditionalItem(index,{lengthCm:Number(e.target.value)*100})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
                 </> : <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">مقاس السجاد</label><select value={item.widthCm+'x'+item.lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);updateAdditionalItem(index,{widthCm:w,lengthCm:l});}} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableCarpetSizes.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></div>}
                 <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الكثافة (فتلة/بيك)</label><input type="number" min="1" required value={item.densityPicks} onChange={(e) => updateAdditionalItem(index, { densityPicks: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
                 <div><label className="block text-slate-600 dark:text-slate-400 mb-1">معامل المعادلة</label><input type="number" min="0.00001" step="0.00001" required value={item.customFormulaFactor} onChange={(e) => updateAdditionalItem(index, { customFormulaFactor: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
                 <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">لون الطلبية</label><select value={item.colors} disabled={Boolean(item.designId)} onChange={e=>updateAdditionalItem(index,{colors:e.target.value})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="">اختر اللون</option>{item.colors && !availableColors.includes(item.colors) && <option value={item.colors}>{item.colors} (محفوظ)</option>}{availableColors.map(color=><option key={color} value={color}>{color}</option>)}</select></div>
               </div>
-              <p className="text-[11px] text-teal-700 dark:text-teal-400">البنط المحسوب للوحدة: {Number(((item.widthCm * item.lengthCm * item.densityPicks * item.customFormulaFactor) / 1000).toFixed(4))} بنط / {item.unit}</p>
+              <div className="rounded-md bg-slate-50 dark:bg-slate-800 p-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                <div><span className="text-slate-500">المقاس: </span><strong>{item.carpetType === 'رول' ? (item.widthCm / 100).toFixed(2) + ' × ' + (item.lengthCm / 100).toFixed(2) + ' متر' : item.widthCm + ' × ' + item.lengthCm + ' سم'}</strong></div>
+                <div><span className="text-slate-500">مساحة الوحدة: </span><strong>{(item.widthCm * item.lengthCm / 10000).toFixed(2)} م²</strong></div>
+                <div><span className="text-slate-500">إجمالي مساحة البند: </span><strong>{(item.widthCm * item.lengthCm / 10000 * item.orderedQty).toFixed(2)} م²</strong></div>
+              </div>
             </div>
           ))}
           <div className="flex justify-start">
@@ -555,7 +564,7 @@ export function OrdersView() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
             <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">إجمالي الكميات في الطلبية</div><strong className="text-lg font-mono">{previewOrderTotalQuantity.toLocaleString('en-US')}</strong></div>
             <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">إجمالي المساحة المطلوبة</div><strong className="text-lg font-mono text-teal-700 dark:text-teal-400">{previewOrderTotalAreaM2.toFixed(2)} م²</strong><div className="text-[10px] text-slate-500">مساحة البند الرئيسي للوحدة: {previewAreaM2.toFixed(2)} م²</div></div>
-            <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">إجمالي البنط التقديري</div><strong className="text-lg font-mono">{previewOrderTotalBunt.toFixed(2)} بنط</strong><div className="text-[10px] text-slate-500">وفق معامل البنط المحدد لكل بند</div></div>
+            <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">عدد بنود الطلبية</div><strong className="text-lg font-mono">{1 + additionalItems.length}</strong><div className="text-[10px] text-slate-500">كل بند له تصميمه ولونه ومقاسه وكمية مستقلة</div></div>
             </div>
             <div className="flex items-center gap-2">
               <button
