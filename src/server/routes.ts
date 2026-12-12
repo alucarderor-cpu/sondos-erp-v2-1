@@ -396,7 +396,11 @@ apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'),
     if (nextCustomerId) {
       const [customer] = await db.select({ id: customers.id }).from(customers).where(eq(customers.id, nextCustomerId));
       if (!customer) return res.status(400).json({ error: 'العميل المحدد للتصميم غير موجود' });
-      await assertDesignCustomer(db, id, nextCustomerId);
+      const linkedOrderCustomers = await db.select({ customerId: orders.customerId }).from(orderDesigns)
+        .innerJoin(orders, eq(orderDesigns.orderId, orders.id)).where(eq(orderDesigns.designId, id));
+      if (linkedOrderCustomers.some((link: { customerId: number }) => Number(link.customerId) !== nextCustomerId)) {
+        return res.status(409).json({ error: 'لا يمكن تغيير عميل التصميم بعد ربطه بطلبية لعميل آخر.' });
+      }
     }
     const [updated] = await db.update(designs).set({
       designCode: designCode !== undefined ? String(designCode).trim() : existing.designCode,
