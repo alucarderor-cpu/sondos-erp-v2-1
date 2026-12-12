@@ -6,10 +6,9 @@ import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { EmptyState, ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
 
-const ROLL_WIDTH_PRESETS = [60, 80, 100, 120, 150, 40, 50, 70, 90, 110, 130, 140, 160, 180, 200, 240, 300, 320, 350, 400];
-const DESIGN_COLOR_PRESETS = ['بيج * بيج', 'بيج * رصاصي', 'بيج * تركواز', 'بيج * كحلي', 'بيج * احمر', 'بيج * بني', 'رصاصي * رصاصي', 'رصاصي * كحلي', 'رصاصي * تركواز', 'ذهبي * بني', 'ذهبي * رصاصي', 'رصاصي * مكس', 'بيج * ميكس'];
 const splitDesignColors = (value: string) => value.split('||').map((color) => color.trim()).filter(Boolean);
-const CARPET_SIZE_PRESETS = ['140x200', '160x220', '200x280', '240x325', '260x360', '133x190', '80x160', '80x240', '100x190', '100x290', '40x60', '50x80', '60x90', '60x120', '70x140', '80x120', '80x150', '80x200', '90x150', '100x150', '100x200', '120x170', '120x180', '120x200', '140x220', '150x200', '160x230', '170x240', '180x250', '200x300', '200x400', '240x340', '250x350', '300x400', '300x500', '400x600'];
+const COLOR_SWATCHES: Record<string, string> = { 'بيج':'#ead9b5', 'رصاصي':'#9ca3af', 'رمادي':'#9ca3af', 'تركواز':'#40b7b2', 'كحلي':'#243b64', 'أحمر':'#d9534f', 'احمر':'#d9534f', 'بني':'#8b5e3c', 'ذهبي':'#d4af37', 'أبيض':'#ffffff', 'ابيض':'#ffffff', 'أسود':'#333333', 'اسود':'#333333', 'أخضر':'#4f8a55', 'اخضر':'#4f8a55', 'أزرق':'#4385c5', 'ازرق':'#4385c5', 'وردي':'#e6a6b8', 'موف':'#9b82bd', 'برتقالي':'#e99542', 'مكس':'#b8b8b8', 'ميكس':'#b8b8b8' };
+const colorCellBackground = (value: string) => { const parts = value.split(/[|*×]/).map(v => v.trim()).filter(Boolean); const colors = parts.map(v => COLOR_SWATCHES[v] || '#dbe4e8'); if (!colors.length) return 'transparent'; if (colors.length === 1) return colors[0] + '55'; return `linear-gradient(90deg, ${colors[0]}66 0%, ${colors[0]}66 50%, ${colors[1]}66 50%, ${colors[1]}66 100%)`; };
 
 interface CustomerRow {
   id: number;
@@ -108,12 +107,9 @@ export function OrdersView() {
   const [savingItem, setSavingItem] = useState(false);
   const startEditingItem = (orderId: number, item: OrderItemRow) => { setEditingItem({ orderId, item }); setItemDraft({ productName: item.productName, carpetType: item.carpetType, widthCm: item.widthCm, lengthCm: item.lengthCm, densityPicks: item.densityPicks, customFormulaFactor: item.customFormulaFactor, orderedQty: item.orderedQty, unit: item.unit, notes: item.notes || '', colors: item.colors || '', designId: item.design ? String(item.design.id) : '' }); };
   const saveOrderItem = async (e: React.FormEvent) => { e.preventDefault(); if (!editingItem) return; try { setSavingItem(true); await apiFetch('/api/orders/' + editingItem.orderId + '/items/' + editingItem.item.id, { method: 'PATCH', body: JSON.stringify({ ...itemDraft, designId: itemDraft.designId ? Number(itemDraft.designId) : null }) }); setEditingItem(null); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر تعديل بند الطلبية'); } finally { setSavingItem(false); } };
-  const rollWidths = definitions.filter(row => row.category === 'roll_size').map(row => Number(row.code)).filter(Number.isFinite);
-  const carpetSizes = definitions.filter(row => row.category === 'carpet_size').map(row => row.code);
-  const colorPresets = definitions.filter(row => row.category === 'color').map(row => row.nameAr);
-  const availableRollWidths = rollWidths.length ? rollWidths : ROLL_WIDTH_PRESETS;
-  const availableCarpetSizes = carpetSizes.length ? carpetSizes : CARPET_SIZE_PRESETS;
-  const availableColors = colorPresets.length ? colorPresets : DESIGN_COLOR_PRESETS;
+  const availableRollWidths = definitions.filter(row => row.category === 'roll_size').map(row => Number(row.code)).filter(value => Number.isFinite(value) && value > 0).sort((a,b) => a-b);
+  const availableCarpetSizes = definitions.filter(row => row.category === 'carpet_size').map(row => row.code).filter(Boolean);
+  const availableColors = definitions.filter(row => row.category === 'color').map(row => row.nameAr).filter(Boolean);
   const colorsForDesign = (designId: string | number | null | undefined) => {
     const design = designs.find((row) => row.id === Number(designId));
     const designColors = splitDesignColors(design?.colors || '');
@@ -236,7 +232,7 @@ export function OrdersView() {
   const previewOrderTotalAreaM2 = previewAreaM2 * orderedQty + additionalItems.reduce((sum, item) => sum + (Number(item.widthCm || 0) * Number(item.lengthCm || 0) / 10000) * Number(item.orderedQty || 0), 0);
 
 
-  const sheetSizeColumns = [...[60,80,100,120,150].map((w) => ({ key: 'roll:' + w, label: 'رول ' + w, type: 'رول' as const, widthCm: w, lengthCm: 2500 })), ...['133x190','160x220','200x280','240x325','260x360'].map((s) => { const [w,h] = s.split('x').map(Number); return { key: 'carpet:' + w + 'x' + h, label: s.replace('x',' × '), type: 'سجاد' as const, widthCm: w, lengthCm: h }; })];
+  const sheetSizeColumns = [...availableRollWidths.map((w) => ({ key: 'roll:' + w, label: 'رول ' + w, type: 'رول' as const, widthCm: w, lengthCm: 2500 })), ...availableCarpetSizes.map((s) => { const [w,h] = s.toLowerCase().replace(/[×]/g,'x').split('x').map(Number); return { key: 'carpet:' + w + 'x' + h, label: s.replace(/[xX]/g,' × '), type: 'سجاد' as const, widthCm: w, lengthCm: h }; }).filter(size => Number.isFinite(size.widthCm) && Number.isFinite(size.lengthCm))];
   const updateSheetLine = (id: string, patch: Partial<SheetOrderLine>) => setSheetLines(rows => rows.map(row => row.id === id ? {...row,...patch} : row));
   const addSheetLine = () => setSheetLines(rows => [...rows,{id:'line-'+Date.now(),designId:'',color:'',quantities:{}}]);
   const sheetLineItems = sheetLines.flatMap(line => sheetSizeColumns.flatMap(col => { const qty=Number(line.quantities[col.key]||0); if(qty<=0)return []; const design=designs.find(d=>String(d.id)===line.designId); return [{productName:design?design.designCode+' — '+design.nameAr:'صنف سجاد',carpetType:col.type,widthCm:col.widthCm,lengthCm:col.lengthCm,densityPicks:48,customFormulaFactor:0.0005,orderedQty:qty,unit:col.type==='رول'?'رول':'قطعة',designId:line.designId?Number(line.designId):null,colors:line.color}]; }));
@@ -357,7 +353,7 @@ export function OrdersView() {
           {importMessage&&<div className="p-3 text-xs rounded bg-sky-50 text-sky-800 border">{importMessage}</div>}
           <div className="overflow-x-auto border rounded"><table className="min-w-[1500px] w-full text-xs border-collapse">
             <thead><tr className="bg-slate-100 dark:bg-slate-800"><th className="p-2 border">التصميم</th><th className="p-2 border">اللون</th>{sheetSizeColumns.map(c=><th key={c.key} className="p-2 border">{c.label}</th>)}<th className="p-2 border">الإجمالي</th><th className="p-2 border">م²</th><th className="p-2 border">حذف</th></tr></thead>
-            <tbody>{sheetLines.map(line=>{const active=sheetSizeColumns.filter(c=>Number(line.quantities[c.key]||0)>0),qty=active.reduce((s,c)=>s+Number(line.quantities[c.key]||0),0),area=active.reduce((s,c)=>s+c.widthCm*c.lengthCm/10000*Number(line.quantities[c.key]||0),0);return <tr key={line.id}>
+            <tbody>{sheetLines.map(line=>{const active=sheetSizeColumns.filter(c=>Number(line.quantities[c.key]||0)>0),qty=active.reduce((s,c)=>s+Number(line.quantities[c.key]||0),0),area=active.reduce((s,c)=>s+c.widthCm*c.lengthCm/10000*Number(line.quantities[c.key]||0),0);return <tr key={line.id} style={{ background: colorCellBackground(line.color) }}>
               <td className="p-1 border min-w-[190px]"><select value={line.designId} onChange={e=>updateSheetLine(line.id,{designId:e.target.value,designCode:'',color:''})} className="w-full border rounded p-2 bg-transparent"><option value="">{line.designCode ? 'غير مطابق: '+line.designCode : 'اختر التصميم'}</option>{designs.filter(d=>!d.linkedCustomerId||d.linkedCustomerId===Number(customerId)).map(d=><option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}</select></td>
               <td className="p-1 border min-w-[160px]"><select value={line.color} onChange={e=>updateSheetLine(line.id,{color:e.target.value})} className="w-full border rounded p-2 bg-transparent"><option value="">اختر اللون</option>{colorsForDesign(line.designId).map(c=><option key={c} value={c}>{c}</option>)}</select></td>
               {sheetSizeColumns.map(c=><td key={c.key} className="p-1 border"><input type="number" min="0" step="2" value={line.quantities[c.key]||''} onChange={e=>updateSheetLine(line.id,{quantities:{...line.quantities,[c.key]:Number(e.target.value)}})} className="w-[72px] border rounded p-2 text-center bg-transparent"/></td>)}
