@@ -412,6 +412,7 @@ ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS speed NUMERIC;
 ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS speed_unit TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS reed_spec TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS pick_ratio NUMERIC;
+ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS target_bunt_per_hour NUMERIC;
 ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS gear_spec TEXT NOT NULL DEFAULT '';
 UPDATE public.machines SET pick_ratio = CASE machine_number WHEN '101' THEN 3.5 WHEN '102' THEN 3.5 WHEN '103' THEN 4 WHEN '104' THEN 3.5 WHEN '105' THEN 4 ELSE pick_ratio END WHERE machine_number IN ('101','102','103','104','105') AND pick_ratio IS NULL;
 ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS color_names JSONB NOT NULL DEFAULT '["","","","","","","",""]'::jsonb;
