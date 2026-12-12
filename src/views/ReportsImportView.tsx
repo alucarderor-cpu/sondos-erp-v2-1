@@ -7,8 +7,8 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
 
 interface ReportsPayload {
-  byMachine: Array<{ machineNumber: string; status: string; entriesCount: number; totalQuantity: number; operatingHours: number; downtimeMinutes: number }>;
-  byShift: Array<{ shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number; avgBuntPerShift: number }>;
+  byMachine: Array<{ machineNumber: string; status: string; entriesCount: number; totalQuantity: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>;
+  byShift: Array<{ shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalSquareMeters: number; totalBunt: number; avgBuntPerShift: number }>;
   workerPerformance: Array<{
     employeeId: number;
     fullName: string;
@@ -19,12 +19,14 @@ interface ReportsPayload {
     overtimeHours: number;
     attributedQuantity: number;
     attributedBunt: number;
+    attributedSquareMeters: number;
+    squareMetersPerHour: number;
     buntPerHour: number;
     quantityPerHour: number;
   }>;
-  workerDailyPerformance: Array<{ date: string; employeeId: number; machineId: number; shiftId: number; fullName: string; roleType: string; hours: number; overtimeHours: number; quantity: number; targetQuantity: number; bunt: number }>;
-  machineDailySummary: Array<{ date: string; machineNumber: string; entriesCount: number; totalQuantity: number; operatingHours: number; downtimeMinutes: number }>;
-  shiftDailySummary: Array<{ date: string; shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number }>;
+  workerDailyPerformance: Array<{ date: string; employeeId: number; machineId: number; shiftId: number; fullName: string; roleType: string; hours: number; overtimeHours: number; quantity: number; targetQuantity: number; bunt: number; squareMeters: number }>;
+  machineDailySummary: Array<{ date: string; machineNumber: string; entriesCount: number; totalQuantity: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>;
+  shiftDailySummary: Array<{ date: string; shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>;
   downtimeDailySummary: Array<{ date: string; reasonName: string; minutes: number; occurrences: number }>;
   orderDailySummary: Array<{ date: string; ordersCount: number; itemCount: number; orderedQuantity: number }>;
   designDailySummary: Array<{ date: string; designsCount: number }>;
@@ -32,7 +34,7 @@ interface ReportsPayload {
   buntDailySummary: Array<{ date: string; totalBunt: number }>;
   holidayDates: string[];
   downtimeBreakdown: Array<{ reasonName: string; minutes: number; occurrences: number }>;
-  dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; totalBunt: number }>;
+  dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>;
   importBatches: Array<{
     id: number;
     batchNumber: string;
@@ -182,7 +184,7 @@ export function ReportsImportView() {
     return { from: iso(start), to: iso(end) };
   })();
   const periodRows = (data?.dailySummary || []).filter((row) => row.date >= periodBounds.from && row.date <= periodBounds.to);
-  const periodTotals = periodRows.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, quantity: acc.quantity + row.totalQuantity, bunt: acc.bunt + row.totalBunt }), { entries: 0, quantity: 0, bunt: 0 });
+  const periodTotals = periodRows.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, quantity: acc.quantity + row.totalQuantity, bunt: acc.bunt + row.totalBunt, squareMeters: acc.squareMeters + row.totalSquareMeters }), { entries: 0, quantity: 0, bunt: 0, squareMeters: 0 });
   const periodName = reportPeriod === 'day' ? 'اليومي' : reportPeriod === 'week' ? 'الأسبوعي' : reportPeriod === 'month' ? 'الشهري' : 'السنوي';
   const inPeriod = (date: string) => date >= periodBounds.from && date <= periodBounds.to;
   const periodOrders = (data?.orderDailySummary || []).filter((row) => inPeriod(row.date));
@@ -194,17 +196,17 @@ export function ReportsImportView() {
   const periodBunt = (data?.buntDailySummary || []).filter((row) => inPeriod(row.date)).reduce((sum, row) => sum + row.totalBunt, 0);
   const periodHolidayCount = (data?.holidayDates || []).filter(inPeriod).length;
   const periodWorkerPerformance = (() => {
-    const grouped = new Map<number, { employeeId: number; fullName: string; roleType: string; entriesCount: number; machineIds: Set<number>; totalHours: number; overtimeHours: number; quantity: number; targetQuantity: number; bunt: number }>();
+    const grouped = new Map<number, { employeeId: number; fullName: string; roleType: string; entriesCount: number; machineIds: Set<number>; totalHours: number; overtimeHours: number; quantity: number; targetQuantity: number; bunt: number; squareMeters: number }>();
     for (const row of (data?.workerDailyPerformance || []).filter((item) => inPeriod(item.date))) {
-      const current = grouped.get(row.employeeId) || { employeeId: row.employeeId, fullName: row.fullName, roleType: row.roleType, entriesCount: 0, machineIds: new Set<number>(), totalHours: 0, overtimeHours: 0, quantity: 0, targetQuantity: 0, bunt: 0 };
-      current.entriesCount += 1; current.machineIds.add(row.machineId); current.totalHours += row.hours; current.overtimeHours += row.overtimeHours; current.quantity += row.quantity; current.targetQuantity += row.targetQuantity; current.bunt += row.bunt; grouped.set(row.employeeId, current);
+      const current = grouped.get(row.employeeId) || { employeeId: row.employeeId, fullName: row.fullName, roleType: row.roleType, entriesCount: 0, machineIds: new Set<number>(), totalHours: 0, overtimeHours: 0, quantity: 0, targetQuantity: 0, bunt: 0, squareMeters: 0 };
+      current.entriesCount += 1; current.machineIds.add(row.machineId); current.totalHours += row.hours; current.overtimeHours += row.overtimeHours; current.quantity += row.quantity; current.targetQuantity += row.targetQuantity; current.bunt += row.bunt; current.squareMeters += row.squareMeters; grouped.set(row.employeeId, current);
     }
-    return Array.from(grouped.values()).map((row) => ({ ...row, machinesWorkedCount: row.machineIds.size, totalHours: Number(row.totalHours.toFixed(2)), overtimeHours: Number(row.overtimeHours.toFixed(2)), attributedQuantity: Number(row.quantity.toFixed(2)), attributedBunt: Number(row.bunt.toFixed(2)), targetQuantity: Number(row.targetQuantity.toFixed(2)), efficiency: row.targetQuantity > 0 ? Number((row.quantity / row.targetQuantity * 100).toFixed(1)) : 0, quantityPerHour: row.totalHours > 0 ? Number((row.quantity / row.totalHours).toFixed(3)) : 0, buntPerHour: row.totalHours > 0 ? Number((row.bunt / row.totalHours).toFixed(3)) : 0 })).sort((a, b) => b.efficiency - a.efficiency);
+    return Array.from(grouped.values()).map((row) => ({ ...row, machinesWorkedCount: row.machineIds.size, totalHours: Number(row.totalHours.toFixed(2)), overtimeHours: Number(row.overtimeHours.toFixed(2)), attributedQuantity: Number(row.quantity.toFixed(2)), attributedBunt: Number(row.bunt.toFixed(2)), attributedSquareMeters: Number(row.squareMeters.toFixed(2)), squareMetersPerHour: row.totalHours > 0 ? Number((row.squareMeters / row.totalHours).toFixed(3)) : 0, targetQuantity: Number(row.targetQuantity.toFixed(2)), efficiency: row.targetQuantity > 0 ? Number((row.quantity / row.targetQuantity * 100).toFixed(1)) : 0, quantityPerHour: row.totalHours > 0 ? Number((row.quantity / row.totalHours).toFixed(3)) : 0, buntPerHour: row.totalHours > 0 ? Number((row.bunt / row.totalHours).toFixed(3)) : 0 })).sort((a, b) => b.efficiency - a.efficiency);
   })();
   const periodWeavers = periodWorkerPerformance.filter((w) => w.roleType === 'weaver');
   const periodAssistants = periodWorkerPerformance.filter((w) => w.roleType === 'assistant');
   const top10Weavers = periodWeavers.slice(0, 10);
-  const exportWorkerImage = (title: string, rows: typeof periodWorkerPerformance, suffix: string) => downloadDataImage(title, 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to + ' · الترتيب حسب نسبة الكفاءة', rows.map((w, i) => ({ label: (i + 1) + ' - ' + w.fullName, value: 'الكفاءة ' + w.efficiency + '% · الإنتاج ' + w.attributedQuantity + ' · المستهدف ' + w.targetQuantity + ' · البنط ' + w.attributedBunt + ' · ساعات العمل ' + w.totalHours })), 'workers-' + suffix + '-' + reportPeriod + '-' + reportDate);
+  const exportWorkerImage = (title: string, rows: typeof periodWorkerPerformance, suffix: string) => downloadDataImage(title, 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to + ' · الترتيب حسب نسبة الكفاءة', rows.map((w, i) => ({ label: (i + 1) + ' - ' + w.fullName, value: 'الكفاءة ' + w.efficiency + '% · الإنتاج ' + w.attributedQuantity + ' · المستهدف ' + w.targetQuantity + ' · البنط ' + w.attributedBunt + ' · المساحة ' + w.attributedSquareMeters + ' م² · ساعات العمل ' + w.totalHours })), 'workers-' + suffix + '-' + reportPeriod + '-' + reportDate);
   const periodMachineSummary = Array.from(periodMachines.reduce((map, row) => { const current = map.get(row.machineNumber) || { machineNumber: row.machineNumber, entriesCount: 0, totalQuantity: 0, operatingHours: 0, downtimeMinutes: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.operatingHours += row.operatingHours; current.downtimeMinutes += row.downtimeMinutes; map.set(row.machineNumber, current); return map; }, new Map<string, { machineNumber: string; entriesCount: number; totalQuantity: number; operatingHours: number; downtimeMinutes: number }>()).values());
   const periodShiftSummary = Array.from(periodShifts.reduce((map, row) => { const current = map.get(row.shiftName) || { shiftName: row.shiftName, durationHours: row.durationHours, targetBunt: row.targetBunt, entriesCount: 0, totalQuantity: 0, totalBunt: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.totalBunt += row.totalBunt; map.set(row.shiftName, current); return map; }, new Map<string, { shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number }>()).values());
   const periodDowntimeSummary = Array.from(periodDowntime.reduce((map, row) => { const current = map.get(row.reasonName) || { reasonName: row.reasonName, minutes: 0, occurrences: 0 }; current.minutes += row.minutes; current.occurrences += row.occurrences; map.set(row.reasonName, current); return map; }, new Map<string, { reasonName: string; minutes: number; occurrences: number }>()).values());
@@ -214,15 +216,16 @@ export function ReportsImportView() {
   const exportPeriodImage = () => downloadDataImage('تقرير الإنتاج ' + periodName, 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to, [
     { label: 'إجمالي الإنتاج', value: String(periodTotals.quantity) },
     { label: 'إجمالي البنط', value: periodTotals.bunt.toFixed(2) },
+    { label: 'إجمالي المساحة المحسوبة', value: periodTotals.squareMeters.toFixed(2) + ' م²' },
     { label: 'عدد سجلات الإنتاج', value: String(periodTotals.entries) },
-    ...periodRows.map((row) => ({ label: 'يوم ' + row.date, value: row.entriesCount + ' سجل · الإنتاج ' + row.totalQuantity + ' · البنط ' + row.totalBunt.toFixed(2) })),
+    ...periodRows.map((row) => ({ label: 'يوم ' + row.date, value: row.entriesCount + ' سجل · الإنتاج ' + row.totalQuantity + ' · البنط ' + row.totalBunt.toFixed(2) + ' · المساحة ' + row.totalSquareMeters.toFixed(2) + ' م²' })),
     { label: 'الطلبيات وعدد البنود', value: periodOrderTotals.count + ' طلبية · ' + periodOrderTotals.items + ' بند · الكمية ' + periodOrderTotals.quantity },
     { label: 'التصميمات', value: String(periodDesignCount) },
     { label: 'القص والهالك', value: 'كمية القص ' + periodCutTotals.cut + ' · الهالك ' + periodCutTotals.waste + ' · السجلات ' + periodCutTotals.entries },
     { label: 'أيام العطلات الرسمية', value: String(periodHolidayCount) },
   ], 'production-' + reportPeriod + '-' + reportDate);
   const exportMachineImage = () => downloadDataImage('تقرير أداء الماكينات', 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to, [
-    ...periodMachineSummary.map((m) => ({ label: 'الماكينة ' + m.machineNumber, value: 'الإنتاج ' + m.totalQuantity + ' · السجلات ' + m.entriesCount + ' · ساعات التشغيل ' + m.operatingHours + ' · التوقف ' + m.downtimeMinutes + ' دقيقة' })),
+    ...periodMachineSummary.map((m) => ({ label: 'الماكينة ' + m.machineNumber, value: 'الإنتاج ' + m.totalQuantity + ' · المساحة ' + m.totalSquareMeters.toFixed(2) + ' م² · السجلات ' + m.entriesCount + ' · ساعات التشغيل ' + m.operatingHours + ' · التوقف ' + m.downtimeMinutes + ' دقيقة' })),
     ...periodShiftSummary.map((s) => ({ label: 'الوردية ' + s.shiftName, value: 'المستهدف ' + s.targetBunt + ' · متوسط البنط ' + (s.entriesCount ? (s.totalBunt / s.entriesCount).toFixed(2) : '0') + ' · الإجمالي ' + s.totalBunt })),
     ...periodDowntimeSummary.map((d) => ({ label: 'سبب التوقف: ' + d.reasonName, value: d.minutes + ' دقيقة · عدد مرات التكرار ' + d.occurrences })),
   ], 'machines-' + reportPeriod + '-' + reportDate);
