@@ -33,7 +33,7 @@ function drawReportPage(title: string, subtitle: string, rows: ImageReportRow[],
     measure.font = '24px Arial, sans-serif';
     const labelLines = wrapText(measure, row.label, contentWidth * 0.42);
     measure.font = 'bold 27px Arial, sans-serif';
-    const valueLines = wrapText(measure, row.value, contentWidth * 0.48);
+    const valueLines = wrapText(measure, row.value, contentWidth * (row.imageUrl ? 0.34 : 0.48));
     return row.imageUrl ? Math.max(210, 34 + Math.max(labelLines.length, valueLines.length) * 36) : Math.max(104, 34 + Math.max(labelLines.length, valueLines.length) * 36);
   });
   const height = Math.max(620, 310 + rowHeights.reduce((sum, h) => sum + h + 14, 0) + 82);
