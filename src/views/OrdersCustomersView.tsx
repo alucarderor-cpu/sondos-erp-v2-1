@@ -301,50 +301,94 @@ export function OrdersView() {
   const parseOrderWorkbook = async (file: File) => {
     setError(null);setImportMessage('جارٍ قراءة ملف Excel...');
     try{
-      const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true}), ws=wb.Sheets['أمر إنتاج']||wb.Sheets[wb.SheetNames[0]];
-      if(!ws)throw new Error('ورقة أمر إنتاج غير موجودة');
-      const range=XLSX.utils.decode_range(ws['!ref'] || 'A1:A1');
+      const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true,cellNF:true,cellText:true});
+      const normalizeText=(value:unknown)=>String(value??'').normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/\s+/g,' ').trim().toLowerCase();
+      const wantedSheet=wb.SheetNames.find(n=>normalizeText(n).replace(/ة/g,'ه')===normalizeText('أمر إنتاج').replace(/ة/g,'ه'))||wb.SheetNames.find(n=>normalizeText(n).includes('امر')&&normalizeText(n).includes('انتاج'));
+      const ws=(wantedSheet?wb.Sheets[wantedSheet]:undefined)||wb.Sheets[wb.SheetNames[0]];
+      if(!ws)throw new Error('ملف Excel لا يحتوي على ورقة قابلة للقراءة.');
+      const range=XLSX.utils.decode_range(ws['!ref']||'A1:A1');
       const matrix:string[][]=Array.from({length:range.e.r+1},()=>Array.from({length:range.e.c+1},()=>'')); 
       for(let rr=range.s.r;rr<=range.e.r;rr++)for(let cc=range.s.c;cc<=range.e.c;cc++){
-        const address=XLSX.utils.encode_cell({r:rr,c:cc}), value=ws[address]?.w ?? ws[address]?.v;
+        const address=XLSX.utils.encode_cell({r:rr,c:cc}),cellValue=ws[address];
+        const value=cellValue?.w??cellValue?.v;
         matrix[rr][cc]=value===undefined||value===null?'':String(value).trim();
       }
-      // Excel frequently stores color names and size headings in merged cells.
-      // Expand merged ranges before parsing so blank continuation cells are not lost.
-      for(const merge of (ws['!merges'] || [])){
-        const topLeft=matrix[merge.s.r]?.[merge.s.c] || '';
-        if(!topLeft)continue;
-        for(let rr=merge.s.r;rr<=merge.e.r;rr++)for(let cc=merge.s.c;cc<=merge.e.c;cc++)matrix[rr][cc]=topLeft;
+      for(const merge of (ws['!merges']||[])){
+        const topLeft=matrix[merge.s.r]?.[merge.s.c]||'';
+        if(topLeft)for(let rr=merge.s.r;rr<=merge.e.r;rr++)for(let cc=merge.s.c;cc<=merge.e.c;cc++)matrix[rr][cc]=topLeft;
       }
-      const cell=(r:number,c:number)=>String(matrix[r]?.[c]??'').trim();
+      const cell=(r:number,col:number)=>String(matrix[r]?.[col]??'').trim();
       const parseQty=(value:unknown)=>{
         let raw=String(value??'').trim().replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[٬,،]/g,'').replace(/٫/g,'.').replace(/\s/g,'');
-        if(!raw||raw==='-'||raw==='—')return 0;
-        const parsed=Number(raw);
-        return Number.isFinite(parsed)?parsed:0;
+        if(!raw||['-','—','–'].includes(raw))return 0;
+        const n=Number(raw);return Number.isFinite(n)?n:0;
       };
-      const customerName=cell(5,0), dateText=cell(0,13), extNo=cell(5,10);if(extNo&&orders.some(o=>o.customerName.trim().toLowerCase()===customerName.toLowerCase()&&o.notes.includes('رقم الطلب الخارجي: '+extNo)))throw new Error('يبدو أن هذه الطلبية مستوردة من قبل لنفس العميل ورقم الطلب. راجع قائمة الطلبيات قبل إعادة الاستيراد.');let date=new Date().toISOString().slice(0,10);
-      const dm=dateText.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);if(dm)date=dm[3]+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0');else if(dateText){const d=new Date(dateText);if(!Number.isNaN(d.getTime()))date=d.toISOString().slice(0,10);}
-      const lines:SheetOrderLine[]=[];
-      for(let r=0;r<matrix.length;r++){const m=cell(r,0).match(/^التصميم\s*:\s*(.*)$/i);if(!m)continue;const code=m[1].trim(),headers=matrix[r+1]||[],design=designs.find(d=>d.designCode.trim().toLowerCase()===code.toLowerCase());
-        let previousColor='';
-        for(let cr=r+2;cr<matrix.length;cr++){const first=cell(cr,0),rawColor=cell(cr,1);if(/^التصميم\s*:/i.test(first)||/إجمالي القطع|إجمالي المتر/i.test(rawColor))break;
-          const color=rawColor||previousColor;
-          const quantities:Record<string,number>={};
-          for(let c=2;c<=range.e.c;c++){
-            const qty=parseQty(matrix[cr]?.[c]);if(qty<=0)continue;
-            const h=String(headers[c]??'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim(),normalizedHeader=h.replace(/\s+/g,'').toLowerCase().replace(/[×XхХ*]/g,'x');
-            const carpet=normalizedHeader.match(/(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)/i);
-            const roll=normalizedHeader.match(/(?:رول|roll|عرض)?(60|80|100|120|150)(?:سم|cm)?/i);
-            if(carpet)quantities['carpet:'+Number(carpet[1])+'x'+Number(carpet[2])]=qty;
-            else if(roll)quantities['roll:'+Number(roll[1])]=qty;
+      const parseSize=(value:unknown)=>{
+        const h=normalizeText(value).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[×XхХ*]/g,'x').replace(/\s/g,'');
+        const carpet=h.match(/(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)/);
+        if(carpet)return {key:'carpet:'+Number(carpet[1])+'x'+Number(carpet[2]),kind:'carpet'};
+        const roll=h.match(/(?:رول|roll|عرض)?(60|80|100|120|150)(?:سم|cm)?/);
+        if(roll)return {key:'roll:'+Number(roll[1]),kind:'roll'};
+        return null;
+      };
+      const rowText=(r:number)=>matrix[r]?.map(v=>String(v||'').trim()).filter(Boolean).join(' | ')||'';
+      const findLabeledValue=(label:string,fallbackRow:number,fallbackCol:number)=>{
+        for(let rr=range.s.r;rr<=Math.min(range.e.r,fallbackRow+2);rr++)for(let cc=range.s.c;cc<=range.e.c;cc++){
+          if(normalizeText(cell(rr,cc)).includes(normalizeText(label))){
+            const inline=cell(rr,cc).split(/[:：]/).slice(1).join(':').trim();
+            if(inline)return inline;
+            return cell(rr,cc+1)||cell(rr+1,cc)||cell(rr+1,cc+1)||'';
           }
+        }
+        return cell(fallbackRow,fallbackCol);
+      };
+      const customerName=findLabeledValue('اسم العميل',5,0)||findLabeledValue('العميل',5,0);
+      const dateText=findLabeledValue('تاريخ الطلب',0,13);
+      const extNo=findLabeledValue('رقم الطلب',5,10);
+      if(extNo&&orders.some(o=>normalizeText(o.customerName)===normalizeText(customerName)&&o.notes.includes('رقم الطلب الخارجي: '+extNo)))throw new Error('يبدو أن هذه الطلبية مستوردة من قبل لنفس العميل ورقم الطلب. راجع قائمة الطلبيات قبل إعادة الاستيراد.');
+      let date=new Date().toISOString().slice(0,10);
+      const dm=dateText.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+      if(dm)date=dm[3]+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0');
+      else if(dateText){const d=new Date(dateText);if(!Number.isNaN(d.getTime()))date=d.toISOString().slice(0,10);}
+      const lines:SheetOrderLine[]=[];
+      const designRows:number[]=[];
+      for(let rr=range.s.r;rr<=range.e.r;rr++){
+        const markerCol=matrix[rr]?.findIndex(v=>/^\s*التصميم\s*[:：]?/i.test(String(v||'')))??-1;
+        if(markerCol>=0)designRows.push(rr);
+      }
+      for(let index=0;index<designRows.length;index++){
+        const r=designRows[index],nextDesign=designRows[index+1]??(range.e.r+1);
+        const marker=matrix[r]?.find(v=>/^\s*التصميم\s*[:：]?/i.test(String(v||'')))||'';
+        const code=String(marker).replace(/^\s*التصميم\s*[:：]?\s*/i,'').trim()||cell(r,1)||cell(r,2);
+        if(!code)continue;
+        let headerRow=-1,sizeColumns:Array<{col:number,key:string}>=[];
+        for(let hr=r+1;hr<Math.min(nextDesign,r+6);hr++){
+          const found:Array<{col:number,key:string}>=[];
+          for(let col=range.s.c;col<=range.e.c;col++){const parsed=parseSize(cell(hr,col));if(parsed)found.push({col,key:parsed.key});}
+          if(found.length>sizeColumns.length){headerRow=hr;sizeColumns=found;}
+        }
+        if(headerRow<0||!sizeColumns.length)continue;
+        const sizeColSet=new Set(sizeColumns.map(x=>x.col));
+        let previousColor='';
+        const design=designs.find(d=>normalizeText(d.designCode)===normalizeText(code));
+        for(let rr=headerRow+1;rr<nextDesign;rr++){
+          const text=rowText(rr);
+          if(/إجمالي\s*(القطع|المتر)|total\s*(qty|quantity|area)/i.test(text))break;
+          const nonSizeCells=matrix[rr]?.map((v,col)=>({v:String(v||'').trim(),col})).filter(x=>x.v&&!sizeColSet.has(x.col))||[];
+          const colorCell=nonSizeCells.find(x=>!/^لون|^اللون|^كود|^المجموع|^الإجمالي/i.test(normalizeText(x.v))&&!/^\d+(?:[.,]\d+)?$/.test(x.v));
+          const color=colorCell?.v||previousColor;
+          const quantities:Record<string,number>={};
+          for(const size of sizeColumns){const qty=parseQty(matrix[rr]?.[size.col]);if(qty>0)quantities[size.key]=(quantities[size.key]||0)+qty;}
           if(color)previousColor=color;
-          if(color&&Object.keys(quantities).length)lines.push({id:'import-'+r+'-'+cr,designId:design?String(design.id):'',designCode:code,color,quantities});
+          if(color&&Object.keys(quantities).length)lines.push({id:'import-'+r+'-'+rr,designId:design?String(design.id):'',designCode:code,color,quantities});
         }
       }
+      if(!lines.length){
+        const sizeHeaders=matrix.flatMap((row,ri)=>row.map((value,col)=>parseSize(value)?{row:ri,col,value}:null).filter(Boolean));
+        throw new Error('لم أجد صفوف ألوان بها كميات. تم فحص الورقة "'+(wantedSheet||wb.SheetNames[0])+'" ('+range.e.r+' صف)، وتم التعرف على '+sizeHeaders.length+' خلية مقاس. تأكد من وجود سطر "التصميم: كود التصميم" وصف عناوين المقاسات أسفله، أو أرسل الملف لمراجعة تخطيطه.');
+      }
       if(!lines.length)throw new Error('لم أجد صفوف ألوان بها كميات.');
-      const customer=customers.find(c=>c.nameAr.trim().toLowerCase()===customerName.toLowerCase());setCustomerId(customer?String(customer.id):'');setOrderDate(date);setProductName(cell(5,5));setNotes('رقم الطلب الخارجي: '+(extNo||'غير محدد'));setSheetLines(lines);setImportFileName(file.name+' | رقم Excel: '+(extNo||'—'));
+      const customer=customers.find(c=>normalizeText(c.nameAr)===normalizeText(customerName));setCustomerId(customer?String(customer.id):'');setOrderDate(date);setProductName(cell(5,5));setNotes('رقم الطلب الخارجي: '+(extNo||'غير محدد'));setSheetLines(lines);setImportFileName(file.name+' | رقم Excel: '+(extNo||'—'));
       const missing=lines.filter(l=>!l.designId).length,odd=lines.flatMap(l=>Object.values(l.quantities)).filter(q=>!Number.isInteger(q)||q%2!==0).length;
       setImportMessage('تمت قراءة '+lines.length+' صف لون. العميل: '+(customer?'مطابق':'غير مطابق — اختره يدويًا')+'. تصميمات غير مطابقة: '+missing+'. كميات فردية تحتاج مراجعة: '+odd+'.');setShowCreate(true);
     }catch(err){setImportMessage('');setError(err instanceof Error?err.message:'تعذر قراءة ملف الطلبية');}
@@ -389,7 +433,7 @@ export function OrdersView() {
         <form onSubmit={saveOrderHeader} className="bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-800 rounded-lg p-5 space-y-4">
           <h3 className="text-sm font-semibold">تعديل بيانات الطلبية {editingOrder.orderNumber}</h3>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-            <div><label className="block mb-1 text-slate-600 dark:text-slate-400">العميل</label><select required value={editCustomerId} onChange={(e) => setEditCustomerId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.nameAr}</option>)}</select></div>
+            <div><label className="block mb-1 text-slate-600 dark:text-slate-400">العميل</label><select required value={editCustomerId} onChange={(e) => setEditCustomerId(e.target.value)} className="w-full px-3 py-2 bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-md">{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.nameAr}</option>)}</select></div>
             <div><label className="block mb-1 text-slate-600 dark:text-slate-400">تاريخ الطلبية</label><input type="date" required value={editOrderDate} onChange={(e) => setEditOrderDate(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
             <div><label className="block mb-1 text-slate-600 dark:text-slate-400">تاريخ التسليم</label><input type="date" value={editDueDate} onChange={(e) => setEditDueDate(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
             <div><label className="block mb-1 text-slate-600 dark:text-slate-400">ملاحظات</label><input value={editNotes} onChange={(e) => setEditNotes(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
@@ -443,8 +487,8 @@ export function OrdersView() {
             <label className="text-xs text-slate-600 dark:text-slate-300">طول الرول (متر)<input type="number" min="1" step="0.5" value={rollLengthMeters} onChange={e=>{const value=Math.max(1,Number(e.target.value)||1);setRollLengthMeters(value);setSheetSizeColumns(cols=>cols.map(col=>col.type==='رول'?{...col,lengthCm:value*100}:col));}} className="mt-1 mr-2 w-24 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 bg-slate-50 dark:bg-slate-950" /></label>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-            <label>اسم العميل<select required value={customerId} onChange={e=>setCustomerId(e.target.value)} className="w-full border rounded p-2 bg-transparent"><option value="">اختر العميل</option>{customers.map(c=><option key={c.id} value={c.id}>{c.nameAr}</option>)}</select></label>
-            <label>الفكرة / الفئة<input value={productName} onChange={e=>setProductName(e.target.value)} className="w-full border rounded p-2 bg-transparent"/></label>
+            <label>اسم العميل<select required value={customerId} onChange={e=>setCustomerId(e.target.value)} className="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100"><option className="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100" value="">اختر العميل</option>{customers.map(c=><option key={c.id} value={c.id}>{c.nameAr}</option>)}</select></label>
+            <label>الفكرة / الفئة<input value={productName} onChange={e=>setProductName(e.target.value)} className="w-full border border-slate-300 dark:border-slate-600 rounded-lg p-2.5 bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100"/></label>
             <label>تاريخ الطلب<input type="date" required value={orderDate} onChange={e=>setOrderDate(e.target.value)} className="w-full border rounded p-2 bg-transparent"/></label>
             <label>موعد التسليم<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)} className="w-full border rounded p-2 bg-transparent"/></label>
             <label className="md:col-span-4">ملاحظات<input value={notes} onChange={e=>setNotes(e.target.value)} className="w-full border rounded p-2 bg-transparent"/></label>
@@ -459,7 +503,7 @@ export function OrdersView() {
                   <span className="min-w-0 flex-1"><span className="block text-[10px] text-slate-500">{selected?selected.designCode:(line.designCode?'كود غير مطابق: '+line.designCode:'اختيار التصميم')}</span><span className="block truncate font-semibold text-slate-800 dark:text-slate-100">{selected?selected.nameAr:'اضغط لاختيار التصميم'}</span></span><span className="text-slate-400">⌄</span>
                 </button>})()}
               </td>
-              <td className="p-2 border min-w-[160px]"><select value={line.color} onChange={e=>updateSheetLine(line.id,{color:e.target.value})} className="w-full min-h-[44px] border border-slate-200 dark:border-slate-700 rounded-lg px-2 bg-white dark:bg-slate-900"><option value="">اختر اللون</option>{colorsForDesign(line.designId).map(c=><option key={c} value={c}>{c}</option>)}</select></td>
+              <td className="p-2 border min-w-[160px]"><select value={line.color} onChange={e=>updateSheetLine(line.id,{color:e.target.value})} className="w-full min-h-[44px] border border-slate-200 dark:border-slate-700 rounded-lg px-2 bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100"><option value="">اختر اللون</option>{colorsForDesign(line.designId).map(c=><option key={c} value={c}>{c}</option>)}</select></td>
               {sheetSizeColumns.map(c=><td key={c.key} className="p-1 border"><input type="number" min="0" step="2" value={line.quantities[c.key]||''} onChange={e=>updateSheetLine(line.id,{quantities:{...line.quantities,[c.key]:Number(e.target.value)}})} className="w-[72px] border rounded p-2 text-center bg-transparent"/></td>)}
               <td className="p-2 border text-center font-bold">{qty}</td><td className="p-2 border text-center">{area.toFixed(2)}</td><td className="p-2 border text-center"><button type="button" onClick={()=>setSheetLines(rows=>rows.filter(r=>r.id!==line.id))} className="text-red-600">حذف</button></td>
             </tr>})}</tbody>
