@@ -2612,8 +2612,12 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       if (!entry || !employee) return [];
       const hours = Math.max(0, Number(part.hoursWorked || 0) + Number(part.overtimeHours || 0) - Number(entry.downtimeMinutes || 0) / 60);
       const shift = allShifts.find((item) => item.id === entry.shiftId);
+      const machine = allMachines.find((item) => item.id === entry.machineId);
+      const machineTargetRate = Number(machine?.targetBuntPerHour || 0);
       const shiftTarget = Number(shift?.targetBunt || 0);
-      const targetQuantity = shift && Number(shift.durationHours) > 0 ? shiftTarget * (hours / Number(shift.durationHours)) : shiftTarget;
+      const targetQuantity = machineTargetRate > 0
+        ? machineTargetRate * hours
+        : shift && Number(shift.durationHours) > 0 ? shiftTarget * (hours / Number(shift.durationHours)) : shiftTarget;
       return [{
         date: entry.productionDate,
         employeeId: employee.id,
@@ -2625,6 +2629,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         overtimeHours: Number(part.overtimeHours || 0),
         quantity: Number(part.attributedQuantity || 0),
         targetQuantity: Number(targetQuantity.toFixed(2)),
+        targetSource: machineTargetRate > 0 ? 'مستهدف الماكينة' : 'مستهدف الوردية',
         bunt: Number(part.attributedBunt || 0),
         squareMeters: Number(part.attributedSquareMeters || 0),
       }];
