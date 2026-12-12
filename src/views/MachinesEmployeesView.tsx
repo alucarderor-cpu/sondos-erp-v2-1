@@ -12,13 +12,14 @@ interface MachineDraft {
   speed: number | null;
   speedUnit: string;
   reedSpec: string;
+  pickRatio: number | null;
   gearSpec: string;
   colorNames: string[];
   notes: string;
 }
 
 interface MachinesPayload {
-  machines: Array<{ id: number; machineNumber: string; nameAr: string; model: string; status: string; maxWidthCm: number | null; speed: number | null; speedUnit: string; reedSpec: string; gearSpec: string; colorNames?: string[]; notes: string }>;
+  machines: Array<{ id: number; machineNumber: string; nameAr: string; model: string; status: string; maxWidthCm: number | null; speed: number | null; speedUnit: string; reedSpec: string; pickRatio: number | null; gearSpec: string; colorNames?: string[]; notes: string }>;
   shifts: Array<{ id: number; code: string; nameAr: string; durationHours: number; targetBunt: number; startTime: string; endTime: string }>;
   downtimeReasons: Array<{ id: number; code: string; nameAr: string; category: string }>;
 }
@@ -36,7 +37,7 @@ export function MachinesShiftsView() {
   const [editingShiftId, setEditingShiftId] = useState<number | null>(null);
   const [editingReasonId, setEditingReasonId] = useState<number | null>(null);
   const [showAddMachine, setShowAddMachine] = useState(false);
-  const [newMachine, setNewMachine] = useState({ machineNumber: '', nameAr: '', model: 'نول سجاد صناعي', maxWidthCm: '400', speed: '', speedUnit: 'لفة/دقيقة', reedSpec: '', gearSpec: '', colorNames: ['', '', '', '', '', '', '', ''] });
+  const [newMachine, setNewMachine] = useState({ machineNumber: '', nameAr: '', model: 'نول سجاد صناعي', maxWidthCm: '400', speed: '', speedUnit: 'لفة/دقيقة', reedSpec: '', pickRatio: '', gearSpec: '', colorNames: ['', '', '', '', '', '', '', ''] });
   const [showAddShift, setShowAddShift] = useState(false);
   const [newShift, setNewShift] = useState({ code: '', nameAr: '', durationHours: '8', targetBunt: '36', startTime: '08:00', endTime: '16:00' });
   const [shiftDrafts, setShiftDrafts] = useState<Record<number, { code: string; nameAr: string; durationHours: number; targetBunt: number; startTime: string; endTime: string; isActive: boolean }>>({});
@@ -58,6 +59,7 @@ export function MachinesShiftsView() {
         speed: m.speed == null ? null : Number(m.speed),
         speedUnit: m.speedUnit ?? '',
         reedSpec: m.reedSpec ?? '',
+        pickRatio: m.pickRatio == null ? null : Number(m.pickRatio),
         gearSpec: m.gearSpec ?? '',
         colorNames: Array.isArray(m.colorNames) ? m.colorNames.slice(0, 8) : ['', '', '', '', '', '', '', ''],
         notes: m.notes ?? '',
@@ -77,7 +79,7 @@ export function MachinesShiftsView() {
     e.preventDefault();
     try {
       await apiFetch('/api/machines', { method: 'POST', body: JSON.stringify({ ...newMachine, maxWidthCm: Number(newMachine.maxWidthCm), speed: newMachine.speed === '' ? null : Number(newMachine.speed) }) });
-      setNewMachine({ machineNumber: '', nameAr: '', model: 'نول سجاد صناعي', maxWidthCm: '400', speed: '', speedUnit: 'لفة/دقيقة', reedSpec: '', gearSpec: '', colorNames: ['', '', '', '', '', '', '', ''] });
+      setNewMachine({ machineNumber: '', nameAr: '', model: 'نول سجاد صناعي', maxWidthCm: '400', speed: '', speedUnit: 'لفة/دقيقة', reedSpec: '', pickRatio: '', gearSpec: '', colorNames: ['', '', '', '', '', '', '', ''] });
       setShowAddMachine(false);
       await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'تعذر إضافة الماكينة'); }
@@ -174,7 +176,7 @@ export function MachinesShiftsView() {
         <input type="number" min="0" step="any" placeholder="السرعة" value={newMachine.speed} onChange={e=>setNewMachine(v=>({...v,speed:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
         <input placeholder="وحدة السرعة" value={newMachine.speedUnit} onChange={e=>setNewMachine(v=>({...v,speedUnit:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
         <input placeholder="المشط" value={newMachine.reedSpec} onChange={e=>setNewMachine(v=>({...v,reedSpec:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
-        <input placeholder="المسنن" value={newMachine.gearSpec} onChange={e=>setNewMachine(v=>({...v,gearSpec:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
+        <input type="number" min="0.0001" step="any" placeholder="نسبة الطرح" value={newMachine.pickRatio} onChange={e=>setNewMachine(v=>({...v,pickRatio:e.target.value}))} className="p-2 border rounded-md bg-transparent" />
         <div className="col-span-2 md:col-span-4 grid grid-cols-2 md:grid-cols-4 gap-2 border rounded-md p-3"><p className="col-span-full font-semibold">ألوان الماكينة (8 ألوان)</p>{Array.from({length:8},(_,i)=><label key={i} className="space-y-1">اللون {i+1}<input value={newMachine.colorNames[i] || ''} onChange={e=>setNewMachine(v=>({...v,colorNames:v.colorNames.map((x,j)=>j===i?e.target.value:x)}))} className="w-full p-2 border rounded-md bg-transparent" /></label>)}</div>
         <div className="col-span-2 md:col-span-4 flex justify-end"><button className="px-4 py-2 bg-teal-700 text-white rounded-md">حفظ الماكينة</button></div>
       </form>}
@@ -194,7 +196,7 @@ export function MachinesShiftsView() {
                 <th className="py-2.5 px-3">السرعة</th>
                 <th className="py-2.5 px-3">وحدة السرعة</th>
                 <th className="py-2.5 px-3">المشط</th>
-                <th className="py-2.5 px-3">المسنن</th>
+                <th className="py-2.5 px-3">نسبة الطرح</th>
                 <th className="py-2.5 px-3">ألوان الماكينة (8)</th>
                 <th className="py-2.5 px-3">الحالة</th>
                 {hasPermission('machines.manage') && <th className="py-2.5 px-3">الإجراء</th>}
@@ -215,7 +217,7 @@ export function MachinesShiftsView() {
                         <td className="py-2 px-3"><input aria-label={`سرعة ماكينة ${m.machineNumber}`} type="number" min="0" step="any" className={inputClass} value={draft.speed ?? ''} onChange={(e) => changeMachineDraft(m.id, 'speed', e.target.value === '' ? null : Number(e.target.value))} /></td>
                         <td className="py-2 px-3"><input aria-label={`وحدة سرعة ماكينة ${m.machineNumber}`} className={inputClass} value={draft.speedUnit} onChange={(e) => changeMachineDraft(m.id, 'speedUnit', e.target.value)} placeholder="لفة/دقيقة" /></td>
                         <td className="py-2 px-3"><input aria-label={`مشط ماكينة ${m.machineNumber}`} className={inputClass} value={draft.reedSpec} onChange={(e) => changeMachineDraft(m.id, 'reedSpec', e.target.value)} /></td>
-                        <td className="py-2 px-3"><input aria-label={`مسنن ماكينة ${m.machineNumber}`} className={inputClass} value={draft.gearSpec} onChange={(e) => changeMachineDraft(m.id, 'gearSpec', e.target.value)} /></td>
+                        <td className="py-2 px-3"><input aria-label={`نسبة الطرح للماكينة ${m.machineNumber}`} type="number" min="0.0001" step="any" className={inputClass} value={draft.pickRatio ?? ''} onChange={(e) => changeMachineDraft(m.id, 'pickRatio', e.target.value === '' ? null : Number(e.target.value))} /></td>
                         <td className="py-2 px-3"><div className="grid grid-cols-2 gap-1 min-w-[220px]">{Array.from({length:8},(_,i)=><input key={i} aria-label={`اللون ${i+1} للماكينة ${m.machineNumber}`} placeholder={`لون ${i+1}`} className={inputClass} value={draft.colorNames[i] || ''} onChange={e=>changeMachineDraft(m.id,'colorNames',draft.colorNames.map((x,j)=>j===i?e.target.value:x))} />)}</div></td>
                         <td className="py-2 px-3">
                           <select value={draft.status} onChange={(e) => changeMachineDraft(m.id, 'status', e.target.value)} className={inputClass}>
@@ -239,7 +241,7 @@ export function MachinesShiftsView() {
                         <td className="py-2 px-3 tabular-nums">{m.speed ?? '—'}</td>
                         <td className="py-2 px-3">{m.speedUnit || '—'}</td>
                         <td className="py-2 px-3">{m.reedSpec || '—'}</td>
-                        <td className="py-2 px-3">{m.gearSpec || '—'}</td>
+                        <td className="py-2 px-3 tabular-nums">{m.pickRatio ?? '—'}</td>
                         <td className="py-2 px-3">{(m.colorNames || []).filter(Boolean).map((name,i)=><div key={i}>{i+1}. {name}</div>)}</td>
                         <td className="py-2 px-3"><StatusLabel status={m.status} /></td>
                         {hasPermission('machines.manage') && <td className="py-2 px-3"><button type="button" onClick={() => setEditingMachineId(m.id)} className="px-3 py-1.5 border border-teal-600 text-teal-700 rounded-md">تعديل</button></td>}
