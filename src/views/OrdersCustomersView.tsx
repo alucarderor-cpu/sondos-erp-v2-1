@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Plus } from 'lucide-react';
-import { downloadOrderSheetImage } from '../lib/exportImage.ts';
+import { downloadWorkbook } from '../lib/exportImage.ts';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { EmptyState, ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
@@ -120,9 +120,40 @@ export function OrdersView() {
   const areaPerUnitM2 = (item: OrderItemRow | AdditionalOrderItemDraft) => Number(((Number(item.widthCm) * Number(item.lengthCm)) / 10000).toFixed(4));
   const totalOrderAreaM2 = (order: OrderRow) => order.items.reduce((sum, item) => sum + areaPerUnitM2(item) * Number(item.orderedQty || 0), 0);
 
-  const exportOrderImage = (order: OrderRow) => {
-    const items = order.items.map((item) => ({ design: item.design ? item.design.designCode + ' — ' + item.design.nameAr : item.productName, color: item.colors || '—', type: item.carpetType, size: item.carpetType === 'رول' ? 'رول ' + item.widthCm + ' × ' + (item.lengthCm / 100) + ' م' : item.widthCm + ' × ' + item.lengthCm, quantity: Number(item.orderedQty || 0), area: Number((areaPerUnitM2(item) * Number(item.orderedQty || 0)).toFixed(2)), unit: item.unit || 'قطعة', imageUrl: item.design?.previewPath }));
-    downloadOrderSheetImage('AL SONDOS TEXTILE — أمر إنتاج', { customer: order.customerCode ? order.customerName + ' (' + order.customerCode + ')' : order.customerName, orderNumber: order.orderNumber, orderDate: order.orderDate, dueDate: order.dueDate || '—', notes: order.notes || '—', status: order.status }, items, order.orderNumber + '-production-order');
+  const exportOrderWorkbook = (order: OrderRow) => {
+    const items = order.items.map((item, index) => ({
+      'م': index + 1,
+      'التصميم': item.design ? item.design.designCode + ' — ' + item.design.nameAr : item.productName,
+      'كود التصميم': item.design?.designCode || '—',
+      'اللون': item.colors || '—',
+      'النوع': item.carpetType,
+      'المقاس': item.carpetType === 'رول' ? 'رول ' + item.widthCm + ' سم' : item.widthCm + ' × ' + item.lengthCm + ' سم',
+      'طول الرول (متر)': item.carpetType === 'رول' ? Number((item.lengthCm / 100).toFixed(2)) : '',
+      'الكمية': Number(item.orderedQty || 0),
+      'المساحة للوحدة م²': Number(areaPerUnitM2(item).toFixed(3)),
+      'إجمالي المساحة م²': Number((areaPerUnitM2(item) * Number(item.orderedQty || 0)).toFixed(2)),
+      'الوحدة': item.unit || 'قطعة'
+    }));
+    downloadWorkbook(
+      'أمر إنتاج — مصنع السندس',
+      'العميل: ' + order.customerName + ' (' + (order.customerCode || 'بدون كود') + ') — رقم الطلبية: ' + order.orderNumber,
+      [
+        { name: 'بيانات الطلبية', rows: [
+          { 'البيان': 'اسم العميل', 'القيمة': order.customerName },
+          { 'البيان': 'كود العميل', 'القيمة': order.customerCode || '—' },
+          { 'البيان': 'رقم الطلبية', 'القيمة': order.orderNumber },
+          { 'البيان': 'تاريخ الطلب', 'القيمة': order.orderDate },
+          { 'البيان': 'موعد التسليم', 'القيمة': order.dueDate || '—' },
+          { 'البيان': 'الحالة', 'القيمة': order.status },
+          { 'البيان': 'ملاحظات', 'القيمة': order.notes || '—' },
+          { 'البيان': 'عدد البنود', 'القيمة': items.length },
+          { 'البيان': 'إجمالي القطع', 'القيمة': items.reduce((sum, row) => sum + row['الكمية'], 0) },
+          { 'البيان': 'إجمالي المساحة م²', 'القيمة': Number(items.reduce((sum, row) => sum + row['إجمالي المساحة م²'], 0).toFixed(2)) }
+        ]},
+        { name: 'بنود أمر الإنتاج', rows: items }
+      ],
+      order.orderNumber + '-production-order'
+    );
   };
 
   const deleteOrderItem = async (orderId: number, item: OrderItemRow) => { if (!window.confirm('تأكيد حذف البند ' + item.productName + '؟ لن يتم الحذف إذا كان مرتبطًا بإنتاج أو قص أو حساب بنط.')) return; try { await apiFetch('/api/orders/' + orderId + '/items/' + item.id, { method: 'DELETE' }); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حذف بند الطلبية'); } };
@@ -452,7 +483,7 @@ export function OrdersView() {
                     </td>
                     <td className="py-3 px-4">
                       <StatusLabel status={o.status} />
-                      <button type="button" onClick={() => exportOrderImage(o)} className="mt-2 block px-2.5 py-1.5 border border-teal-600 text-teal-700 dark:text-teal-400 rounded-md text-[11px] whitespace-nowrap">تصدير تأكيد الطلبية صورة</button>
+                      <button type="button" onClick={() => exportOrderWorkbook(o)} className="mt-2 block px-2.5 py-1.5 border border-teal-600 text-teal-700 dark:text-teal-400 rounded-md text-[11px] whitespace-nowrap">تصدير أمر الطلبية Excel</button>
                       {hasPermission('orders.manage') && o.status !== 'delivered' && <button type="button" onClick={() => deleteOrder(o)} className="mt-2 block px-2.5 py-1.5 border border-rose-300 text-rose-700 rounded-md text-[11px] whitespace-nowrap">حذف الطلبية</button>}
                     </td>
                     {hasPermission('orders.update') && (
