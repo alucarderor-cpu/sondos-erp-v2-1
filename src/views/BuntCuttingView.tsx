@@ -361,28 +361,49 @@ export function CuttingView() {
       setNotice('');
       if (!/\.(xlsx|xlsm)$/i.test(selected.name)) throw new Error('ارفع ملف قصة بصيغة XLSX أو XLSM');
       if (selected.size > 20 * 1024 * 1024) throw new Error('حجم الملف أكبر من 20 ميجابايت');
-      const baseName = selected.name.replace(/\.(xlsx|xlsm)$/i, '');
-      const match = baseName.match(/^s(\d+)_(.+)_(\d+)[._](\d+)$/i) || baseName.match(/^s(\d+)_(.+)_(\d+(?:\.\d+)?)$/i);
+      const baseName = selected.name.replace(/\.(xlsx|xlsm)$/i, '').trim();
+      // Parse the final numeric suffix as one operating-gear value; underscores and dots are decimal separators.
+      const match = baseName.match(/^s(\d+)_(.+)_(\d+(?:[._]\d+)?)$/i);
       if (!match) throw new Error('اسم الملف غير مطابق للنمط المتوقع: s102_harir010_53_5');
       const machine = match[1];
       const story = match[2];
-      const gear = Number(match[4] ? match[3] + '.' + match[4] : match[3]);
+      const gear = Number(match[3].replace('_', '.'));
       if (!Number.isFinite(gear) || gear <= 0) throw new Error('المسنن التشغيلي في اسم الملف غير صالح');
       const buffer = await selected.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
       const firstSheet = workbook.SheetNames[0];
       if (!firstSheet) throw new Error('ملف القصة لا يحتوي على ورقة بيانات');
       const matrix = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[firstSheet]!, { header: 1, range: 4, defval: '' });
-      const rows = matrix.map((cells, index) => ({
-        sourceRow: index + 5,
-        drawingCode: String(cells[3] ?? '').trim(),
-        ...(() => { const parsed = String(cells[3] ?? '').trim().match(/^([a-z0-9]+)f([a-z]{2,3})(.*)$/i); const size = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i); const widthM = size ? Number(size[1].replace(',', '.')) : NaN; const lengthM = size ? Number(size[2].replace(',', '.')) : NaN; return { sizeCode: size ? size[1] + 'x' + size[2] : '', rollWidthCm: Number.isFinite(widthM) && widthM > 0 && widthM <= 4 ? widthM * 100 : null, rollLengthCm: Number.isFinite(lengthM) && lengthM > 0 && lengthM <= 100 ? lengthM * 100 : null }; })(),
-        count: Number(cells[4] || 0),
-        cm: Number(cells[5] || 0),
-        picks: Number(cells[6] || 0),
-        cutbar1: Number(cells[7] || 0),
-        cutbar2: Number(cells[8] || 0),
-      })).filter(row => row.drawingCode);
+      const parseNumeric = (value: unknown): number => {
+        if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+        const normalized = String(value ?? '').replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/\s/g, '').replace(',', '.');
+        return normalized === '' ? 0 : Number(normalized);
+      };
+      const parseDrawingCode = (value: unknown) => {
+        const code = String(value ?? '').trim();
+        const parsed = code.match(/^(.+?)f([a-z]{2,3})(.*)$/i);
+        const size = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
+        const widthM = size ? Number(size[1].replace(',', '.')) : NaN;
+        const lengthM = size ? Number(size[2].replace(',', '.')) : NaN;
+        return { code, isDrawingCode: Boolean(parsed), sizeCode: size ? size[1] + 'x' + size[2] : '', rollWidthCm: Number.isFinite(widthM) && widthM > 0 && widthM <= 4 ? widthM * 100 : null, rollLengthCm: Number.isFinite(lengthM) && lengthM > 0 && lengthM <= 100 ? lengthM * 100 : null };
+      };
+      const rows = matrix.map((cells, index) => {
+        const codeIndex = cells.findIndex(cell => parseDrawingCode(cell).isDrawingCode);
+        const drawingIndex = codeIndex >= 0 ? codeIndex : 3;
+        const parsed = parseDrawingCode(cells[drawingIndex]);
+        return {
+          sourceRow: index + 5,
+          drawingCode: parsed.code,
+          sizeCode: parsed.sizeCode,
+          rollWidthCm: parsed.rollWidthCm,
+          rollLengthCm: parsed.rollLengthCm,
+          count: parseNumeric(cells[drawingIndex + 1]),
+          cm: parseNumeric(cells[drawingIndex + 2]),
+          picks: parseNumeric(cells[drawingIndex + 3]),
+          cutbar1: parseNumeric(cells[drawingIndex + 4]),
+          cutbar2: parseNumeric(cells[drawingIndex + 5]),
+        };
+      }).filter(row => row.drawingCode);
       if (!rows.length) throw new Error('لم أجد صفوف تصميمات بعد صف العناوين الرابع');
       if (rows.some(row => ![row.count, row.cm, row.picks, row.cutbar1, row.cutbar2].every(Number.isFinite) || row.count < 0)) {
         throw new Error('يوجد عدد أو قيمة غير رقمية في صفوف القصة');
