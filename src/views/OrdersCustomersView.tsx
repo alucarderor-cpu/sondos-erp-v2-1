@@ -529,7 +529,7 @@ export function OrdersView() {
                 </div>
                 <div className="md:col-span-2">
                   <label className="block text-slate-600 dark:text-slate-400 mb-1">تصميم البند</label>
-                  <select value={item.designId || ''} onChange={(e) => updateAdditionalItem(index, { designId: e.target.value ? Number(e.target.value) : null, colors: '' }) className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
+                  <select value={item.designId || ''} onChange={(e) => updateAdditionalItem(index, { designId: e.target.value ? Number(e.target.value) : null, colors: '' })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
                     <option value="">بدون تصميم مرتبط</option>
                     {designs.map((d) => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}
                   </select>
