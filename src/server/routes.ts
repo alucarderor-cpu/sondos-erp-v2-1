@@ -45,6 +45,10 @@ import type { RoleCode } from '../shared/rbac.ts';
 export const apiRouter = Router();
 
 async function assertDesignCustomer(tx: any, designId: number, customerId: number): Promise<void> {
+  const [design] = await tx.select({ linkedCustomerId: designs.linkedCustomerId }).from(designs).where(eq(designs.id, designId));
+  if (design?.linkedCustomerId && Number(design.linkedCustomerId) !== Number(customerId)) {
+    throw new Error('التصميم مخصص لعميل مختلف عن العميل المحدد في الطلبية.');
+  }
   const existingLinks = await tx.select({ customerId: orders.customerId }).from(orderDesigns)
     .innerJoin(orders, eq(orderDesigns.orderId, orders.id)).where(eq(orderDesigns.designId, designId));
   if (existingLinks.some((link: { customerId: number }) => link.customerId !== customerId)) {
@@ -326,8 +330,9 @@ apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (
   try {
     const rows = await db.select({
       id: designs.id, designCode: designs.designCode, nameAr: designs.nameAr,
-      description: designs.description, colors: designs.colors, storagePath: designs.storagePath,
-      previewPath: designs.previewPath, fileName: designs.fileName,
+      description: designs.description, colors: designs.colors, drawingGear: designs.drawingGear,
+      linkedCustomerId: designs.linkedCustomerId, sizeOptions: designs.sizeOptions,
+      storagePath: designs.storagePath, previewPath: designs.previewPath, fileName: designs.fileName,
       mimeType: designs.mimeType, status: designs.status,
     }).from(designs).where(eq(designs.status, 'active')).orderBy(desc(designs.id));
     const linkedCustomers = await db.select({ designId: orderDesigns.designId, customerId: orders.customerId })
@@ -347,14 +352,20 @@ apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (
 
 apiRouter.post('/designs', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
   try {
-    const { designCode, nameAr, description, colors, drawingGear, fileName, mimeType, fileBase64 } = req.body || {};
+    const { designCode, nameAr, description, colors, drawingGear, linkedCustomerId, sizeOptions, fileName, mimeType, fileBase64 } = req.body || {};
     if (!String(designCode || '').trim() || !String(nameAr || '').trim() || !fileBase64 || !fileName || !mimeType) {
       return res.status(400).json({ error: 'كود التصميم واسمه وملفه مطلوبة' });
+    }
+    const customerId = linkedCustomerId ? Number(linkedCustomerId) : null;
+    if (customerId) {
+      const [customer] = await db.select({ id: customers.id }).from(customers).where(eq(customers.id, customerId));
+      if (!customer) return res.status(400).json({ error: 'العميل المحدد للتصميم غير موجود' });
     }
     const storagePath = await uploadDesignFile(String(fileName), String(mimeType), String(fileBase64));
     const [created] = await db.insert(designs).values({
       designCode: String(designCode).trim(), nameAr: String(nameAr).trim(),
-      description: String(description || ''), colors: String(colors || ''), drawingGear: String(drawingGear || ''), storagePath, previewPath: '',
+      description: String(description || ''), colors: String(colors || ''), drawingGear: String(drawingGear || ''),
+      linkedCustomerId: customerId, sizeOptions: String(sizeOptions || ''), storagePath, previewPath: '',
       fileName: String(fileName), mimeType: String(mimeType), status: 'active',
       createdByUid: req.authContext!.uid,
     }).returning();
@@ -371,7 +382,7 @@ apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'),
     const id = Number(req.params.id);
     const [existing] = await db.select().from(designs).where(eq(designs.id, id));
     if (!existing) return res.status(404).json({ error: 'التصميم غير موجود' });
-    const { designCode, nameAr, description, colors, drawingGear, fileName, mimeType, fileBase64 } = req.body || {};
+    const { designCode, nameAr, description, colors, drawingGear, linkedCustomerId, sizeOptions, fileName, mimeType, fileBase64 } = req.body || {};
     let storagePath = existing.storagePath;
     let nextFileName = existing.fileName;
     let nextMimeType = existing.mimeType;
@@ -381,12 +392,20 @@ apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'),
       nextFileName = String(fileName);
       nextMimeType = String(mimeType);
     }
+    const nextCustomerId = linkedCustomerId !== undefined ? (linkedCustomerId ? Number(linkedCustomerId) : null) : existing.linkedCustomerId;
+    if (nextCustomerId) {
+      const [customer] = await db.select({ id: customers.id }).from(customers).where(eq(customers.id, nextCustomerId));
+      if (!customer) return res.status(400).json({ error: 'العميل المحدد للتصميم غير موجود' });
+      await assertDesignCustomer(db, id, nextCustomerId);
+    }
     const [updated] = await db.update(designs).set({
       designCode: designCode !== undefined ? String(designCode).trim() : existing.designCode,
       nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
       description: description !== undefined ? String(description) : existing.description,
       colors: colors !== undefined ? String(colors) : existing.colors,
       drawingGear: drawingGear !== undefined ? String(drawingGear) : existing.drawingGear,
+      linkedCustomerId: nextCustomerId,
+      sizeOptions: sizeOptions !== undefined ? String(sizeOptions) : existing.sizeOptions,
       storagePath, fileName: nextFileName, mimeType: nextMimeType, updatedAt: new Date(),
     }).where(eq(designs.id, id)).returning();
     await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'designs', recordId: id, summaryAr: 'تعديل التصميم ' + updated.designCode + ' - ' + updated.nameAr, beforeData: existing, afterData: updated });
