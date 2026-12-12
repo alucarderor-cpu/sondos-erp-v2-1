@@ -92,7 +92,7 @@ export function OrdersView() {
   const [editNotes, setEditNotes] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [editingItem, setEditingItem] = useState<{ orderId: number; item: OrderItemRow } | null>(null);
-  const [itemDraft, setItemDraft] = useState({ productName: '', carpetType: 'سجاد', widthCm: 200, lengthCm: 300, densityPicks: 48, customFormulaFactor: 0.0005, orderedQty: 1, unit: 'قطعة', notes: '', colors: '', designId: '' });
+  const [itemDraft, setItemDraft] = useState({ productName: '', carpetType: 'سجاد', widthCm: 200, lengthCm: 300, densityPicks: 48, customFormulaFactor: 0.0005, orderedQty: 2, unit: 'قطعة', notes: '', colors: '', designId: '' });
   const [savingItem, setSavingItem] = useState(false);
   const startEditingItem = (orderId: number, item: OrderItemRow) => { setEditingItem({ orderId, item }); setItemDraft({ productName: item.productName, carpetType: item.carpetType, widthCm: item.widthCm, lengthCm: item.lengthCm, densityPicks: item.densityPicks, customFormulaFactor: item.customFormulaFactor, orderedQty: item.orderedQty, unit: item.unit, notes: item.notes || '', colors: item.colors || '', designId: item.design ? String(item.design.id) : '' }); };
   const saveOrderItem = async (e: React.FormEvent) => { e.preventDefault(); if (!editingItem) return; try { setSavingItem(true); await apiFetch('/api/orders/' + editingItem.orderId + '/items/' + editingItem.item.id, { method: 'PATCH', body: JSON.stringify({ ...itemDraft, designId: itemDraft.designId ? Number(itemDraft.designId) : null }) }); setEditingItem(null); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر تعديل بند الطلبية'); } finally { setSavingItem(false); } };
@@ -183,7 +183,7 @@ export function OrdersView() {
       lengthCm: 300,
       densityPicks: 48,
       customFormulaFactor: 0.0005,
-      orderedQty: 1,
+      orderedQty: 2,
       unit: 'قطعة',
       designId: null,
       colors: '',
@@ -217,6 +217,8 @@ export function OrdersView() {
 
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    const quantities = [orderedQty, ...additionalItems.map(item => item.orderedQty)];
+    if (quantities.some(q => !Number.isInteger(q) || q < 2 || q % 2 !== 0)) { setError('كمية كل مقاس ولون يجب أن تكون عددًا صحيحًا موجبًا وزوجيًا (2، 4، 6...)'); return; }
     try {
       setSaving(true);
       await apiFetch('/api/orders', {
@@ -321,7 +323,7 @@ export function OrdersView() {
             </> : <label className="md:col-span-2">مقاس السجاد<select value={itemDraft.widthCm+'x'+itemDraft.lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);setItemDraft(p=>({...p,widthCm:w,lengthCm:l}));}} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent">{CARPET_SIZE_PRESETS.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></label>}
             <label>الكثافة<input type="number" min="1" required value={itemDraft.densityPicks} onChange={e => setItemDraft(p => ({...p, densityPicks:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>معامل المعادلة<input type="number" min="0.000001" step="any" required value={itemDraft.customFormulaFactor} onChange={e => setItemDraft(p => ({...p, customFormulaFactor:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
-            <label>الكمية<input type="number" min="1" required value={itemDraft.orderedQty} onChange={e => setItemDraft(p => ({...p, orderedQty:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
+            <label>الكمية<input type="number" min="2" step="2" required value={itemDraft.orderedQty} onChange={e => setItemDraft(p => ({...p, orderedQty:Number(e.target.value)}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"/></label>
             <label>الوحدة<select value={itemDraft.unit} onChange={e => setItemDraft(p => ({...p, unit:e.target.value}))} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="قطعة">قطعة</option><option value="متر">متر</option></select></label>
             <label className="md:col-span-2">التصميم<select value={itemDraft.designId} onChange={e => { const selected = designs.find(d => String(d.id) === e.target.value); setItemDraft(p => ({...p, designId:e.target.value, colors:selected?.colors || ''})); }} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="">بدون تصميم</option>{designs.filter(d => !d.linkedCustomerId || d.linkedCustomerId === Number(editingItem ? orders.find(o => o.id === editingItem.orderId)?.customerId : customerId)).map(d => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}</select></label>
             <label className="md:col-span-2">لون الطلبية<select value={itemDraft.colors} onChange={e=>setItemDraft(p=>({...p,colors:e.target.value}))} disabled={Boolean(itemDraft.designId)} className="mt-1 w-full px-3 py-2 border rounded-md bg-transparent"><option value="">اختر اللون</option>{itemDraft.colors && !DESIGN_COLOR_PRESETS.includes(itemDraft.colors) && <option value={itemDraft.colors}>{itemDraft.colors} (محفوظ)</option>}{DESIGN_COLOR_PRESETS.map(color=><option key={color} value={color}>{color}</option>)}</select><span className="text-[10px] text-slate-500">{itemDraft.designId?'لون الطلبية يتبع لون التصميم المحدد.':'اختر اللون من القائمة الثابتة.'}</span></label>
@@ -431,7 +433,8 @@ export function OrdersView() {
                   type="number"
                   value={orderedQty}
                   onChange={(e) => setOrderedQty(Number(e.target.value))}
-                  min={1}
+                  min={2}
+                  step={2}
                   required
                   className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
                 />
@@ -500,7 +503,7 @@ export function OrdersView() {
                   </select>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الكمية</label><input type="number" min="1" required value={item.orderedQty} onChange={(e) => updateAdditionalItem(index, { orderedQty: Number(e.target.value) })} className="w-full px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
+                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الكمية</label><input type="number" min="2" step="2" required value={item.orderedQty} onChange={(e) => updateAdditionalItem(index, { orderedQty: Number(e.target.value) })} className="w-full px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
                   <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الوحدة</label><select value={item.unit} onChange={(e) => updateAdditionalItem(index, { unit: e.target.value })} className="w-full px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="قطعة">قطعة</option><option value="متر">متر</option></select></div>
                 </div>
                 {item.carpetType === 'رول' ? <>
