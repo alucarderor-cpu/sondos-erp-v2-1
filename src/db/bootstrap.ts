@@ -205,6 +205,8 @@ CREATE TABLE IF NOT EXISTS designs (
   description TEXT NOT NULL DEFAULT '',
   colors TEXT NOT NULL DEFAULT '',
   drawing_gear TEXT NOT NULL DEFAULT '',
+  linked_customer_id INTEGER REFERENCES public.customers(id),
+  size_options TEXT NOT NULL DEFAULT '',
   storage_path TEXT NOT NULL DEFAULT '',
   preview_path TEXT NOT NULL DEFAULT '',
   file_name TEXT NOT NULL DEFAULT '',
@@ -423,6 +425,8 @@ CREATE TABLE IF NOT EXISTS public.designs (
   description TEXT NOT NULL DEFAULT '',
   colors TEXT NOT NULL DEFAULT '',
   drawing_gear TEXT NOT NULL DEFAULT '',
+  linked_customer_id INTEGER REFERENCES public.customers(id),
+  size_options TEXT NOT NULL DEFAULT '',
   storage_path TEXT NOT NULL DEFAULT '',
   preview_path TEXT NOT NULL DEFAULT '',
   file_name TEXT NOT NULL DEFAULT '',
@@ -434,6 +438,8 @@ CREATE TABLE IF NOT EXISTS public.designs (
   updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 ALTER TABLE public.designs ADD COLUMN IF NOT EXISTS drawing_gear TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.designs ADD COLUMN IF NOT EXISTS linked_customer_id INTEGER REFERENCES public.customers(id);
+ALTER TABLE public.designs ADD COLUMN IF NOT EXISTS size_options TEXT NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS public.order_stories (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   story_key TEXT NOT NULL UNIQUE,
