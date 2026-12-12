@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import * as XLSX from 'xlsx';
 import { Plus } from 'lucide-react';
-import { downloadDataImage } from '../lib/exportImage.ts';
+import { downloadOrderSheetImage } from '../lib/exportImage.ts';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { EmptyState, ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
@@ -65,6 +66,7 @@ interface AdditionalOrderItemDraft {
   colors: string;
 }
 
+interface SheetOrderLine { id: string; designId: string; color: string; quantities: Record<string, number>; }
 interface DefinitionRow {
   id: number;
   category: string;
@@ -122,26 +124,8 @@ export function OrdersView() {
   const totalOrderAreaM2 = (order: OrderRow) => order.items.reduce((sum, item) => sum + areaPerUnitM2(item) * Number(item.orderedQty || 0), 0);
 
   const exportOrderImage = (order: OrderRow) => {
-    const rows = [
-      { label: 'العميل', value: order.customerName },
-      { label: 'رقم الطلبية', value: order.orderNumber },
-      { label: 'تاريخ الطلب', value: order.orderDate },
-      { label: 'موعد التسليم', value: order.dueDate || 'غير محدد' },
-      ...order.items.flatMap((item, index) => [
-        { label: 'الصنف ' + (index + 1), value: item.productName + ' — ' + item.carpetType },
-        { label: 'المقاس والكمية', value: item.widthCm + ' × ' + item.lengthCm + ' سم — ' + item.orderedQty + ' ' + item.unit },
-        { label: 'المساحة لكل وحدة', value: areaPerUnitM2(item).toFixed(2) + ' م²' },
-        { label: 'إجمالي مساحة البند', value: (areaPerUnitM2(item) * item.orderedQty).toFixed(2) + ' م²' },
-        { label: 'الألوان', value: item.colors || 'غير محددة' },
-        { label: 'التصميم', value: item.design ? item.design.designCode + ' — ' + item.design.nameAr : 'بدون تصميم', imageUrl: item.design?.previewPath?.startsWith('http') ? item.design.previewPath : undefined },
-        { label: 'المساحة لكل وحدة', value: areaPerUnitM2(item).toFixed(2) + ' م²' },
-      ]),
-      { label: 'إجمالي مساحة الطلبية', value: totalOrderAreaM2(order).toFixed(2) + ' م²' },
-      { label: 'إجمالي عدد الوحدات', value: String(order.items.reduce((sum, item) => sum + Number(item.orderedQty || 0), 0)) },
-      { label: 'ملاحظات', value: order.notes || '—' },
-      { label: 'حالة الطلبية', value: order.status },
-    ];
-    downloadDataImage('تأكيد طلبية مصنع السندس', 'يرجى مراجعة التفاصيل والألوان والمقاسات قبل الاعتماد', rows, order.orderNumber + '-confirmation');
+    const items = order.items.map((item) => ({ design: item.design ? item.design.designCode + ' — ' + item.design.nameAr : item.productName, color: item.colors || '—', type: item.carpetType, size: item.carpetType === 'رول' ? 'رول ' + item.widthCm + ' × ' + (item.lengthCm / 100) + ' م' : item.widthCm + ' × ' + item.lengthCm, quantity: Number(item.orderedQty || 0), area: Number((areaPerUnitM2(item) * Number(item.orderedQty || 0)).toFixed(2)), unit: item.unit || 'قطعة', imageUrl: item.design?.previewPath }));
+    downloadOrderSheetImage('AL SONDOS TEXTILE — أمر إنتاج', { customer: order.customerName, orderNumber: order.orderNumber, orderDate: order.orderDate, dueDate: order.dueDate || '—', notes: order.notes || '—', status: order.status }, items, order.orderNumber + '-production-order');
   };
 
   const deleteOrderItem = async (orderId: number, item: OrderItemRow) => { if (!window.confirm('تأكيد حذف البند ' + item.productName + '؟ لن يتم الحذف إذا كان مرتبطًا بإنتاج أو قص أو حساب بنط.')) return; try { await apiFetch('/api/orders/' + orderId + '/items/' + item.id, { method: 'DELETE' }); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حذف بند الطلبية'); } };
@@ -199,6 +183,9 @@ export function OrdersView() {
   const [colors, setColors] = useState('');
   const [additionalItems, setAdditionalItems] = useState<AdditionalOrderItemDraft[]>([]);
   const [saving, setSaving] = useState(false);
+  const [sheetLines, setSheetLines] = useState<SheetOrderLine[]>([{ id: 'line-1', designId: '', color: '', quantities: {} }]);
+  const [importMessage, setImportMessage] = useState('');
+  const [importFileName, setImportFileName] = useState('');
 
   const updateAdditionalItem = (index: number, patch: Partial<AdditionalOrderItemDraft>) => {
     setAdditionalItems((current) => current.map((item, i) => i === index ? { ...item, ...patch } : item));
@@ -249,47 +236,40 @@ export function OrdersView() {
   const previewOrderTotalAreaM2 = previewAreaM2 * orderedQty + additionalItems.reduce((sum, item) => sum + (Number(item.widthCm || 0) * Number(item.lengthCm || 0) / 10000) * Number(item.orderedQty || 0), 0);
 
 
+  const sheetSizeColumns = [...availableRollWidths.map((w) => ({ key: 'roll:' + w, label: 'رول ' + w, type: 'رول' as const, widthCm: w, lengthCm: 2500 })), ...availableCarpetSizes.map((s) => { const [w,h] = s.toLowerCase().replace('×','x').split('x').map(Number); return { key: 'carpet:' + s, label: s.replace('x',' × '), type: 'سجاد' as const, widthCm: w, lengthCm: h }; })];
+  const updateSheetLine = (id: string, patch: Partial<SheetOrderLine>) => setSheetLines(rows => rows.map(row => row.id === id ? {...row,...patch} : row));
+  const addSheetLine = () => setSheetLines(rows => [...rows,{id:'line-'+Date.now(),designId:'',color:'',quantities:{}}]);
+  const sheetLineItems = sheetLines.flatMap(line => sheetSizeColumns.flatMap(col => { const qty=Number(line.quantities[col.key]||0); if(qty<=0)return []; const design=designs.find(d=>String(d.id)===line.designId); return [{productName:design?design.designCode+' — '+design.nameAr:'صنف سجاد',carpetType:col.type,widthCm:col.widthCm,lengthCm:col.lengthCm,densityPicks:48,customFormulaFactor:0.0005,orderedQty:qty,unit:col.type==='رول'?'رول':'قطعة',designId:line.designId?Number(line.designId):null,colors:line.color}]; }));
+  const sheetTotalQty=sheetLineItems.reduce((s,i)=>s+i.orderedQty,0), sheetTotalArea=sheetLineItems.reduce((s,i)=>s+i.widthCm*i.lengthCm/10000*i.orderedQty,0);
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    const quantities = [orderedQty, ...additionalItems.map(item => item.orderedQty)];
-    if (quantities.some(q => !Number.isInteger(q) || q < 2 || q % 2 !== 0)) { setError('كمية كل مقاس ولون يجب أن تكون عددًا صحيحًا موجبًا وزوجيًا (2، 4، 6...)'); return; }
-    try {
-      setSaving(true);
-      await apiFetch('/api/orders', {
-        method: 'POST',
-        body: JSON.stringify({
-          customerId: Number(customerId),
-          orderDate,
-          dueDate,
-          notes,
-          items: [
-            {
-              productName,
-              carpetType,
-              widthCm,
-              lengthCm,
-              densityPicks,
-              customFormulaFactor: factor,
-              orderedQty,
-              unit,
-              designId: designId ? Number(designId) : null,
-              colors,
-            },
-            ...additionalItems.map((item) => ({ ...item, designId: item.designId || null })),
-          ],
-        }),
-      });
-      setShowCreate(false);
-      setProductName('');
-      setColors('');
-      setDesignId('');
-      setAdditionalItems([]);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر إنشاء الطلبية');
-    } finally {
-      setSaving(false);
-    }
+    if(!customerId||!sheetLineItems.length){setError('اختر العميل وأدخل كميات في جدول الطلبية.');return;}
+    if(sheetLines.some(l=>Object.values(l.quantities).some(q=>Number(q)>0)&&(!l.color||!l.designId))){setError('اربط كل صف به تصميم ولون.');return;}
+    if(sheetLineItems.some(i=>!Number.isInteger(i.orderedQty)||i.orderedQty<2||i.orderedQty%2!==0)){setError('كمية كل مقاس ولون يجب أن تكون زوجية.');return;}
+    try{setSaving(true);await apiFetch('/api/orders',{method:'POST',body:JSON.stringify({customerId:Number(customerId),orderDate,dueDate,notes:[notes,productName?'الفكرة / الفئة: '+productName:'',importFileName?'استيراد من ملف: '+importFileName:''].filter(Boolean).join(' | '),items:sheetLineItems})});setShowCreate(false);setSheetLines([{id:'line-'+Date.now(),designId:'',color:'',quantities:{}}]);setImportMessage('');setImportFileName('');await load();}
+    catch(err){setError(err instanceof Error?err.message:'تعذر إنشاء الطلبية');}finally{setSaving(false);}
+  };
+  const parseOrderWorkbook = async (file: File) => {
+    setError(null);setImportMessage('جارٍ قراءة ملف Excel...');
+    try{
+      const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true}), ws=wb.Sheets['أمر إنتاج']||wb.Sheets[wb.SheetNames[0]];
+      if(!ws)throw new Error('ورقة أمر إنتاج غير موجودة');
+      const rows=XLSX.utils.sheet_to_json<any[]>(ws,{header:1,raw:false,defval:''}), cell=(r:number,c:number)=>String(rows[r]?.[c]??'').trim();
+      const customerName=cell(5,0), dateText=cell(0,13), extNo=cell(5,10);let date=new Date().toISOString().slice(0,10);
+      const dm=dateText.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);if(dm)date=dm[3]+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0');else if(dateText){const d=new Date(dateText);if(!Number.isNaN(d.getTime()))date=d.toISOString().slice(0,10);}
+      const lines:SheetOrderLine[]=[];
+      for(let r=0;r<rows.length;r++){const m=cell(r,0).match(/^التصميم\s*:\s*(.*)$/i);if(!m)continue;const code=m[1].trim(),headers=rows[r+1]||[];
+        for(let cr=r+2;cr<rows.length;cr++){const first=cell(cr,0),color=cell(cr,1);if(/^التصميم\s*:/i.test(first)||/إجمالي القطع|إجمالي المتر/i.test(color))break;if(!color)continue;
+          const design=designs.find(d=>d.designCode.trim().toLowerCase()===code.toLowerCase()),quantities:Record<string,number>={};
+          for(let c=2;c<=11;c++){const raw=String(rows[cr]?.[c]??'').replace(/[,،]/g,'').trim(),qty=Number(raw);if(!raw||!Number.isFinite(qty)||qty<=0)continue;const h=String(headers[c]??'').trim(),roll=h.match(/رول\s*(\d+)/i),carpet=h.replace(/[×X]/g,'x').match(/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)/i);if(roll)quantities['roll:'+Number(roll[1])]=qty;else if(carpet)quantities['carpet:'+Number(carpet[1])+'x'+Number(carpet[2])]=qty;}
+          if(Object.keys(quantities).length)lines.push({id:'import-'+r+'-'+cr,designId:design?String(design.id):'',color,quantities});
+        }
+      }
+      if(!lines.length)throw new Error('لم أجد صفوف ألوان بها كميات.');
+      const customer=customers.find(c=>c.nameAr.trim().toLowerCase()===customerName.toLowerCase());setCustomerId(customer?String(customer.id):'');setOrderDate(date);setNotes('رقم الطلب الخارجي: '+(extNo||'غير محدد'));setSheetLines(lines);setImportFileName(file.name+' | رقم Excel: '+(extNo||'—'));
+      const missing=lines.filter(l=>!l.designId).length,odd=lines.flatMap(l=>Object.values(l.quantities)).filter(q=>!Number.isInteger(q)||q%2!==0).length;
+      setImportMessage('تمت قراءة '+lines.length+' صف لون. العميل: '+(customer?'مطابق':'غير مطابق — اختره يدويًا')+'. تصميمات غير مطابقة: '+missing+'. كميات فردية تحتاج مراجعة: '+odd+'.');setShowCreate(true);
+    }catch(err){setImportMessage('');setError(err instanceof Error?err.message:'تعذر قراءة ملف الطلبية');}
   };
 
   const handleStatusChange = async (orderId: number, status: string) => {
@@ -317,14 +297,10 @@ export function OrdersView() {
         subtitle="لكل طلبية وبند معادلة بنط مخصصة حسب العرض والطول والكثافة"
         action={
           hasPermission('orders.create') && (
-            <button
-              type="button"
-              onClick={() => setShowCreate(!showCreate)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>طلبية جديدة</span>
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold border border-teal-700 text-teal-700 rounded-lg cursor-pointer"><span>استيراد طلبية Excel</span><input type="file" accept=".xlsx,.xlsm,.xls" className="hidden" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void parseOrderWorkbook(file);e.currentTarget.value='';}} /></label>
+              <button type="button" onClick={()=>{setShowCreate(!showCreate);setImportMessage('');setImportFileName('');}} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-teal-700 text-white rounded-lg"><Plus className="w-4 h-4"/><span>طلبية جديدة</span></button>
+            </div>
           )
         }
       />
@@ -369,226 +345,28 @@ export function OrdersView() {
       )}
 
       {showCreate && (
-        <form
-          onSubmit={handleCreateOrder}
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4"
-        >
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            إنشاء طلبية جديدة — بيانات العميل وبنود التصنيع
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
-            <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">العميل</label>
-              <select
-                value={customerId}
-                onChange={(e) => setCustomerId(e.target.value)}
-                required
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-              >
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>{c.nameAr}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">تاريخ الطلبية</label>
-              <input
-                type="date"
-                value={orderDate}
-                onChange={(e) => setOrderDate(e.target.value)}
-                required
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">تاريخ التسليم المتوقع</label>
-              <input
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">ملاحظات</label>
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="ملاحظات التشغيل..."
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-              />
-            </div>
+        <form onSubmit={handleCreateOrder} className="bg-white dark:bg-slate-900 border rounded-lg p-4 space-y-4">
+          <div className="flex justify-between"><div><h3 className="font-bold">AL SONDOS TEXTILE — أمر إنتاج</h3><p className="text-xs text-slate-500">واجهة جدول مطابقة لملف Excel</p></div><span className="text-xs text-slate-500">طول الرول الافتراضي 25 متر</span></div>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+            <label>اسم العميل<select required value={customerId} onChange={e=>setCustomerId(e.target.value)} className="w-full border rounded p-2 bg-transparent"><option value="">اختر العميل</option>{customers.map(c=><option key={c.id} value={c.id}>{c.nameAr}</option>)}</select></label>
+            <label>الفكرة / الفئة<input value={productName} onChange={e=>setProductName(e.target.value)} className="w-full border rounded p-2 bg-transparent"/></label>
+            <label>تاريخ الطلب<input type="date" required value={orderDate} onChange={e=>setOrderDate(e.target.value)} className="w-full border rounded p-2 bg-transparent"/></label>
+            <label>موعد التسليم<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)} className="w-full border rounded p-2 bg-transparent"/></label>
+            <label className="md:col-span-4">ملاحظات<input value={notes} onChange={e=>setNotes(e.target.value)} className="w-full border rounded p-2 bg-transparent"/></label>
           </div>
-
-          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
-            <div className="md:col-span-2">
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">اسم الصنف / التصميم</label>
-              <input
-                type="text"
-                value={productName}
-                onChange={(e) => setProductName(e.target.value)}
-                required
-                placeholder="مثال: سجاد كلاسيك 200×300"
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-              />
-            </div>
-            <div className="md:col-span-2">
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">تصميم البند من مكتبة التصميمات</label>
-              <select value={designId} onChange={(e) => { setDesignId(e.target.value); setColors(''); }} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
-                <option value="">بدون تصميم مرتبط</option>
-                {designs.filter((d) => !d.linkedCustomerId || d.linkedCustomerId === Number(customerId)).map((d) => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}
-              </select>
-              {designId && designs.find((d) => String(d.id) === designId)?.previewPath?.startsWith('http') && <img src={designs.find((d) => String(d.id) === designId)!.previewPath} alt="معاينة التصميم" className="mt-2 h-28 max-w-full rounded-md border object-contain bg-white" />}
-              {designId && !designs.find((d) => String(d.id) === designId)?.previewPath?.startsWith('http') && <p className="mt-1 text-[11px] text-amber-700">التصميم مرتبط، لكن معاينة الملف الخاص تحتاج رابط عرض آمن.</p>}
-              {!designs.length && <p className="mt-1 text-[11px] text-slate-500">مكتبة التصميمات لا تحتوي على تصميمات نشطة حاليًا.</p>}
-            </div>
-            <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">النوع</label>
-              <select
-                value={carpetType}
-                onChange={(e) => { const type=e.target.value; setCarpetType(type); if(type==='رول'){setWidthCm(100);setLengthCm(2500);} else {setWidthCm(200);setLengthCm(300);} }}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-              >
-                <option value="سجاد">سجاد</option>
-                <option value="رول">رول</option>
-                <option value="مشاية">مشاية</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">لون الطلبية</label>
-              <select required value={colors} onChange={e=>setColors(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="">اختر اللون</option>{Array.from(new Set([...colorsForDesign(designId), ...(colors && !colorsForDesign(designId).includes(colors) ? [colors] : [])])).map(color=><option key={color} value={color}>{color}</option>)}</select>
-              {designId && <p className="mt-1 text-[10px] text-slate-500">اختر لونًا واحدًا من ألوان التصميم؛ ويمكن تكرار التصميم في بند آخر بلون ومقاس مختلفين.</p>}
-            </div>
-            <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">الكمية والوحدة</label>
-              <div className="flex gap-2">
-                <input
-                  type="number"
-                  value={orderedQty}
-                  onChange={(e) => setOrderedQty(Number(e.target.value))}
-                  min={2}
-                  step={2}
-                  required
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
-                />
-                <select
-                  value={unit}
-                  onChange={(e) => setUnit(e.target.value)}
-                  className="px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-                >
-                  <option value="قطعة">قطعة</option>
-                  <option value="متر">متر</option>
-                </select>
-              </div>
-            </div>
-            {carpetType === 'رول' ? <>
-              <div><label className="block text-slate-600 dark:text-slate-400 mb-1">عرض الرول (متر)</label><select value={widthCm} onChange={e=>setWidthCm(Number(e.target.value))} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableRollWidths.map(v=><option key={v} value={v}>عرض {Number(v/100).toLocaleString('en-US')} متر</option>)}</select></div>
-              <div><label className="block text-slate-600 dark:text-slate-400 mb-1">طول الرول (متر) — الافتراضي 25</label><input type="number" min="1" step="0.5" value={lengthCm/100} onChange={e=>setLengthCm(Number(e.target.value)*100)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"/></div>
-            </> : <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">مقاس السجاد</label><select value={widthCm+'x'+lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);setWidthCm(w);setLengthCm(l);}} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableCarpetSizes.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></div>}
-            <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">الكثافة (فتلة/بيك)</label>
-              <input
-                type="number"
-                value={densityPicks}
-                onChange={(e) => setDensityPicks(Number(e.target.value))}
-                min={1}
-                required
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">معامل المعادلة المخصص</label>
-              <input
-                type="number"
-                step="0.00001"
-                value={factor}
-                onChange={(e) => setFactor(Number(e.target.value))}
-                min={0.00001}
-                required
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
-              />
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-teal-200 dark:border-teal-900 bg-teal-50/60 dark:bg-teal-950/20 p-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div><div className="text-slate-500">مقاس البند الأول</div><strong className="font-mono">{carpetType === 'رول' ? (widthCm / 100).toFixed(2) + ' × ' + (lengthCm / 100).toFixed(2) + ' متر' : widthCm + ' × ' + lengthCm + ' سم'}</strong></div>
-            <div><div className="text-slate-500">مساحة الوحدة</div><strong className="font-mono">{previewAreaM2.toFixed(2)} م²</strong></div>
-            <div><div className="text-slate-500">إجمالي مساحة البند الأول</div><strong className="font-mono">{(previewAreaM2 * orderedQty).toFixed(2)} م²</strong></div>
-          </div>
-          {additionalItems.map((item, index) => (
-            <div key={index} className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <h4 className="font-semibold text-slate-800 dark:text-slate-200">بند إضافي رقم {index + 2}</h4>
-                <button type="button" onClick={() => setAdditionalItems((current) => current.filter((_, i) => i !== index))} className="text-xs text-red-600 hover:text-red-700">حذف البند</button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-                <div className="md:col-span-2">
-                  <label className="block text-slate-600 dark:text-slate-400 mb-1">اسم الصنف / التصميم</label>
-                  <input required value={item.productName} onChange={(e) => updateAdditionalItem(index, { productName: e.target.value })} placeholder="اسم الصنف" className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" />
-                </div>
-                <div className="md:col-span-2">
-                  <label className="block text-slate-600 dark:text-slate-400 mb-1">تصميم البند</label>
-                  <select value={item.designId || ''} onChange={(e) => updateAdditionalItem(index, { designId: e.target.value ? Number(e.target.value) : null, colors: '' })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
-                    <option value="">بدون تصميم مرتبط</option>
-                    {designs.map((d) => <option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}
-                  </select>
-                  {item.designId && designs.find((d) => d.id === item.designId)?.previewPath?.startsWith('http') && <img src={designs.find((d) => d.id === item.designId)!.previewPath} alt="معاينة التصميم" className="mt-2 h-24 max-w-full rounded-md border object-contain bg-white" />}
-                </div>
-                <div>
-                  <label className="block text-slate-600 dark:text-slate-400 mb-1">النوع</label>
-                  <select value={item.carpetType} onChange={(e) => updateAdditionalItem(index, { carpetType: e.target.value, widthCm:e.target.value==='رول'?100:200, lengthCm:e.target.value==='رول'?2500:300 })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
-                    <option value="سجاد">سجاد</option><option value="رول">رول</option><option value="مشاية">مشاية</option>
-                  </select>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الكمية</label><input type="number" min="2" step="2" required value={item.orderedQty} onChange={(e) => updateAdditionalItem(index, { orderedQty: Number(e.target.value) })} className="w-full px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
-                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الوحدة</label><select value={item.unit} onChange={(e) => updateAdditionalItem(index, { unit: e.target.value })} className="w-full px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="قطعة">قطعة</option><option value="متر">متر</option></select></div>
-                </div>
-                {item.carpetType === 'رول' ? <>
-                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">عرض الرول (متر)</label><select value={item.widthCm} onChange={e=>updateAdditionalItem(index,{widthCm:Number(e.target.value)})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableRollWidths.map(v=><option key={v} value={v}>عرض {Number(v/100).toLocaleString('en-US')} متر</option>)}</select></div>
-                  <div><label className="block text-slate-600 dark:text-slate-400 mb-1">طول الرول (متر)</label><input type="number" min="1" step="0.5" value={item.lengthCm/100} onChange={e=>updateAdditionalItem(index,{lengthCm:Number(e.target.value)*100})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
-                </> : <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">مقاس السجاد</label><select value={item.widthCm+'x'+item.lengthCm} onChange={e=>{const [w,l]=e.target.value.split('x').map(Number);updateAdditionalItem(index,{widthCm:w,lengthCm:l});}} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">{availableCarpetSizes.map(v=><option key={v} value={v}>{v.replace('x',' × ')} سم</option>)}</select></div>}
-                <div><label className="block text-slate-600 dark:text-slate-400 mb-1">الكثافة (فتلة/بيك)</label><input type="number" min="1" required value={item.densityPicks} onChange={(e) => updateAdditionalItem(index, { densityPicks: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
-                <div><label className="block text-slate-600 dark:text-slate-400 mb-1">معامل المعادلة</label><input type="number" min="0.00001" step="0.00001" required value={item.customFormulaFactor} onChange={(e) => updateAdditionalItem(index, { customFormulaFactor: Number(e.target.value) })} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md" /></div>
-                <div className="md:col-span-2"><label className="block text-slate-600 dark:text-slate-400 mb-1">لون الطلبية</label><select required value={item.colors} onChange={e=>updateAdditionalItem(index,{colors:e.target.value})} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"><option value="">اختر اللون</option>{Array.from(new Set([...colorsForDesign(item.designId), ...(item.colors && !colorsForDesign(item.designId).includes(item.colors) ? [item.colors] : [])])).map(color=><option key={color} value={color}>{color}</option>)}</select></div>
-              </div>
-              <div className="rounded-md bg-slate-50 dark:bg-slate-800 p-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                <div><span className="text-slate-500">المقاس: </span><strong>{item.carpetType === 'رول' ? (item.widthCm / 100).toFixed(2) + ' × ' + (item.lengthCm / 100).toFixed(2) + ' متر' : item.widthCm + ' × ' + item.lengthCm + ' سم'}</strong></div>
-                <div><span className="text-slate-500">مساحة الوحدة: </span><strong>{(item.widthCm * item.lengthCm / 10000).toFixed(2)} م²</strong></div>
-                <div><span className="text-slate-500">إجمالي مساحة البند: </span><strong>{(item.widthCm * item.lengthCm / 10000 * item.orderedQty).toFixed(2)} م²</strong></div>
-              </div>
-            </div>
-          ))}
-          <div className="flex justify-start">
-            <button type="button" onClick={addAdditionalItem} className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold border border-dashed border-teal-600 text-teal-700 dark:text-teal-400 rounded-lg hover:bg-teal-50 dark:hover:bg-teal-950/30">
-              <Plus className="w-4 h-4" /> إضافة بند آخر للطلبية
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
-            <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">إجمالي الكميات في الطلبية</div><strong className="text-lg font-mono">{previewOrderTotalQuantity.toLocaleString('en-US')}</strong></div>
-            <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">إجمالي المساحة المطلوبة</div><strong className="text-lg font-mono text-teal-700 dark:text-teal-400">{previewOrderTotalAreaM2.toFixed(2)} م²</strong><div className="text-[10px] text-slate-500">مساحة البند الرئيسي للوحدة: {previewAreaM2.toFixed(2)} م²</div></div>
-            <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">عدد بنود الطلبية</div><strong className="text-lg font-mono">{1 + additionalItems.length}</strong><div className="text-[10px] text-slate-500">كل بند له تصميمه ولونه ومقاسه وكمية مستقلة</div></div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowCreate(false)}
-                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer"
-              >
-                إلغاء
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-semibold cursor-pointer"
-              >
-                {saving ? 'جارٍ الحفظ...' : 'حفظ الطلبية'}
-              </button>
-            </div>
-          </div>
+          {importMessage&&<div className="p-3 text-xs rounded bg-sky-50 text-sky-800 border">{importMessage}</div>}
+          <div className="overflow-x-auto border rounded"><table className="min-w-[1500px] w-full text-xs border-collapse">
+            <thead><tr className="bg-slate-100 dark:bg-slate-800"><th className="p-2 border">التصميم</th><th className="p-2 border">اللون</th>{sheetSizeColumns.map(c=><th key={c.key} className="p-2 border">{c.label}</th>)}<th className="p-2 border">الإجمالي</th><th className="p-2 border">م²</th><th className="p-2 border">حذف</th></tr></thead>
+            <tbody>{sheetLines.map(line=>{const active=sheetSizeColumns.filter(c=>Number(line.quantities[c.key]||0)>0),qty=active.reduce((s,c)=>s+Number(line.quantities[c.key]||0),0),area=active.reduce((s,c)=>s+c.widthCm*c.lengthCm/10000*Number(line.quantities[c.key]||0),0);return <tr key={line.id}>
+              <td className="p-1 border min-w-[190px]"><select value={line.designId} onChange={e=>updateSheetLine(line.id,{designId:e.target.value,color:''})} className="w-full border rounded p-2 bg-transparent"><option value="">اختر التصميم</option>{designs.filter(d=>!d.linkedCustomerId||d.linkedCustomerId===Number(customerId)).map(d=><option key={d.id} value={d.id}>{d.designCode} — {d.nameAr}</option>)}</select></td>
+              <td className="p-1 border min-w-[160px]"><select value={line.color} onChange={e=>updateSheetLine(line.id,{color:e.target.value})} className="w-full border rounded p-2 bg-transparent"><option value="">اختر اللون</option>{colorsForDesign(line.designId).map(c=><option key={c} value={c}>{c}</option>)}</select></td>
+              {sheetSizeColumns.map(c=><td key={c.key} className="p-1 border"><input type="number" min="0" step="2" value={line.quantities[c.key]||''} onChange={e=>updateSheetLine(line.id,{quantities:{...line.quantities,[c.key]:Number(e.target.value)}})} className="w-[72px] border rounded p-2 text-center bg-transparent"/></td>)}
+              <td className="p-2 border text-center font-bold">{qty}</td><td className="p-2 border text-center">{area.toFixed(2)}</td><td className="p-2 border text-center"><button type="button" onClick={()=>setSheetLines(rows=>rows.filter(r=>r.id!==line.id))} className="text-red-600">حذف</button></td>
+            </tr>})}</tbody>
+            <tfoot><tr className="bg-teal-50 dark:bg-teal-950/30 font-bold"><td colSpan={2} className="p-2 border">الإجمالي</td>{sheetSizeColumns.map(c=><td key={c.key} className="p-2 border text-center">{sheetLines.reduce((s,l)=>s+Number(l.quantities[c.key]||0),0)}</td>)}<td className="p-2 border text-center">{sheetTotalQty}</td><td className="p-2 border text-center">{sheetTotalArea.toFixed(2)}</td><td className="border"/></tr></tfoot>
+          </table></div>
+          <div className="flex flex-wrap justify-between items-center gap-3"><button type="button" onClick={addSheetLine} className="border border-dashed border-teal-700 text-teal-700 rounded px-3 py-2">+ إضافة لون / صف</button><strong className="text-xs">إجمالي القطع {sheetTotalQty.toLocaleString('en-US')} — المساحة {sheetTotalArea.toFixed(2)} م²</strong></div>
+          <div className="flex justify-end gap-2 border-t pt-3"><button type="button" onClick={()=>setShowCreate(false)} className="border rounded px-4 py-2">إلغاء</button><button type="submit" disabled={saving||!sheetLineItems.length} className="bg-teal-700 text-white rounded px-4 py-2">{saving?'جارٍ الحفظ...':'حفظ الطلبية'}</button></div>
         </form>
       )}
 
