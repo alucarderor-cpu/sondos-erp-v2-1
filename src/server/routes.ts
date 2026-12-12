@@ -444,11 +444,12 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
     const created = await db.transaction(async (tx) => {
       const [customer] = await tx.select({ id: customers.id, code: customers.code }).from(customers).where(eq(customers.id, Number(customerId))).limit(1);
       if (!customer) throw new Error('العميل المحدد غير موجود');
-      const customerCode = /^\d+$/.test(String(customer.code || '')) ? String(customer.code).padStart(2, '0') : String(customer.id).padStart(2, '0');
+      const rawCustomerCode = String(customer.code || customer.id);
+      const customerCode = /^\d+$/.test(rawCustomerCode) ? rawCustomerCode.padStart(2, '0') : rawCustomerCode;
       const customerOrders = await tx.select({ orderNumber: orders.orderNumber }).from(orders).where(eq(orders.customerId, Number(customerId)));
       const nextOrderSequence = customerOrders.reduce((max, row) => {
-        const compact = String(row.orderNumber || '').replace(/[^0-9]/g, '');
-        const sequence = compact.startsWith(customerCode) ? Number(compact.slice(customerCode.length)) : 0;
+        const orderNumber = String(row.orderNumber || '');
+        const sequence = orderNumber.startsWith(customerCode) ? Number(orderNumber.slice(customerCode.length)) : 0;
         return Math.max(max, Number.isFinite(sequence) ? sequence : 0);
       }, 0) + 1;
       const orderNumber = customerCode + String(nextOrderSequence).padStart(2, '0');
