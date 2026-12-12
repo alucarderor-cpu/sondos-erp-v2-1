@@ -380,6 +380,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 `;
 
 const COMPATIBILITY_SQL = `
+UPDATE public.production_entries SET unit = 'بنط' WHERE unit IS NULL OR unit = '' OR unit = 'قطعة';
 ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS speed NUMERIC;
 ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS speed_unit TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.machines ADD COLUMN IF NOT EXISTS reed_spec TEXT NOT NULL DEFAULT '';
