@@ -241,14 +241,14 @@ export function ReportsImportView() {
     <div className="space-y-6">
       <PageHeader
         title="التقارير والتحليلات واستيراد Excel"
-        subtitle="الكفاءة تعتمد مستهدف الماكينة بنط/ساعة إذا تم ضبطه، وإلا مستهدف الوردية، مع احتساب الساعات والتوقفات؛ المساحة تتطلب ملف قصة"
+        subtitle="الكفاءة = البنط الفعلي ÷ البنط المستهدف لنفس ساعات العمل؛ يُخصم التوقف المسجل، وتُستبعد المسودات والسجلات غير المعتمدة من النتائج."
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
 
       <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg w-fit text-xs">
         {[
-          { k: 'workers', label: 'أداء الأفراد (البنط/ساعة)' },
+          { k: 'workers', label: 'كفاءة الأفراد' },
           { k: 'machines', label: 'الماكينات والورديات والتوقف' },
           { k: 'daily', label: 'تقارير الإنتاج والطلبيات والقص' },
           { k: 'orders', label: 'مقارنة الطلبية بالإنتاج' },
@@ -279,7 +279,7 @@ export function ReportsImportView() {
         <div className="space-y-5">
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              <div><h3 className="text-sm font-semibold">أفضل 10 نساجين — {periodName}</h3><p className="text-[11px] text-slate-500 mt-1">الترتيب حسب الكفاءة الإجمالية: مجموع البنط الفعلي ÷ مجموع البنط المستهدف لنفس ساعات العمل، بعد خصم التوقف المسجل.</p></div>
+              <div><h3 className="text-sm font-semibold">أفضل 10 نساجين — {periodName}</h3><p className="text-[11px] text-slate-500 mt-1">الترتيب حسب الكفاءة الإجمالية: مجموع البنط الفعلي ÷ مجموع البنط المستهدف لنفس ساعات العمل، بعد خصم التوقف المسجل. لا تدخل السجلات غير المعتمدة في الحساب.</p></div>
               <button type="button" onClick={() => exportWorkerImage('أفضل 10 نساجين ' + periodName, top10Weavers, 'top10-weavers')} className="inline-flex items-center gap-1 px-3 py-2 border border-teal-600 text-teal-700 rounded-md text-xs"><Download className="w-3 h-3"/>تصدير تقرير النساجين</button>
             </div>
             <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm border-collapse"><thead><tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500"><th className="px-4 py-3 whitespace-nowrap">الترتيب</th><th className="px-4 py-3 whitespace-nowrap">النساج</th><th className="px-4 py-3 whitespace-nowrap">إجمالي البنط</th><th className="px-4 py-3 whitespace-nowrap">المساحة م²</th><th className="px-4 py-3 whitespace-nowrap">المستهدف</th><th className="px-4 py-3 whitespace-nowrap">ساعات العمل</th><th className="px-4 py-3 whitespace-nowrap">الكفاءة</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">{top10Weavers.map((w,i)=><tr key={w.employeeId}><td className="py-2.5 px-4 font-mono">{i+1}</td><td className="py-2.5 px-4 font-semibold">{w.fullName}</td><td className="py-2.5 px-4 font-mono">{w.attributedBunt}</td><td className="py-2.5 px-4 font-mono">{w.attributedSquareMeters.toFixed(2)}</td><td className="py-2.5 px-4 font-mono">{w.targetQuantity}<div className="text-[9px] text-slate-500">{w.targetSource}</div></td><td className="py-2.5 px-4 font-mono">{w.totalHours}</td><td className="py-2.5 px-4 font-mono font-bold text-teal-700">{w.efficiency}%</td></tr>)}{top10Weavers.length===0&&<tr><td colSpan={7} className="p-4 text-center text-slate-500">لا توجد سجلات إنتاج للنساجين في الفترة المحددة.</td></tr>}</tbody></table></div>
