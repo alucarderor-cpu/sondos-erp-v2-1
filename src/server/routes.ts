@@ -2631,7 +2631,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const entry = prodMap.get(part.productionEntryId);
       const employee = empMap.get(part.employeeId);
       if (!entry || !employee) return [];
-      const hours = Math.max(0, Number(part.hoursWorked || entry.operatingHours || shift?.durationHours || 0) + Number(part.overtimeHours || 0));
+      const hours = Math.max(0, Number(part.hoursWorked || entry.operatingHours || 0) + Number(part.overtimeHours || 0));
       const shift = allShifts.find((item) => item.id === entry.shiftId);
       const machine = allMachines.find((item) => item.id === entry.machineId);
       const machineTargetRate = Number(machine?.targetBuntPerHour || 0);
