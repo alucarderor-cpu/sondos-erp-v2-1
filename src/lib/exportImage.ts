@@ -160,7 +160,7 @@ export async function downloadOrderSheetImage(title: string, metadata: { custome
   const rows = Array.from(groups.values());
   const margin = 48;
   const imageWidth = 126, designWidth = 350, colorWidth = 210, sizeWidth = 142, quantityWidth = 160, areaWidth = 180;
-  const columns = [
+  const columns: Array<{ label: string; width: number; kind: 'image' | 'design' | 'color' | 'size' | 'quantity' | 'area'; size?: string }> = [
     { label: 'صورة التصميم', width: imageWidth, kind: 'image' },
     { label: 'التصميم', width: designWidth, kind: 'design' },
     { label: 'اللون', width: colorWidth, kind: 'color' },
