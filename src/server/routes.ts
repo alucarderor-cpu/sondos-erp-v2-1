@@ -1305,7 +1305,11 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
 
     const unit = 'بنط';
 
-    const all4Met = qty > 0 && Boolean(orderId && orderItemId) && crewList.length > 0 && opHours > 0;
+    if (crewList.some((person) => !Number.isInteger(Number(person.employeeId)) || Number(person.employeeId) <= 0 || !['weaver', 'assistant'].includes(String(person.participantRole)))) {
+      return res.status(400).json({ error: 'راجع أسماء وأدوار أفراد الطاقم قبل الحفظ' });
+    }
+    const crewComplete = crewList.some((person) => person.participantRole === 'weaver') && crewList.filter((person) => person.participantRole === 'assistant').length >= 2;
+    const all4Met = qty > 0 && Boolean(orderId && orderItemId) && crewComplete && opHours > 0;
     const status = all4Met ? 'ready_for_approval' : 'draft';
     const compactDate = String(productionDate).replace(/-/g, '');
     const sameDayMachine = await db.select({ id: productionEntries.id }).from(productionEntries)
