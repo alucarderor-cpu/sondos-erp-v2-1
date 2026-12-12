@@ -144,27 +144,150 @@ export async function downloadDataImage(title: string, subtitle: string, rows: I
 }
 
 export type OrderSheetImageItem = { design: string; color: string; type: string; size: string; quantity: number; area: number; unit: string; imageUrl?: string };
+
 export async function downloadOrderSheetImage(title: string, metadata: { customer: string; orderNumber: string; orderDate: string; dueDate: string; notes: string; status: string }, items: OrderSheetImageItem[], fileName: string): Promise<void> {
   const groups = new Map<string, { design: string; color: string; sizes: Map<string, number>; quantity: number; area: number; imageUrl?: string }>();
   const sizeKeys = Array.from(new Set(items.map(item => item.size)));
   for (const item of items) {
     const key = item.design + '|' + item.color;
     if (!groups.has(key)) groups.set(key, { design: item.design, color: item.color, sizes: new Map(), quantity: 0, area: 0, imageUrl: item.imageUrl });
-    const group = groups.get(key)!; group.sizes.set(item.size, (group.sizes.get(item.size) || 0) + Number(item.quantity || 0)); group.quantity += Number(item.quantity || 0); group.area += Number(item.area || 0);
+    const group = groups.get(key)!;
+    group.sizes.set(item.size, (group.sizes.get(item.size) || 0) + Number(item.quantity || 0));
+    group.quantity += Number(item.quantity || 0);
+    group.area += Number(item.area || 0);
   }
-  const rows = Array.from(groups.values()), width = Math.max(1900, 900 + sizeKeys.length * 150), margin = 44, headerHeight = 330, rowHeight = 112, height = Math.max(900, headerHeight + rows.length * rowHeight + 190);
-  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('تعذر تجهيز صورة الطلبية');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0,0,width,height); ctx.fillStyle = '#0f766e'; ctx.fillRect(0,0,width,18); ctx.direction='rtl'; ctx.textAlign='right'; ctx.fillStyle='#0f172a'; ctx.font='bold 48px Arial'; ctx.fillText(title,width-margin,92); ctx.font='bold 29px Arial'; ctx.fillStyle='#0f766e'; ctx.fillText('أمر إنتاج',width-margin,150);
-  const meta=[['اسم العميل',metadata.customer],['رقم الطلبية',metadata.orderNumber],['تاريخ الطلب',metadata.orderDate],['موعد التسليم',metadata.dueDate]];
-  meta.forEach(([label,value],i)=>{const col=i%2,row=Math.floor(i/2),x=width-margin-col*890,y=205+row*66;ctx.fillStyle='#f1f5f9';ctx.fillRect(x-830,y-36,830,52);ctx.fillStyle='#64748b';ctx.font='22px Arial';ctx.fillText(label,x-800,y);ctx.fillStyle='#0f172a';ctx.font='bold 24px Arial';ctx.fillText(String(value||'—'),x-420,y);});
-  const colWidth=(width-margin*2)/(sizeKeys.length+4),labels=['التصميم','اللون',...sizeKeys,'إجمالي القطع','إجمالي م²'];let y=headerHeight;
-  ctx.fillStyle='#0f766e';ctx.fillRect(margin,y,width-margin*2,70);ctx.fillStyle='#fff';ctx.font='bold 19px Arial';labels.forEach((label,i)=>ctx.fillText(label,width-margin-i*colWidth-12,y+44,colWidth-12));y+=70;
-  const images=await Promise.all(rows.map(row=>loadReportImage(row.imageUrl)));
-  rows.forEach((row,index)=>{ctx.fillStyle=index%2?'#f8fafc':'#fff';ctx.fillRect(margin,y,width-margin*2,rowHeight);ctx.strokeStyle='#e2e8f0';ctx.strokeRect(margin,y,width-margin*2,rowHeight);ctx.fillStyle='#0f172a';ctx.font='bold 19px Arial';ctx.fillText(row.design,width-margin-12,y+48,colWidth-16);ctx.font='18px Arial';ctx.fillText(row.color,width-margin-colWidth-12,y+48,colWidth-16);sizeKeys.forEach((size,i)=>{ctx.textAlign='center';ctx.font='bold 19px Arial';ctx.fillText(String(row.sizes.get(size)||'—'),width-margin-(i+2)*colWidth-colWidth/2,y+48);});ctx.font='bold 20px Arial';ctx.fillText(row.quantity.toLocaleString('en-US'),width-margin-(sizeKeys.length+2)*colWidth-colWidth/2,y+48);ctx.fillText(row.area.toFixed(2),width-margin-(sizeKeys.length+3)*colWidth-colWidth/2,y+48);const image=images[index];if(image){const scale=Math.min(70/image.width,70/image.height);ctx.drawImage(image,width-margin-colWidth+8,y+18,image.width*scale,image.height*scale);}ctx.textAlign='right';y+=rowHeight;});
-  const totalQty=rows.reduce((sum,row)=>sum+row.quantity,0),totalArea=rows.reduce((sum,row)=>sum+row.area,0);y+=24;ctx.fillStyle='#ecfdf5';ctx.fillRect(margin,y,width-margin*2,78);ctx.fillStyle='#065f46';ctx.font='bold 27px Arial';ctx.fillText('إجمالي القطع: '+totalQty.toLocaleString('en-US'),width-margin-30,y+50);ctx.fillText('إجمالي المساحة: '+totalArea.toFixed(2)+' م²',width-650,y+50);ctx.fillStyle='#64748b';ctx.font='21px Arial';ctx.fillText('ملاحظات: '+(metadata.notes||'—'),width-margin,y+120,width-margin*2);ctx.fillText('الحالة: '+metadata.status,width-margin,y+158);
-  canvas.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=fileName+'.png';document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1500);},'image/png');
-}
 
+  const rows = Array.from(groups.values());
+  const margin = 48;
+  const imageWidth = 126, designWidth = 350, colorWidth = 210, sizeWidth = 142, quantityWidth = 160, areaWidth = 180;
+  const columns = [
+    { label: 'صورة التصميم', width: imageWidth, kind: 'image' },
+    { label: 'التصميم', width: designWidth, kind: 'design' },
+    { label: 'اللون', width: colorWidth, kind: 'color' },
+    ...sizeKeys.map(size => ({ label: size, width: sizeWidth, kind: 'size', size })),
+    { label: 'إجمالي القطع', width: quantityWidth, kind: 'quantity' },
+    { label: 'إجمالي م²', width: areaWidth, kind: 'area' },
+  ];
+  const width = Math.max(1900, margin * 2 + columns.reduce((sum, column) => sum + column.width, 0));
+  const pageSize = 24;
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const images = await Promise.all(rows.map(row => loadReportImage(row.imageUrl)));
+
+  for (let page = 0; page < pages; page += 1) {
+    const pageRows = rows.slice(page * pageSize, (page + 1) * pageSize);
+    const pageImages = images.slice(page * pageSize, (page + 1) * pageSize);
+    const headerHeight = 350, headerRowHeight = 72, rowHeight = 132;
+    const height = headerHeight + headerRowHeight + pageRows.length * rowHeight + 220;
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('تعذر تجهيز صورة الطلبية');
+
+    ctx.fillStyle = '#f1f5f9'; ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = '#0f766e'; ctx.fillRect(0, 0, width, 18);
+    ctx.direction = 'rtl'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0f172a'; ctx.font = 'bold 48px Arial, sans-serif';
+    ctx.fillText(title, width - margin, 82);
+    ctx.fillStyle = '#0f766e'; ctx.font = 'bold 28px Arial, sans-serif';
+    ctx.fillText('أمر إنتاج', width - margin, 135);
+
+    const meta = [
+      ['العميل', metadata.customer],
+      ['رقم الطلبية', metadata.orderNumber],
+      ['تاريخ الطلب', metadata.orderDate],
+      ['موعد التسليم', metadata.dueDate || '—'],
+      ['الحالة', metadata.status || '—'],
+      ['صفحة', pages > 1 ? (page + 1) + ' من ' + pages : '1 من 1'],
+    ];
+    const metaGap = 18, metaWidth = (width - margin * 2 - metaGap * 2) / 3;
+    meta.forEach(([label, value], index) => {
+      const col = index % 3, row = Math.floor(index / 3);
+      const right = width - margin - col * (metaWidth + metaGap);
+      const y = 190 + row * 64;
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(right - metaWidth, y - 22, metaWidth, 48);
+      ctx.fillStyle = '#64748b'; ctx.font = '19px Arial, sans-serif'; ctx.fillText(label, right - 14, y + 1);
+      ctx.fillStyle = '#0f172a'; ctx.font = 'bold 20px Arial, sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText(String(value || '—'), right - metaWidth + 14, y + 1, metaWidth - 125);
+      ctx.textAlign = 'right';
+    });
+
+    let y = headerHeight;
+    ctx.fillStyle = '#0f766e'; ctx.fillRect(margin, y, width - margin * 2, headerRowHeight);
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 19px Arial, sans-serif';
+    let right = width - margin;
+    columns.forEach(column => {
+      const left = right - column.width;
+      ctx.textAlign = 'right';
+      ctx.fillText(column.label, right - 12, y + headerRowHeight / 2, column.width - 20);
+      ctx.strokeStyle = '#ffffff55'; ctx.strokeRect(left, y, column.width, headerRowHeight);
+      right = left;
+    });
+    y += headerRowHeight;
+
+    pageRows.forEach((row, rowIndex) => {
+      ctx.fillStyle = rowIndex % 2 ? '#f8fafc' : '#ffffff';
+      ctx.fillRect(margin, y, width - margin * 2, rowHeight);
+      ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1;
+      let cellRight = width - margin;
+      columns.forEach(column => {
+        const left = cellRight - column.width;
+        ctx.strokeRect(left, y, column.width, rowHeight);
+        ctx.fillStyle = '#0f172a';
+        if (column.kind === 'image') {
+          const img = pageImages[rowIndex];
+          if (img) {
+            const max = 102, scale = Math.min(max / img.width, max / img.height);
+            const w = img.width * scale, h = img.height * scale;
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(left + (column.width - max) / 2, y + 15, max, max);
+            ctx.drawImage(img, left + (column.width - w) / 2, y + (rowHeight - h) / 2, w, h);
+          } else {
+            ctx.fillStyle = '#e2e8f0'; ctx.fillRect(left + 12, y + 16, column.width - 24, rowHeight - 32);
+            ctx.fillStyle = '#64748b'; ctx.font = '16px Arial, sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText('لا توجد صورة', left + column.width / 2, y + rowHeight / 2);
+          }
+        } else {
+          ctx.textAlign = column.kind === 'size' || column.kind === 'quantity' || column.kind === 'area' ? 'center' : 'right';
+          ctx.font = column.kind === 'design' ? 'bold 19px Arial, sans-serif' : '18px Arial, sans-serif';
+          let value = '';
+          if (column.kind === 'design') value = row.design;
+          else if (column.kind === 'color') value = row.color;
+          else if (column.kind === 'size') value = String(row.sizes.get(column.size!) || '—');
+          else if (column.kind === 'quantity') value = row.quantity.toLocaleString('en-US');
+          else if (column.kind === 'area') value = row.area.toFixed(2);
+          const lines = wrapText(ctx, value, column.width - 24);
+          lines.slice(0, 4).forEach((line, lineIndex) => ctx.fillText(line, column.kind === 'size' || column.kind === 'quantity' || column.kind === 'area' ? left + column.width / 2 : cellRight - 12, y + 38 + lineIndex * 27, column.width - 24));
+        }
+        cellRight = left;
+      });
+      y += rowHeight;
+    });
+
+    const pageQty = pageRows.reduce((sum, row) => sum + row.quantity, 0);
+    const pageArea = pageRows.reduce((sum, row) => sum + row.area, 0);
+    y += 24;
+    ctx.fillStyle = '#ecfdf5'; ctx.fillRect(margin, y, width - margin * 2, 78);
+    ctx.fillStyle = '#065f46'; ctx.font = 'bold 26px Arial, sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText('إجمالي القطع في الصفحة: ' + pageQty.toLocaleString('en-US'), width - margin - 24, y + 39);
+    ctx.fillText('إجمالي المساحة: ' + pageArea.toFixed(2) + ' م²', width - margin - 600, y + 39);
+    ctx.fillStyle = '#64748b'; ctx.font = '19px Arial, sans-serif';
+    ctx.fillText('ملاحظات: ' + (metadata.notes || '—'), width - margin, y + 112, width - margin * 2);
+    ctx.direction = 'ltr'; ctx.textAlign = 'left';
+    ctx.fillText('Al Sondos Rugs & Carpets  |  SonDos ERP', margin, height - 26);
+
+    await new Promise<void>((resolve, reject) => {
+      canvas.toBlob(blob => {
+        if (!blob) { reject(new Error('تعذر إنشاء ملف صورة الطلبية')); return; }
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = (pages > 1 ? fileName + '-page-' + (page + 1) : fileName) + '.png';
+        document.body.appendChild(anchor); anchor.click(); anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        resolve();
+      }, 'image/png');
+    });
+  }
+}
 
 export type WorkbookSheet = { name: string; rows: Array<Record<string, string | number | boolean | null | undefined>> };
 
