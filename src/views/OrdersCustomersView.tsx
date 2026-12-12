@@ -551,11 +551,12 @@ export function OrdersView() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
             <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">إجمالي الكميات في الطلبية</div><strong className="text-lg font-mono">{previewOrderTotalQuantity.toLocaleString('en-US')}</strong></div>
             <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">إجمالي المساحة المطلوبة</div><strong className="text-lg font-mono text-teal-700 dark:text-teal-400">{previewOrderTotalAreaM2.toFixed(2)} م²</strong><div className="text-[10px] text-slate-500">مساحة البند الرئيسي للوحدة: {previewAreaM2.toFixed(2)} م²</div></div>
             <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">إجمالي البنط التقديري</div><strong className="text-lg font-mono">{previewOrderTotalBunt.toFixed(2)} بنط</strong><div className="text-[10px] text-slate-500">وفق معامل البنط المحدد لكل بند</div></div>
-          </div>
+            </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
