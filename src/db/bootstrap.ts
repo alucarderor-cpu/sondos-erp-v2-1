@@ -405,6 +405,36 @@ CREATE TABLE IF NOT EXISTS public.designs (
   updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 ALTER TABLE public.designs ADD COLUMN IF NOT EXISTS drawing_gear TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS public.order_stories (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  story_key TEXT NOT NULL UNIQUE,
+  file_name TEXT NOT NULL,
+  storage_path TEXT NOT NULL,
+  sheet_name TEXT NOT NULL DEFAULT '',
+  story_name TEXT NOT NULL DEFAULT '',
+  machine_id INTEGER NOT NULL REFERENCES public.machines(id),
+  order_id INTEGER REFERENCES public.orders(id),
+  order_item_id INTEGER REFERENCES public.order_items(id),
+  design_id BIGINT REFERENCES public.designs(id),
+  drawing_code TEXT NOT NULL DEFAULT '',
+  design_code TEXT NOT NULL DEFAULT '',
+  color_code TEXT NOT NULL DEFAULT '',
+  color_name TEXT NOT NULL DEFAULT '',
+  operating_gear NUMERIC,
+  drawing_gear NUMERIC,
+  pick_ratio NUMERIC,
+  source_count DOUBLE PRECISION NOT NULL DEFAULT 0,
+  adjusted_count DOUBLE PRECISION NOT NULL DEFAULT 0,
+  cm_value DOUBLE PRECISION NOT NULL DEFAULT 0,
+  picks_value DOUBLE PRECISION NOT NULL DEFAULT 0,
+  cutbar_1 DOUBLE PRECISION NOT NULL DEFAULT 0,
+  cutbar_2 DOUBLE PRECISION NOT NULL DEFAULT 0,
+  source_row INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'unlinked',
+  raw_payload JSONB,
+  created_by_uid TEXT DEFAULT 'system',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
 CREATE TABLE IF NOT EXISTS public.order_designs (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   order_id INTEGER NOT NULL REFERENCES public.orders(id),
