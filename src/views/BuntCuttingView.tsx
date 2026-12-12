@@ -353,10 +353,10 @@ export function CuttingView() {
     try {
       setError(null);
       setNotice('');
-      if (!/\\.(xlsx|xlsm)$/i.test(selected.name)) throw new Error('ارفع ملف قصة بصيغة XLSX أو XLSM');
+      if (!/\.(xlsx|xlsm)$/i.test(selected.name)) throw new Error('ارفع ملف قصة بصيغة XLSX أو XLSM');
       if (selected.size > 20 * 1024 * 1024) throw new Error('حجم الملف أكبر من 20 ميجابايت');
-      const baseName = selected.name.replace(/\\.(xlsx|xlsm)$/i, '');
-      const match = baseName.match(/^s(\\d+)_(.+)_([0-9]+(?:[._][0-9]+)?)$/i);
+      const baseName = selected.name.replace(/\.(xlsx|xlsm)$/i, '');
+      const match = baseName.match(/^s(\d+)_(.+)_([0-9]+(?:[._][0-9]+)?)$/i);
       if (!match) throw new Error('اسم الملف غير مطابق للنمط المتوقع: s101_trend029_44_5');
       const machine = match[1];
       const story = match[2];
