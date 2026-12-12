@@ -2382,7 +2382,8 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       db.select().from(holidays),
     ]);
 
-    const activeProd = allProd.filter((p) => p.status !== 'reversed');
+    // Only approved production contributes to actual performance. Preserve imported historical rows, including rows without a full crew, but never include reversed entries.
+    const activeProd = allProd.filter((p) => p.status !== 'reversed' && (p.status === 'approved' || Boolean(p.sourceImportRowId)));
     const prodMap = new Map(activeProd.map((p) => [p.id, p]));
     const empMap = new Map(allEmps.map((e) => [e.id, e]));
     const reasonMap = new Map(allReasons.map((r) => [r.id, r]));
@@ -2650,7 +2651,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         overtimeHours: Number(part.overtimeHours || 0),
         quantity: Number(part.attributedQuantity || 0),
         targetQuantity: Number(targetQuantity.toFixed(2)),
-        targetSource: machineTargetRate > 0 ? 'مستهدف الماكينة' : 'مستهدف الوردية',
+        targetSource: machineTargetRate > 0 ? 'مستهدف الماكينة' : shiftTarget > 0 && Number(shift?.durationHours || 0) > 0 ? 'مستهدف الوردية' : 'لا يوجد مستهدف',
         bunt: Number(part.attributedBunt || 0),
         squareMeters: Number(part.attributedSquareMeters || 0),
       }];
