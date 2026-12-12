@@ -117,6 +117,12 @@ export function OrdersView() {
 
   const deleteOrderItem = async (orderId: number, item: OrderItemRow) => { if (!window.confirm('تأكيد حذف البند ' + item.productName + '؟ لن يتم الحذف إذا كان مرتبطًا بإنتاج أو قص أو حساب بنط.')) return; try { await apiFetch('/api/orders/' + orderId + '/items/' + item.id, { method: 'DELETE' }); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حذف بند الطلبية'); } };
 
+  const deleteOrder = async (order: OrderRow) => {
+    if (!window.confirm('تأكيد حذف الطلبية ' + order.orderNumber + '؟ لن يتم الحذف إذا كان مرتبطًا بإنتاج أو قص أو حساب بنط، وسيظل سجل العمليات محفوظًا.')) return;
+    try { await apiFetch('/api/orders/' + order.id, { method: 'DELETE' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'تعذر حذف الطلبية'); }
+  };
+
   const startEditingOrder = (order: OrderRow) => {
     setEditingOrder(order);
     setEditCustomerId(String(order.customerId));
@@ -601,6 +607,7 @@ export function OrdersView() {
                     <td className="py-3 px-4">
                       <StatusLabel status={o.status} />
                       <button type="button" onClick={() => exportOrderImage(o)} className="mt-2 block px-2.5 py-1.5 border border-teal-600 text-teal-700 dark:text-teal-400 rounded-md text-[11px] whitespace-nowrap">تصدير تأكيد الطلبية صورة</button>
+                      {hasPermission('orders.manage') && o.status !== 'delivered' && <button type="button" onClick={() => deleteOrder(o)} className="mt-2 block px-2.5 py-1.5 border border-rose-300 text-rose-700 rounded-md text-[11px] whitespace-nowrap">حذف الطلبية</button>}
                     </td>
                     {hasPermission('orders.update') && (
                       <td className="py-3 px-4">
