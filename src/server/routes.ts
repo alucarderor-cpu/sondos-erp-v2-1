@@ -1443,6 +1443,13 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
           formulaFactor: 1,
           quantityProduced: entry.quantityProduced,
           calculatedBunt: calcBunt,
+          calculatedSquareMeters: entry.squareMetersPerBunt ? Number((calcBunt * entry.squareMetersPerBunt).toFixed(3)) : 0,
+          squareMetersPerBunt: entry.squareMetersPerBunt,
+          storyFileName: entry.storyFileName || '',
+          operatingGear: entry.operatingGear,
+          drawingGear: entry.drawingGear,
+          pickRatio: entry.pickRatio,
+          reedSpec: entry.reedSpec || '',
           status: 'draft',
           createdByUid: req.authContext!.uid,
         });
@@ -1590,6 +1597,13 @@ apiRouter.post('/bunt', requireAuth, requirePermission('bunt.create'), async (re
         formulaFactor: 1,
         quantityProduced: prod.quantityProduced,
         calculatedBunt,
+        calculatedSquareMeters: prod.squareMetersPerBunt ? Number((calculatedBunt * prod.squareMetersPerBunt).toFixed(3)) : 0,
+        squareMetersPerBunt: prod.squareMetersPerBunt,
+        storyFileName: prod.storyFileName || '',
+        operatingGear: prod.operatingGear,
+        drawingGear: prod.drawingGear,
+        pickRatio: prod.pickRatio,
+        reedSpec: prod.reedSpec || '',
         status: 'draft',
         reviewNotes: String(reviewNotes || ''),
         createdByUid: req.authContext!.uid,
@@ -1677,9 +1691,10 @@ apiRouter.post('/bunt/:id/approve', requireAuth, requirePermission('bunt.approve
 
       if (participants.length > 0) {
         const sameBuntForEachParticipant = Number(Number(existing.calculatedBunt).toFixed(3));
+        const sameSquareMetersForEachParticipant = Number(Number(existing.calculatedSquareMeters || 0).toFixed(3));
         await tx
           .update(productionParticipants)
-          .set({ attributedBunt: sameBuntForEachParticipant })
+          .set({ attributedBunt: sameBuntForEachParticipant, attributedSquareMeters: sameSquareMetersForEachParticipant })
           .where(eq(productionParticipants.productionEntryId, existing.productionEntryId));
       }
 
@@ -1693,7 +1708,7 @@ apiRouter.post('/bunt/:id/approve', requireAuth, requirePermission('bunt.approve
       action: 'APPROVE_BUNT',
       tableName: 'bunt_calculations',
       recordId: id,
-      summaryAr: `اعتماد نهائي لحساب البنط ${existing.calculationNumber} وتوزيعه بالتساوي على الطاقم`,
+      summaryAr: `اعتماد نهائي لحساب البنط ${existing.calculationNumber} وتسجيل نفس كمية البنط والمساحة لكل فرد من الطاقم`,
       beforeData: existing,
       afterData: updated,
     });
