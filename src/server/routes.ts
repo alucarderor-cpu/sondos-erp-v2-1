@@ -1716,11 +1716,12 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
     const existing = await db.select({ id: orderStories.id }).from(orderStories).where(inArray(orderStories.storyKey, normalizedRows.map((r) => r.storyKey)));
     if (existing.length) return res.status(409).json({ error: 'تم استيراد هذا الملف أو بعض صفوفه من قبل؛ لم نكرر السجلات.' });
     const codes = [...new Set(normalizedRows.map((row) => row.designCode).filter(Boolean))];
-    const matchedDesigns = codes.length ? await db.select().from(designs).where(inArray(designs.designCode, codes)) : [];
+    const matchedDesigns = codes.length ? await db.select().from(designs) : [];
     const designMap = new Map(matchedDesigns.map((design) => [design.designCode.toLowerCase(), design]));
     const rowsWithDesigns = normalizedRows.map((row) => ({ ...row, designId: designMap.get(row.designCode.toLowerCase())?.id ?? null }));
     if (selectedOrderId) {
       const [selectedOrder] = await db.select().from(orders).where(eq(orders.id, selectedOrderId));
+      if (!selectedOrder) return res.status(400).json({ error: 'الطلبية المختارة غير موجودة' });
       for (const designId of [...new Set(rowsWithDesigns.map((row) => row.designId).filter((id): id is number => id !== null))]) {
         await assertDesignCustomer(db, designId, selectedOrder.customerId);
       }
