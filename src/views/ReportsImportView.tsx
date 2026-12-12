@@ -17,6 +17,8 @@ interface ReportsPayload {
     entriesCount: number;
     machinesWorkedCount: number;
     totalHours: number;
+    targetQuantity: number;
+    efficiency: number;
     overtimeHours: number;
     attributedQuantity: number;
     attributedBunt: number;
