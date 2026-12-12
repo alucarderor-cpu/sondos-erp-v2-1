@@ -81,7 +81,7 @@ export function MachinesShiftsView() {
     e.preventDefault();
     try {
       await apiFetch('/api/machines', { method: 'POST', body: JSON.stringify({ ...newMachine, maxWidthCm: Number(newMachine.maxWidthCm), speed: newMachine.speed === '' ? null : Number(newMachine.speed) }) });
-      setNewMachine({ machineNumber: '', nameAr: '', model: 'نول سجاد صناعي', maxWidthCm: '400', speed: '', speedUnit: 'لفة/دقيقة', reedSpec: '', pickRatio: '', gearSpec: '', colorNames: ['', '', '', '', '', '', '', ''] });
+      setNewMachine({ machineNumber: '', nameAr: '', model: 'نول سجاد صناعي', maxWidthCm: '400', speed: '', speedUnit: 'لفة/دقيقة', reedSpec: '', pickRatio: '', targetBuntPerHour: '', gearSpec: '', colorNames: ['', '', '', '', '', '', '', ''] });
       setShowAddMachine(false);
       await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'تعذر إضافة الماكينة'); }
