@@ -239,8 +239,8 @@ export function OrdersView() {
     ...[[140,200],[160,220],[200,280],[240,325],[260,360]].map(([w,h])=>({key:'carpet:'+w+'x'+h,label:w+'×'+h,type:'سجاد' as const,widthCm:w,lengthCm:h}))
   ]);
   const sizeColumnOptions = [
-    ...Array.from(new Set([60,80,100,120,150,...availableRollWidths])).values()).map(w=>({value:'رول|'+w,label:'رول '+w})),
-    ...Array.from(new Set(['140x200','160x220','200x280','240x325','260x360',...availableCarpetSizes.map(v=>v.toLowerCase().replace(/[×]/g,'x'))])).values()).map(v=>({value:'سجاد|'+v,label:v.replace('x','×')}))
+    ...Array.from(new Set([60,80,100,120,150,...availableRollWidths])).map(w=>({value:'رول|'+w,label:'رول '+w})),
+    ...Array.from(new Set(['140x200','160x220','200x280','240x325','260x360',...availableCarpetSizes.map(v=>v.toLowerCase().replace(/[×]/g,'x'))])).map(v=>({value:'سجاد|'+v,label:v.replace('x','×')}))
   ];
   const updateSheetColumn = (index:number,value:string) => {
     const [type,size]=value.split('|');
