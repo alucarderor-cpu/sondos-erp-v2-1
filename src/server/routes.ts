@@ -2469,7 +2469,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       existing.machineIds.add(entry.machineId);
       // The production form records actual operating hours (already excluding stoppage).
       // Downtime is retained as a separate KPI and must not be subtracted from these hours again.
-      const netHours = Math.max(0, Number(part.hoursWorked || entry.operatingHours || shift?.durationHours || 0) + Number(part.overtimeHours || 0));
+      const netHours = Math.max(0, Number(part.hoursWorked || entry.operatingHours || 0) + Number(part.overtimeHours || 0));
       existing.totalHours += netHours;
       const shift = allShifts.find((item) => item.id === entry.shiftId);
       const machine = allMachines.find((item) => item.id === entry.machineId);
