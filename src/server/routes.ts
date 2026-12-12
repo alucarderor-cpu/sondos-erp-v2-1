@@ -2372,6 +2372,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     const prodMap = new Map(activeProd.map((p) => [p.id, p]));
     const empMap = new Map(allEmps.map((e) => [e.id, e]));
     const reasonMap = new Map(allReasons.map((r) => [r.id, r]));
+    const orderMap = new Map(allOrders.map((order) => [order.id, order]));
 
     // By Machine
     const byMachine = allMachines.map((m) => {
