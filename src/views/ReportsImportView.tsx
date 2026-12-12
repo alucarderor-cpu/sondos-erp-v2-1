@@ -9,6 +9,7 @@ import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components
 interface ReportsPayload {
   byMachine: Array<{ machineNumber: string; status: string; entriesCount: number; totalQuantity: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>;
   byShift: Array<{ shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalSquareMeters: number; totalBunt: number; avgBuntPerShift: number }>;
+  orderItemPerformance: Array<{ orderId: number; orderNumber: string; orderDate: string; itemId: number; productName: string; carpetType: string; size: string; colors: string; designCode: string; designName: string; orderedQuantity: number; targetSquareMeters: number; actualBunt: number; actualSquareMeters: number; remainingSquareMeters: number; completionPercent: number; storyLinked: boolean }>;
   workerPerformance: Array<{
     employeeId: number;
     fullName: string;
@@ -67,7 +68,7 @@ export function ReportsImportView() {
   const [data, setData] = useState<ReportsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'workers' | 'machines' | 'daily' | 'import'>('workers');
+  const [tab, setTab] = useState<'workers' | 'machines' | 'daily' | 'orders' | 'import'>('workers');
 
   const [selectedBatchId, setSelectedBatchId] = useState<number | null>(null);
   const [batchRows, setBatchRows] = useState<ImportRowItem[]>([]);
@@ -210,6 +211,8 @@ export function ReportsImportView() {
   const periodMachineSummary = Array.from(periodMachines.reduce((map, row) => { const current = map.get(row.machineNumber) || { machineNumber: row.machineNumber, entriesCount: 0, totalQuantity: 0, totalSquareMeters: 0, operatingHours: 0, downtimeMinutes: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.totalSquareMeters += row.totalSquareMeters; current.operatingHours += row.operatingHours; current.downtimeMinutes += row.downtimeMinutes; map.set(row.machineNumber, current); return map; }, new Map<string, { machineNumber: string; entriesCount: number; totalQuantity: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>()).values());
   const periodShiftSummary = Array.from(periodShifts.reduce((map, row) => { const current = map.get(row.shiftName) || { shiftName: row.shiftName, durationHours: row.durationHours, targetBunt: row.targetBunt, entriesCount: 0, totalQuantity: 0, totalBunt: 0, totalSquareMeters: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.totalBunt += row.totalBunt; current.totalSquareMeters += row.totalSquareMeters; map.set(row.shiftName, current); return map; }, new Map<string, { shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>()).values());
   const periodDowntimeSummary = Array.from(periodDowntime.reduce((map, row) => { const current = map.get(row.reasonName) || { reasonName: row.reasonName, minutes: 0, occurrences: 0 }; current.minutes += row.minutes; current.occurrences += row.occurrences; map.set(row.reasonName, current); return map; }, new Map<string, { reasonName: string; minutes: number; occurrences: number }>()).values());
+  const orderItemTotals = (data?.orderItemPerformance || []).reduce((acc, row) => ({ target: acc.target + row.targetSquareMeters, actual: acc.actual + row.actualSquareMeters, remaining: acc.remaining + row.remainingSquareMeters }), { target: 0, actual: 0, remaining: 0 });
+  const exportOrderItemImage = () => downloadDataImage('مقارنة مساحة الطلبيات بالإنتاج', 'حسب المقاسات والتصميمات والألوان', (data?.orderItemPerformance || []).map(row => ({ label: row.orderNumber + ' · ' + (row.designCode || row.productName) + ' · ' + row.colors + ' · ' + row.size, value: 'المطلوب ' + row.targetSquareMeters.toFixed(2) + ' م² · المنتج ' + row.actualSquareMeters.toFixed(2) + ' م² · المتبقي ' + row.remainingSquareMeters.toFixed(2) + ' م² · الإنجاز ' + row.completionPercent + '%' })), 'order-item-area-comparison');
   const periodOrderTotals = periodOrders.reduce((acc, row) => ({ count: acc.count + row.ordersCount, items: acc.items + row.itemCount, quantity: acc.quantity + row.orderedQuantity }), { count: 0, items: 0, quantity: 0 });
   const periodDesignCount = periodDesigns.reduce((sum, row) => sum + row.designsCount, 0);
   const periodCutTotals = periodCutting.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, cut: acc.cut + row.cutQuantity, waste: acc.waste + row.wasteQuantity }), { entries: 0, cut: 0, waste: 0 });
@@ -246,6 +249,7 @@ export function ReportsImportView() {
           { k: 'workers', label: 'أداء الأفراد (البنط/ساعة)' },
           { k: 'machines', label: 'الماكينات والورديات والتوقف' },
           { k: 'daily', label: 'تقارير الإنتاج والطلبيات والقص' },
+          { k: 'orders', label: 'مقارنة الطلبية بالإنتاج' },
           { k: 'import', label: 'استيراد ومراجعة Excel' },
         ].map((t) => (
           <button
@@ -361,6 +365,29 @@ export function ReportsImportView() {
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'orders' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><h3 className="text-sm font-semibold">مقارنة مساحة كل بند مطلوب بالإنتاج الفعلي</h3><p className="text-[11px] text-slate-500">المساحة المطلوبة من مقاس وكمية الطلبية، والمساحة المنتجة من البنط عند ربط سجل الإنتاج بملف قصة.</p></div>
+            <button type="button" onClick={exportOrderItemImage} className="inline-flex items-center gap-2 px-3 py-2 border rounded-md text-xs"><Download className="w-3.5 h-3.5" />تصدير المقارنة</button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">المساحة المطلوبة</div><strong className="text-lg">{orderItemTotals.target.toFixed(2)} م²</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">المساحة المنتجة المحسوبة</div><strong className="text-lg text-teal-700">{orderItemTotals.actual.toFixed(2)} م²</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">المتبقي حسب البنود</div><strong className="text-lg">{orderItemTotals.remaining.toFixed(2)} م²</strong></div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="overflow-x-auto"><table className="w-full min-w-[1200px] text-right text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['الطلبية','التصميم','اللون','المقاس','الكمية','المطلوب م²','المنتج م²','المتبقي م²','نسبة الإنجاز','ربط القصة'].map(x => <th key={x} className="p-3 border-b">{x}</th>)}</tr></thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{(data.orderItemPerformance || []).map(row => <tr key={row.itemId}>
+                <td className="p-3 font-mono">{row.orderNumber}</td><td className="p-3">{row.designCode || row.productName}{row.designName ? ' — ' + row.designName : ''}</td><td className="p-3">{row.colors || '—'}</td><td className="p-3">{row.size}</td><td className="p-3">{row.orderedQuantity}</td>
+                <td className="p-3 font-mono">{row.targetSquareMeters.toFixed(2)}</td><td className="p-3 font-mono font-semibold text-teal-700">{row.actualSquareMeters.toFixed(2)}</td><td className="p-3 font-mono">{row.remainingSquareMeters.toFixed(2)}</td><td className="p-3">{row.completionPercent.toFixed(1)}%</td><td className="p-3">{row.storyLinked ? <span className="text-emerald-700">مربوط</span> : <span className="text-amber-700">لا توجد قصة</span>}</td>
+              </tr>)}{!data.orderItemPerformance.length && <tr><td colSpan={10} className="p-8 text-center text-slate-500">لا توجد بنود طلبيات للمقارنة.</td></tr>}</tbody>
+            </table></div>
           </div>
         </div>
       )}
