@@ -257,7 +257,7 @@ export function OrdersView() {
       for(let r=0;r<rows.length;r++){const m=cell(r,0).match(/^التصميم\s*:\s*(.*)$/i);if(!m)continue;const code=m[1].trim(),headers=rows[r+1]||[];
         for(let cr=r+2;cr<rows.length;cr++){const first=cell(cr,0),color=cell(cr,1);if(/^التصميم\s*:/i.test(first)||/إجمالي القطع|إجمالي المتر/i.test(color))break;if(!color)continue;
           const design=designs.find(d=>d.designCode.trim().toLowerCase()===code.toLowerCase()),quantities:Record<string,number>={};
-          for(let c=2;c<=11;c++){const raw=String(rows[cr]?.[c]??'').replace(/[,،]/g,'').trim(),qty=Number(raw);if(!raw||!Number.isFinite(qty)||qty<=0)continue;const h=String(headers[c]??'').trim(),roll=h.match(/رول\s*(\d+)/i),carpet=h.replace(/[×X]/g,'x').match(/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)/i);if(roll)quantities['roll:'+Number(roll[1])]=qty;else if(carpet)quantities['carpet:'+Number(carpet[1])+'x'+Number(carpet[2])]=qty;}
+          for(let c=2;c<headers.length;c++){const raw=String(rows[cr]?.[c]??'').replace(/[,،]/g,'').trim(),qty=Number(raw);if(!raw||!Number.isFinite(qty)||qty<=0)continue;const h=String(headers[c]??'').trim(),roll=h.match(/رول\s*(\d+)/i),carpet=h.replace(/[×X]/g,'x').match(/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)/i);if(roll)quantities['roll:'+Number(roll[1])]=qty;else if(carpet)quantities['carpet:'+Number(carpet[1])+'x'+Number(carpet[2])]=qty;}
           if(Object.keys(quantities).length)lines.push({id:'import-'+r+'-'+cr,designId:design?String(design.id):'',designCode:code,color,quantities});
         }
       }
