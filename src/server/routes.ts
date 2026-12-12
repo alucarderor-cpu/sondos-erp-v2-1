@@ -2367,11 +2367,13 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const qty = rows.reduce((s, r) => s + Number(r.quantityProduced), 0);
       const hours = rows.reduce((s, r) => s + Number(r.operatingHours), 0);
       const downtimeMin = rows.reduce((s, r) => s + Number(r.downtimeMinutes), 0);
+      const squareMeters = rows.reduce((s, r) => s + Number(r.quantityProduced || 0) * Number(r.squareMetersPerBunt || 0), 0);
       return {
         machineNumber: m.machineNumber,
         status: m.status,
         entriesCount: rows.length,
         totalQuantity: Number(qty.toFixed(2)),
+        totalSquareMeters: Number(squareMeters.toFixed(2)),
         operatingHours: Number(hours.toFixed(1)),
         downtimeMinutes: downtimeMin,
       };
@@ -2381,6 +2383,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     const byShift = allShifts.map((sh) => {
       const rows = activeProd.filter((p) => p.shiftId === sh.id);
       const qty = rows.reduce((s, r) => s + Number(r.quantityProduced), 0);
+      const squareMeters = rows.reduce((s, r) => s + Number(r.quantityProduced || 0) * Number(r.squareMetersPerBunt || 0), 0);
       const rowIds = new Set(rows.map((r) => r.id));
       const buntTotal = allBunt
         .filter((b) => rowIds.has(b.productionEntryId) && b.status !== 'reversed')
@@ -2392,6 +2395,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         targetBunt: sh.targetBunt,
         entriesCount: rows.length,
         totalQuantity: Number(qty.toFixed(2)),
+        totalSquareMeters: Number(squareMeters.toFixed(2)),
         totalBunt: Number(buntTotal.toFixed(2)),
         avgBuntPerShift: Number(avgBuntPerEntry.toFixed(2)),
       };
@@ -2516,14 +2520,15 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       cuttingDaily.set(cut.cuttingDate, current);
     }
 
-    const machineDaily = new Map<string, { date: string; machineNumber: string; entriesCount: number; totalQuantity: number; operatingHours: number; downtimeMinutes: number }>();
+    const machineDaily = new Map<string, { date: string; machineNumber: string; entriesCount: number; totalQuantity: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>();
     const machineNames = new Map(allMachines.map((machine) => [machine.id, machine.machineNumber]));
     for (const entry of activeProd) {
       const machineNumber = machineNames.get(entry.machineId) ?? '';
       const key = entry.productionDate + '|' + entry.machineId;
-      const current = machineDaily.get(key) ?? { date: entry.productionDate, machineNumber, entriesCount: 0, totalQuantity: 0, operatingHours: 0, downtimeMinutes: 0 };
+      const current = machineDaily.get(key) ?? { date: entry.productionDate, machineNumber, entriesCount: 0, totalQuantity: 0, totalSquareMeters: 0, operatingHours: 0, downtimeMinutes: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
+      current.totalSquareMeters += Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0);
       current.operatingHours += Number(entry.operatingHours || 0);
       current.downtimeMinutes += Number(entry.downtimeMinutes || 0);
       machineDaily.set(key, current);
