@@ -281,6 +281,7 @@ interface StoriesPayload {
   stories: StoryRecord[];
   machines: Array<{ id: number; machineNumber: string; nameAr: string; pickRatio: number | null }>;
   orders: Array<{ id: number; orderNumber: string; customerId: number }>;
+  colorCodes: Array<{ code: string; nameAr: string }>;
 }
 
 interface ParsedStoryRow {
@@ -475,13 +476,13 @@ export function CuttingView() {
               </div>
               <div className="overflow-x-auto border rounded-lg">
                 <table className="w-full min-w-[850px] text-right text-xs">
-                  <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','العدد الأصلي','العدد بعد ×2','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
+                  <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','معنى اللون','العدد الأصلي','العدد بعد ×2','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
                   <tbody>{previewRows.map(row => {
                     const parsed = row.drawingCode.match(/^([a-z0-9]+)f([a-z]{3})/i);
                     const colorCode = parsed?.[2]?.toLowerCase() || '';
                     return <tr key={row.sourceRow} className="border-t">
                       <td className="p-2">{row.sourceRow}</td><td className="p-2 font-mono">{row.drawingCode}</td>
-                      <td className="p-2">{colorCode || 'غير معروف'}</td><td className="p-2">{row.count}</td><td className="p-2 font-semibold">{row.count * 2}</td>
+                      <td className="p-2 font-mono">{colorCode || '—'}</td><td className="p-2">{data.colorCodes.find(item => item.code.toLowerCase() === colorCode)?.nameAr || <span className="text-amber-700 font-semibold">كود غير معرف</span>}</td><td className="p-2">{row.count}</td><td className="p-2 font-semibold">{row.count * 2}</td>
                       <td className="p-2">{row.cm}</td><td className="p-2">{row.picks}</td><td className="p-2">{row.cutbar1}</td><td className="p-2">{row.cutbar2}</td>
                     </tr>;
                   })}</tbody>
@@ -516,7 +517,7 @@ export function CuttingView() {
                 <td className="p-3"><div className="font-semibold">{row.storyName}</div><div className="text-[10px] text-slate-500">{row.fileName}</div></td>
                 <td className="p-3">{row.orderNumber || <span className="text-amber-700">غير مربوطة</span>}</td>
                 <td className="p-3">{row.machineNumber}</td><td className="p-3">{row.operatingGear ?? '—'}</td><td className="p-3">{row.drawingGear ?? '—'}</td>
-                <td className="p-3 font-mono">{row.designCode || row.drawingCode}</td><td className="p-3">{row.colorName || row.colorCode || 'غير معروف'}</td>
+                <td className="p-3 font-mono">{row.designCode || row.drawingCode}</td><td className="p-3">{row.colorName || <span className="text-amber-700">غير معرف: {row.colorCode || '—'}</span>}</td>
                 <td className="p-3">{row.sourceCount}</td><td className="p-3 font-semibold">{row.adjustedCount}</td><td className="p-3">{row.cmValue}</td><td className="p-3">{row.picksValue}</td>
                 <td className="p-3"><button type="button" onClick={() => downloadOriginal(row)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل</button></td>
               </tr>)}
