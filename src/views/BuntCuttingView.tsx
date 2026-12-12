@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Plus } from 'lucide-react';
+import { CheckCircle2, Download, FileSpreadsheet, Plus, Upload } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
@@ -250,223 +251,280 @@ interface CuttingPayload {
   operators: Array<{ id: number; fullName: string; roleType: string }>;
 }
 
+interface StoryRecord {
+  id: number;
+  fileName: string;
+  sheetName: string;
+  storyName: string;
+  machineNumber: string;
+  orderNumber: string;
+  designName: string;
+  drawingCode: string;
+  designCode: string;
+  colorCode: string;
+  colorName: string;
+  operatingGear: number | null;
+  drawingGear: number | null;
+  pickRatio: number | null;
+  sourceCount: number;
+  adjustedCount: number;
+  cmValue: number;
+  picksValue: number;
+  cutbar1: number;
+  cutbar2: number;
+  sourceRow: number;
+  status: string;
+  createdAt: string;
+}
+
+interface StoriesPayload {
+  stories: StoryRecord[];
+  machines: Array<{ id: number; machineNumber: string; nameAr: string; pickRatio: number | null }>;
+  orders: Array<{ id: number; orderNumber: string; customerId: number }>;
+}
+
+interface ParsedStoryRow {
+  sourceRow: number;
+  drawingCode: string;
+  count: number;
+  cm: number;
+  picks: number;
+  cutbar1: number;
+  cutbar2: number;
+}
+
 export function CuttingView() {
   const { hasPermission } = useAuth();
-  const [data, setData] = useState<CuttingPayload | null>(null);
+  const [data, setData] = useState<StoriesPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showAdd, setShowAdd] = useState(false);
-
-  const [cuttingDate, setCuttingDate] = useState(new Date().toISOString().slice(0, 10));
-  const [orderId, setOrderId] = useState('');
-  const [orderItemId, setOrderItemId] = useState('');
-  const [operatorEmployeeId, setOperatorEmployeeId] = useState('');
-  const [cutQuantity, setCutQuantity] = useState(10);
-  const [wasteQuantity, setWasteQuantity] = useState(0);
-  const [notes, setNotes] = useState('');
+  const [notice, setNotice] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [sheetName, setSheetName] = useState('');
+  const [storyName, setStoryName] = useState('');
+  const [machineNumber, setMachineNumber] = useState('');
+  const [operatingGear, setOperatingGear] = useState(0);
+  const [selectedOrderId, setSelectedOrderId] = useState('');
+  const [previewRows, setPreviewRows] = useState<ParsedStoryRow[]>([]);
+  const [importing, setImporting] = useState(false);
+  const [search, setSearch] = useState('');
 
   const load = async () => {
     try {
       setLoading(true);
       setError(null);
-      const res = await apiFetch<CuttingPayload>('/api/cutting');
-      setData(res);
-      if (res.orders[0] && !orderId) {
-        setOrderId(String(res.orders[0].id));
-        if (res.orders[0].items[0]) setOrderItemId(String(res.orders[0].items[0].id));
-      }
-      if (res.operators[0] && !operatorEmployeeId) {
-        const cutter = res.operators.find((o) => o.roleType === 'cutter') ?? res.operators[0];
-        setOperatorEmployeeId(String(cutter.id));
-      }
+      setData(await apiFetch<StoriesPayload>('/api/stories'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل سجلات القص');
+      setError(err instanceof Error ? err.message : 'تعذر تحميل قصات الطلبيات');
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => {
-    load();
-  }, []);
+  useEffect(() => { load(); }, []);
 
-  const selectedOrder = data?.orders.find((o) => String(o.id) === orderId);
+  const readBase64 = (selected: File): Promise<string> => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+    reader.onerror = () => reject(new Error('تعذر قراءة ملف القصة'));
+    reader.readAsDataURL(selected);
+  });
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const parseStoryFile = async (selected: File) => {
     try {
-      await apiFetch('/api/cutting', {
-        method: 'POST',
-        body: JSON.stringify({
-          cuttingDate,
-          orderId: Number(orderId),
-          orderItemId: Number(orderItemId),
-          operatorEmployeeId: operatorEmployeeId ? Number(operatorEmployeeId) : null,
-          cutQuantity: Number(cutQuantity),
-          wasteQuantity: Number(wasteQuantity),
-          notes,
-        }),
-      });
-      setShowAdd(false);
-      setNotes('');
-      await load();
+      setError(null);
+      setNotice('');
+      if (!/\\.(xlsx|xlsm)$/i.test(selected.name)) throw new Error('ارفع ملف قصة بصيغة XLSX أو XLSM');
+      if (selected.size > 20 * 1024 * 1024) throw new Error('حجم الملف أكبر من 20 ميجابايت');
+      const baseName = selected.name.replace(/\\.(xlsx|xlsm)$/i, '');
+      const match = baseName.match(/^s(\\d+)_(.+)_([0-9]+(?:[._][0-9]+)?)$/i);
+      if (!match) throw new Error('اسم الملف غير مطابق للنمط المتوقع: s101_trend029_44_5');
+      const machine = match[1];
+      const story = match[2];
+      const gear = Number(match[3].replace('_', '.'));
+      if (!Number.isFinite(gear) || gear <= 0) throw new Error('المسنن التشغيلي في اسم الملف غير صالح');
+      const buffer = await selected.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+      const firstSheet = workbook.SheetNames[0];
+      if (!firstSheet) throw new Error('ملف القصة لا يحتوي على ورقة بيانات');
+      const matrix = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[firstSheet]!, { header: 1, range: 4, defval: '' });
+      const rows = matrix.map((cells, index) => ({
+        sourceRow: index + 5,
+        drawingCode: String(cells[3] ?? '').trim(),
+        count: Number(cells[4] || 0),
+        cm: Number(cells[5] || 0),
+        picks: Number(cells[6] || 0),
+        cutbar1: Number(cells[7] || 0),
+        cutbar2: Number(cells[8] || 0),
+      })).filter(row => row.drawingCode);
+      if (!rows.length) throw new Error('لم أجد صفوف تصميمات بعد صف العناوين الرابع');
+      if (rows.some(row => ![row.count, row.cm, row.picks, row.cutbar1, row.cutbar2].every(Number.isFinite) || row.count < 0)) {
+        throw new Error('يوجد عدد أو قيمة غير رقمية في صفوف القصة');
+      }
+      setFile(selected);
+      setSheetName(firstSheet);
+      setStoryName(story);
+      setMachineNumber(machine);
+      setOperatingGear(gear);
+      setPreviewRows(rows);
+      if (!data?.machines.some(item => item.machineNumber === machine)) {
+        setError('الماكينة ' + machine + ' غير موجودة في تعريفات الماكينات. أضفها أو راجع رقم النول في اسم الملف.');
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تسجيل القص');
+      setFile(null);
+      setPreviewRows([]);
+      setError(err instanceof Error ? err.message : 'تعذر قراءة ملف القصة');
     }
   };
 
-  if (loading) return <LoadingRows cols={6} />;
+  const handleImport = async () => {
+    if (!file || !previewRows.length) return;
+    const machine = data?.machines.find(item => item.machineNumber === machineNumber);
+    if (!machine) { setError('الماكينة غير معرفة في النظام'); return; }
+    if (!machine.pickRatio || machine.pickRatio <= 0) { setError('سجل نسبة الطرح للماكينة أولًا من صفحة الماكينات والورديات'); return; }
+    try {
+      setImporting(true);
+      setError(null);
+      const fileBase64 = await readBase64(file);
+      const result = await apiFetch<{ importedRows: number; drawingGear: number }>('/api/stories/import', {
+        method: 'POST',
+        body: JSON.stringify({
+          fileName: file.name,
+          mimeType: file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          fileBase64,
+          sheetName,
+          storyName,
+          machineNumber,
+          operatingGear,
+          orderId: selectedOrderId ? Number(selectedOrderId) : null,
+          rows: previewRows,
+        }),
+      });
+      setNotice('تم استيراد ' + result.importedRows + ' تصميم من القصة ' + storyName + ' — مسنن الرسم المحسوب ' + result.drawingGear);
+      setFile(null);
+      setPreviewRows([]);
+      setStoryName('');
+      setMachineNumber('');
+      setOperatingGear(0);
+      setSelectedOrderId('');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر استيراد ملف القصة');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const downloadOriginal = async (story: StoryRecord) => {
+    try {
+      const result = await apiFetch<{ url: string }>('/api/stories/' + story.id + '/download');
+      window.open(result.url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تنزيل الملف الأصلي');
+    }
+  };
+
+  const filtered = (data?.stories ?? []).filter(row =>
+    [row.fileName, row.storyName, row.machineNumber, row.orderNumber, row.designCode, row.colorCode].join(' ').toLowerCase().includes(search.toLowerCase())
+  );
+  const machine = data?.machines.find(item => item.machineNumber === machineNumber);
+  const adjustedTotal = previewRows.reduce((sum, row) => sum + row.count * 2, 0);
+  const linkedCount = (data?.stories ?? []).filter(row => row.status === 'linked').length;
+
+  if (loading) return <LoadingRows cols={9} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="وحدة القص المستقلة"
-        subtitle="تسجيل عمليات القص والفاقد بشكل منفصل عن النسج بواسطة موظف القص"
-        action={
-          hasPermission('cutting.create') && (
-            <button
-              type="button"
-              onClick={() => setShowAdd(!showAdd)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>تسجيل عملية قص</span>
-            </button>
-          )
-        }
+        title="قصات الطلبيات"
+        subtitle="استيراد ملفات القصص الناتجة من Weave Link، وربط كل قصة بالنول والطلبية والتصميم مع الاحتفاظ بالملف الأصلي."
+        action={<button type="button" onClick={load} className="px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-lg">تحديث السجلات</button>}
       />
-
       {error && <ErrorBanner message={error} onRetry={load} />}
+      {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 dark:border-emerald-900 p-3 text-xs text-emerald-800 dark:text-emerald-300">{notice}</div>}
 
-      {showAdd && (
-        <form
-          onSubmit={handleSubmit}
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs"
-        >
-          <div>
-            <label className="block text-slate-600 dark:text-slate-400 mb-1">تاريخ القص</label>
-            <input
-              type="date"
-              value={cuttingDate}
-              onChange={(e) => setCuttingDate(e.target.value)}
-              required
-              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
-            />
+      {hasPermission('cutting.create') && (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-4">
+          <div className="flex items-center gap-2">
+            <FileSpreadsheet className="w-5 h-5 text-teal-700" />
+            <div><h2 className="text-sm font-semibold">استيراد قصة من Weave Link</h2><p className="text-[11px] text-slate-500">اسم الملف يحدد رقم النول واسم القصة والمسنن التشغيلي، والكمية المعدلة = العدد الأصلي × 2.</p></div>
           </div>
-          <div>
-            <label className="block text-slate-600 dark:text-slate-400 mb-1">الطلبية</label>
-            <select
-              value={orderId}
-              onChange={(e) => {
-                setOrderId(e.target.value);
-                const ord = data.orders.find((o) => String(o.id) === e.target.value);
-                setOrderItemId(ord?.items[0] ? String(ord.items[0].id) : '');
-              }}
-              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-            >
-              {data.orders.map((o) => (
-                <option key={o.id} value={o.id}>{o.orderNumber}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-slate-600 dark:text-slate-400 mb-1">بند الطلبية</label>
-            <select
-              value={orderItemId}
-              onChange={(e) => setOrderItemId(e.target.value)}
-              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-            >
-              {(selectedOrder?.items ?? []).map((it) => (
-                <option key={it.id} value={it.id}>{it.productName}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-slate-600 dark:text-slate-400 mb-1">فني القص</label>
-            <select
-              value={operatorEmployeeId}
-              onChange={(e) => setOperatorEmployeeId(e.target.value)}
-              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-            >
-              {data.operators.map((op) => (
-                <option key={op.id} value={op.id}>{op.fullName}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-slate-600 dark:text-slate-400 mb-1">الكمية المقصوصة</label>
-            <input
-              type="number"
-              step="0.1"
-              min={0.1}
-              value={cutQuantity}
-              onChange={(e) => setCutQuantity(Number(e.target.value))}
-              required
-              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
-            />
-          </div>
-          <div>
-            <label className="block text-slate-600 dark:text-slate-400 mb-1">الهالك / الفاقد</label>
-            <input
-              type="number"
-              step="0.1"
-              min={0}
-              value={wasteQuantity}
-              onChange={(e) => setWasteQuantity(Number(e.target.value))}
-              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md font-mono"
-            />
-          </div>
-          <div className="md:col-span-2">
-            <label className="block text-slate-600 dark:text-slate-400 mb-1">ملاحظات</label>
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-            />
-          </div>
-          <div className="flex items-end gap-2">
-            <button type="submit" className="px-4 py-2 bg-teal-700 text-white rounded-md font-semibold cursor-pointer">
-              حفظ العملية
-            </button>
-            <button type="button" onClick={() => setShowAdd(false)} className="px-3 py-2 border border-slate-200 dark:border-slate-800 rounded-md cursor-pointer">
-              إلغاء
-            </button>
-          </div>
-        </form>
+          <label className="block border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg p-5 text-center cursor-pointer hover:border-teal-600">
+            <Upload className="w-6 h-6 mx-auto mb-2 text-teal-700" />
+            <span className="text-xs font-semibold">{file ? file.name : 'اختار ملف القصة XLSX أو XLSM'}</span>
+            <input type="file" accept=".xlsx,.xlsm" className="hidden" onChange={e => { const selected = e.target.files?.[0]; if (selected) void parseStoryFile(selected); e.currentTarget.value = ''; }} />
+          </label>
+          {previewRows.length > 0 && (
+            <>
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">اسم القصة</div><strong>{storyName}</strong></div>
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">النول</div><strong>{machineNumber}</strong></div>
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">المسنن التشغيلي</div><strong>{operatingGear}</strong></div>
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">نسبة الطرح</div><strong>{machine?.pickRatio ?? 'غير مسجلة'}</strong></div>
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">مسنن الرسم الناتج</div><strong>{machine?.pickRatio ? (operatingGear + machine.pickRatio).toFixed(2) : '—'}</strong></div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label className="text-xs space-y-1">ربط بالطلبية (اختياري)
+                  <select value={selectedOrderId} onChange={e => setSelectedOrderId(e.target.value)} className="w-full px-3 py-2 border rounded-md bg-transparent">
+                    <option value="">اتركها غير مربوطة الآن</option>
+                    {data.orders.map(order => <option key={order.id} value={order.id}>{order.orderNumber}</option>)}
+                  </select>
+                </label>
+                <div className="text-xs space-y-1"><span>عدد التصميمات داخل الملف</span><div className="px-3 py-2 border rounded-md bg-slate-50 dark:bg-slate-800">{previewRows.length} تصميم — العدد بعد ×2: <strong>{adjustedTotal}</strong></div></div>
+              </div>
+              <div className="overflow-x-auto border rounded-lg">
+                <table className="w-full min-w-[850px] text-right text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','العدد الأصلي','العدد بعد ×2','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
+                  <tbody>{previewRows.map(row => {
+                    const parsed = row.drawingCode.match(/^([a-z0-9]+)f([a-z]{3})/i);
+                    const colorCode = parsed?.[2]?.toLowerCase() || '';
+                    return <tr key={row.sourceRow} className="border-t">
+                      <td className="p-2">{row.sourceRow}</td><td className="p-2 font-mono">{row.drawingCode}</td>
+                      <td className="p-2">{colorCode || 'غير معروف'}</td><td className="p-2">{row.count}</td><td className="p-2 font-semibold">{row.count * 2}</td>
+                      <td className="p-2">{row.cm}</td><td className="p-2">{row.picks}</td><td className="p-2">{row.cutbar1}</td><td className="p-2">{row.cutbar2}</td>
+                    </tr>;
+                  })}</tbody>
+                </table>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => { setFile(null); setPreviewRows([]); }} className="px-3 py-2 border rounded-md text-xs">إلغاء</button>
+                <button type="button" disabled={importing || !machine?.pickRatio} onClick={handleImport} className="px-4 py-2 bg-teal-700 disabled:opacity-50 text-white rounded-md text-xs font-semibold">{importing ? 'جارٍ الاستيراد...' : 'اعتماد واستيراد القصة'}</button>
+              </div>
+            </>
+          )}
+        </section>
       )}
 
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-        <table className="w-full text-right border-collapse">
-          <thead>
-            <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              <th className="py-2.5 px-4">رقم العملية</th>
-              <th className="py-2.5 px-4">التاريخ</th>
-              <th className="py-2.5 px-4">الطلبية والصنف</th>
-              <th className="py-2.5 px-4">فني القص</th>
-              <th className="py-2.5 px-4">الكمية المقصوصة</th>
-              <th className="py-2.5 px-4">الهالك</th>
-              <th className="py-2.5 px-4">الحالة</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-            {data.entries.map((c) => (
-              <tr key={c.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                <td className="py-2.5 px-4 font-mono tabular-nums font-semibold">{c.cuttingNumber}</td>
-                <td className="py-2.5 px-4 font-mono tabular-nums text-slate-500">{c.cuttingDate}</td>
-                <td className="py-2.5 px-4">
-                  <span className="font-mono">{c.orderNumber}</span> · {c.productName}
-                </td>
-                <td className="py-2.5 px-4 font-medium">{c.operatorName || '—'}</td>
-                <td className="py-2.5 px-4 font-mono tabular-nums font-semibold">{c.cutQuantity} {c.unit}</td>
-                <td className="py-2.5 px-4 font-mono tabular-nums text-amber-700 dark:text-amber-400">{c.wasteQuantity}</td>
-                <td className="py-2.5 px-4"><StatusLabel status={c.status} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <section className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+        <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">عدد سجلات القصات</div><strong className="text-lg">{data.stories.length}</strong></div>
+        <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">قصات مرتبطة بطلبية</div><strong className="text-lg">{linkedCount}</strong></div>
+        <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">قصات غير مربوطة</div><strong className="text-lg">{data.stories.length - linkedCount}</strong></div>
+        <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي العدد بعد ×2</div><strong className="text-lg">{data.stories.reduce((sum, row) => sum + Number(row.adjustedCount || 0), 0).toLocaleString('en-US')}</strong></div>
+      </section>
+
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        <div className="p-4 border-b flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
+          <div><h2 className="text-sm font-semibold">سجل قصات الطلبيات</h2><p className="text-[11px] text-slate-500">الملف الأصلي محفوظ ويمكن تنزيله من أي صف.</p></div>
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث بالقصة أو النول أو التصميم أو الطلبية" className="px-3 py-2 border rounded-md bg-transparent text-xs md:w-80" />
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1200px] text-right text-xs">
+            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','مسنن تشغيلي','مسنن الرسم','كود التصميم','اللون','العدد الأصلي','العدد الفعلي ×2','CM','Picks','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filtered.map(row => <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <td className="p-3"><div className="font-semibold">{row.storyName}</div><div className="text-[10px] text-slate-500">{row.fileName}</div></td>
+                <td className="p-3">{row.orderNumber || <span className="text-amber-700">غير مربوطة</span>}</td>
+                <td className="p-3">{row.machineNumber}</td><td className="p-3">{row.operatingGear ?? '—'}</td><td className="p-3">{row.drawingGear ?? '—'}</td>
+                <td className="p-3 font-mono">{row.designCode || row.drawingCode}</td><td className="p-3">{row.colorName || row.colorCode || 'غير معروف'}</td>
+                <td className="p-3">{row.sourceCount}</td><td className="p-3 font-semibold">{row.adjustedCount}</td><td className="p-3">{row.cmValue}</td><td className="p-3">{row.picksValue}</td>
+                <td className="p-3"><button type="button" onClick={() => downloadOriginal(row)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل</button></td>
+              </tr>)}
+              {!filtered.length && <tr><td colSpan={12} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }
