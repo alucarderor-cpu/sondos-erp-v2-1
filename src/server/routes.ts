@@ -2890,6 +2890,116 @@ apiRouter.post('/imports/excel', requireAuth, requirePermission('imports.manage'
   }
 });
 
+apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('imports.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const batchId = Number(req.params.batchId);
+    if (!Number.isInteger(batchId) || batchId <= 0) return res.status(400).json({ error: 'رقم دفعة الاستيراد غير صالح' });
+
+    const result = await db.transaction(async (tx) => {
+      const [batch] = await tx.select().from(importBatches).where(eq(importBatches.id, batchId));
+      if (!batch) throw new Error('دفعة الاستيراد غير موجودة');
+      const rows = await tx.select().from(importRows).where(and(eq(importRows.batchId, batchId), eq(importRows.reviewStatus, 'accepted'))).orderBy(importRows.rowIndex);
+      if (!rows.length) throw new Error('لا توجد صفوف مقبولة جاهزة للترحيل');
+      const [allMachines, allShifts, allEmployees, oldOrders, existingSources] = await Promise.all([
+        tx.select().from(machines),
+        tx.select().from(shifts),
+        tx.select().from(employees),
+        tx.select().from(orders).where(eq(orders.orderNumber, 'OLD')),
+        tx.select({ sourceImportRowId: productionEntries.sourceImportRowId }).from(productionEntries).where(sql`${productionEntries.sourceImportRowId} is not null`),
+      ]);
+      const oldOrder = oldOrders[0];
+      if (!oldOrder) throw new Error('طلبية OLD غير موجودة؛ أوقفنا الترحيل لحماية سجلات الإنتاج');
+      const machineMap = new Map(allMachines.map((m) => [m.machineNumber, m]));
+      const shiftMap = new Map<string, typeof allShifts[number]>();
+      for (const shift of allShifts) {
+        shiftMap.set(shift.code, shift);
+        shiftMap.set(shift.nameAr, shift);
+        const match = shift.code.match(/(\\d+)$/);
+        if (match) shiftMap.set(match[1]!, shift);
+      }
+      const employeeMap = new Map(allEmployees.map((employee) => [employee.fullName.trim(), employee]));
+      const importedIds = new Set(existingSources.map((row) => Number(row.sourceImportRowId)));
+      const pending: Array<{ row: typeof rows[number]; machine: typeof allMachines[number]; shift: typeof allShifts[number]; weaverIds: number[]; assistantIds: number[] }> = [];
+      const errors: string[] = [];
+      for (const row of rows) {
+        if (importedIds.has(row.id)) continue;
+        const machine = machineMap.get(row.machineNumber);
+        const shift = shiftMap.get(row.shiftName);
+        const quantity = Number(row.quantity);
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(row.rawDate) || !machine || !shift || !Number.isFinite(quantity) || quantity < 0) {
+          errors.push('صف ' + row.rowIndex + ': التاريخ أو الماكينة أو الوردية أو الكمية غير صالحة');
+          continue;
+        }
+        const splitNames = (value: string | null) => (value || '').split(/[،,;\\n]+/).map((name) => name.trim()).filter(Boolean);
+        const weaverNames = splitNames(row.weaverNames);
+        const assistantNames = splitNames(row.assistantNames);
+        const weaverIds: number[] = [];
+        const assistantIds: number[] = [];
+        for (const name of weaverNames) {
+          const employee = employeeMap.get(name);
+          if (!employee || employee.roleType !== 'weaver') errors.push('صف ' + row.rowIndex + ': النساج غير مطابق حرفيًا أو نوعه غير صحيح: ' + name);
+          else weaverIds.push(employee.id);
+        }
+        for (const name of assistantNames) {
+          const employee = employeeMap.get(name);
+          if (!employee || employee.roleType !== 'assistant') errors.push('صف ' + row.rowIndex + ': المساعد غير مطابق حرفيًا أو نوعه غير صحيح: ' + name);
+          else assistantIds.push(employee.id);
+        }
+        pending.push({ row, machine, shift, weaverIds, assistantIds });
+      }
+      if (errors.length) throw new Error('تعذر ترحيل الدفعة قبل حل الأسماء/البيانات التالية: ' + errors.slice(0, 12).join(' | '));
+      let insertedCount = 0;
+      for (const item of pending) {
+        const { row, machine, shift } = item;
+        const entryNumber = 'H-' + row.rawDate.replace(/-/g, '') + '-M' + machine.machineNumber + '-R' + String(row.id).padStart(6, '0');
+        const [entry] = await tx.insert(productionEntries).values({
+          entryNumber,
+          productionDate: row.rawDate,
+          machineId: machine.id,
+          shiftId: shift.id,
+          orderId: oldOrder.id,
+          quantityProduced: Number(row.quantity),
+          unit: 'بنط',
+          operatingHours: Number(shift.durationHours),
+          downtimeMinutes: 0,
+          status: 'approved',
+          isDuplicateCandidate: row.isDuplicate,
+          duplicateGroupKey: row.duplicateGroupKey,
+          notes: 'مستورد من ' + batch.fileName + ' — الصف ' + row.rowIndex + (item.weaverIds.length ? '' : ' — بدون نساج حسب السجل الأصلي'),
+          createdByUid: req.authContext!.uid,
+          approvedByUid: req.authContext!.uid,
+          approvedAt: new Date(),
+          sourceImportRowId: row.id,
+          sourceImportPayload: JSON.parse(row.rawPayload || '{}'),
+        }).returning();
+        const participants = [
+          ...item.weaverIds.map((employeeId) => ({ productionEntryId: entry!.id, employeeId, participantRole: 'weaver', hoursWorked: Number(shift.durationHours), overtimeHours: 0, shareRatio: 1, attributedQuantity: Number(row.quantity), attributedBunt: Number(row.quantity), notes: 'ترحيل تاريخي — كامل إنتاج الماكينة يُحتسب لكل مشارك' })),
+          ...item.assistantIds.map((employeeId) => ({ productionEntryId: entry!.id, employeeId, participantRole: 'assistant', hoursWorked: Number(shift.durationHours), overtimeHours: 0, shareRatio: 1, attributedQuantity: Number(row.quantity), attributedBunt: Number(row.quantity), notes: 'ترحيل تاريخي — كامل إنتاج الماكينة يُحتسب لكل مشارك' })),
+        ];
+        if (participants.length) await tx.insert(productionParticipants).values(participants);
+        insertedCount += 1;
+      }
+      await tx.update(importBatches).set({ status: 'reconciled' }).where(eq(importBatches.id, batchId));
+      return { insertedCount, alreadyImported: rows.length - pending.length, acceptedRows: rows.length };
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'COMMIT_IMPORT_BATCH',
+      tableName: 'import_batches',
+      recordId: batchId,
+      summaryAr: 'ترحيل دفعة الإنتاج #' + batchId + ' إلى سجل الإنتاج: ' + result.insertedCount + ' صف',
+      afterData: result,
+    });
+    res.json({ success: true, ...result });
+  } catch (error) {
+    console.error('Commit import batch failed:', error);
+    res.status(400).json({ error: error instanceof Error ? error.message : 'تعذر ترحيل دفعة الاستيراد' });
+  }
+});
+
 apiRouter.patch('/imports/rows/:id/review', requireAuth, requirePermission('imports.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
