@@ -5,7 +5,6 @@ import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
 import { appRoles, permissions, profiles, rolePermissions, userRoles } from '../db/schema.ts';
 import { ensureSeeded } from '../db/seed.ts';
-import { ROLE_PERMISSION_MAP } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
 
 export interface AuthContextUser {
@@ -65,6 +64,11 @@ async function syncUserProfileAndRole(decoded: DecodedIdToken, previewHeader?: s
     .returning();
 
   const profile = upserted[0]!;
+  if (!profile.isActive) {
+    const inactiveError = new Error('ACCOUNT_INACTIVE');
+    inactiveError.name = 'AccountInactiveError';
+    throw inactiveError;
+  }
 
   // Check if user has a role assigned
   const existingUserRoles = await db
@@ -127,9 +131,6 @@ async function syncUserProfileAndRole(decoded: DecodedIdToken, previewHeader?: s
       .where(eq(rolePermissions.roleId, actualRoleId));
     effectivePerms = dbPerms.map((p) => p.code);
   }
-  if (effectivePerms.length === 0) {
-    effectivePerms = ROLE_PERMISSION_MAP[effectiveRole] ?? [];
-  }
 
   return {
     uid: decoded.uid,
@@ -166,6 +167,9 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
     next();
   } catch (error) {
     const pgCode = (error as { code?: string })?.code;
+    if ((error as Error)?.name === 'AccountInactiveError') {
+      return res.status(403).json({ error: 'هذا الحساب موقوف. تواصل مع مدير النظام.' });
+    }
     console.error('Database error during auth sync:', error);
     if (pgCode === '42P01') {
       return res.status(500).json({
