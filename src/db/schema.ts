@@ -517,6 +517,16 @@ export const importRows = pgTable('import_rows', {
   rawPayload: text('raw_payload').default('{}'),
 });
 
+export const employeeNameAliases = pgTable('employee_name_aliases', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  sourceName: text('source_name').notNull(),
+  normalizedName: text('normalized_name').notNull(),
+  roleType: text('role_type').notNull(), // weaver | assistant
+  employeeId: integer('employee_id').references(() => employees.id).notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  createdBy: text('created_by').notNull().default(''),
+});
+
 export const auditLogs = pgTable('audit_logs', {
   id: serial('id').primaryKey(),
   actorUid: text('actor_uid').notNull(),
