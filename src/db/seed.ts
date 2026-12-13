@@ -1,4 +1,4 @@
-import { count } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import { ensureSchemaReady } from './bootstrap.ts';
 import {
@@ -75,7 +75,11 @@ async function runSeed(): Promise<void> {
 
   const existingShifts = await db.select({ value: count() }).from(shifts);
   if ((existingShifts[0]?.value ?? 0) > 0) {
-    return; // Already seeded operational baseline
+    // Keep existing shift rows and their IDs, but correct targets to the agreed factory baseline.
+    await db.update(shifts).set({ targetBunt: 36 }).where(eq(shifts.durationHours, 8));
+    await db.update(shifts).set({ targetBunt: 32 }).where(eq(shifts.durationHours, 7));
+    await db.update(shifts).set({ targetBunt: 41 }).where(eq(shifts.durationHours, 9));
+    return; // Preserve existing operational records; do not reseed them.
   }
 
   const insertedEmpRoles = await db
