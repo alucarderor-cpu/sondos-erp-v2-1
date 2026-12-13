@@ -45,6 +45,26 @@ import type { RoleCode } from '../shared/rbac.ts';
 
 export const apiRouter = Router();
 
+async function assertDesignItemOptions(tx: any, designId: number, customerId: number, item: { widthCm: number; lengthCm: number; carpetType: string; colors: string }): Promise<void> {
+  const [design] = await tx.select({
+    id: designs.id, linkedCustomerId: designs.linkedCustomerId,
+    colors: designs.colors, sizeOptions: designs.sizeOptions, status: designs.status,
+  }).from(designs).where(eq(designs.id, designId));
+  if (!design || design.status !== 'active') throw new Error('التصميم المحدد غير موجود أو غير نشط');
+  await assertDesignCustomer(tx, designId, customerId);
+  const allowedSizes = String(design.sizeOptions || '').split('||').map((v: string) => v.trim()).filter(Boolean);
+  if (allowedSizes.length) {
+    const isRoll = /رول|roll/i.test(item.carpetType);
+    const key = isRoll ? 'roll:' + Number(item.widthCm) : 'carpet:' + Number(item.widthCm) + 'x' + Number(item.lengthCm);
+    if (!allowedSizes.includes(key)) throw new Error('المقاس المحدد غير مسموح به في هذا التصميم: ' + key);
+  }
+  const allowedColors = String(design.colors || '').split('||').map((v: string) => v.trim()).filter(Boolean);
+  const selectedColor = String(item.colors || '').trim();
+  if (allowedColors.length && (!selectedColor || !allowedColors.includes(selectedColor))) {
+    throw new Error('اللون المحدد غير مسموح به في التصميم المختار.');
+  }
+}
+
 async function assertDesignCustomer(tx: any, designId: number, customerId: number): Promise<void> {
   const [design] = await tx.select({ linkedCustomerId: designs.linkedCustomerId }).from(designs).where(eq(designs.id, designId));
   if (design?.linkedCustomerId && Number(design.linkedCustomerId) !== Number(customerId)) {
@@ -611,7 +631,10 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
       });
       if (links.length) {
         const validDesigns = await tx.select({ id: designs.id }).from(designs).where(and(inArray(designs.id, links.map((l) => l.designId)), eq(designs.status, 'active')));
-        for (const link of links) await assertDesignCustomer(tx, link.designId, Number(customerId));
+        for (const link of links) {
+          const item = insertedItems.find((row) => row.id === link.orderItemId)!;
+          await assertDesignItemOptions(tx, link.designId, Number(customerId), item);
+        }
         const validIds = new Set(validDesigns.map((d) => d.id));
         const safeLinks = links.filter((l) => validIds.has(l.designId));
         if (safeLinks.length !== links.length) throw new Error('تم اختيار تصميم غير موجود أو غير نشط');
@@ -685,9 +708,11 @@ apiRouter.patch('/orders/:id/items/:itemId', requireAuth, requirePermission('ord
         await tx.delete(orderDesigns).where(eq(orderDesigns.orderItemId, itemId));
         const selected = Number(designId || 0);
         if (selected > 0) {
-          const [activeDesign] = await tx.select({ id: designs.id }).from(designs).where(and(eq(designs.id, selected), eq(designs.status, 'active')));
-          await assertDesignCustomer(tx, selected, order.customerId);
-          if (!activeDesign) throw new Error('التصميم المحدد غير موجود أو غير نشط');
+          await assertDesignItemOptions(tx, selected, order.customerId, {
+            widthCm: width, lengthCm: length,
+            carpetType: String(carpetType !== undefined ? carpetType : existing.carpetType),
+            colors: String(colors !== undefined ? colors : existing.colors),
+          });
           await tx.insert(orderDesigns).values({ orderId, orderItemId: itemId, designId: selected, linkedByUid: req.authContext!.uid });
         }
       }
