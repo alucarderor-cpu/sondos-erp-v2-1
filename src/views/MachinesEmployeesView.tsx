@@ -342,6 +342,7 @@ export function MachinesShiftsView() {
 
 interface EmployeesPayload {
   employees: Array<{ id: number; code: string; fullName: string; roleType: string; phone: string; isActive: boolean; notes: string }>;
+  employeeNameAliases: Array<{ id: number; sourceName: string; normalizedName: string; roleType: string; employeeId: number; employeeName: string; createdAt: string; createdBy: string }>;
   shifts: Array<{ id: number; nameAr: string; durationHours: number }>;
   machines: Array<{ id: number; machineNumber: string }>;
   holidays: Array<{ id: number; holidayDate: string; nameAr: string; substituteDate: string | null; notes: string; isActive: boolean }>;
@@ -361,7 +362,7 @@ interface EmployeesPayload {
 }
 
 export function EmployeesAttendanceView() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, sessionUser } = useAuth();
   const [data, setData] = useState<EmployeesPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -371,6 +372,10 @@ export function EmployeesAttendanceView() {
   const [employeeDrafts, setEmployeeDrafts] = useState<Record<number, { code: string; fullName: string; roleType: string; phone: string; isActive: boolean; notes: string }>>({});
   const [editingEmployeeId, setEditingEmployeeId] = useState<number | null>(null);
   const [editingHolidayId, setEditingHolidayId] = useState<number | null>(null);
+  const [aliasSourceName, setAliasSourceName] = useState('');
+  const [aliasRoleType, setAliasRoleType] = useState<'weaver' | 'assistant'>('weaver');
+  const [aliasEmployeeId, setAliasEmployeeId] = useState('');
+  const [savingAlias, setSavingAlias] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [roleType, setRoleType] = useState('weaver');
@@ -434,6 +439,35 @@ export function EmployeesAttendanceView() {
       setEditingEmployeeId(null);
       await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'تعذر حفظ بيانات العامل'); }
+  };
+
+  const saveEmployeeAlias = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aliasSourceName.trim() || !aliasEmployeeId) return;
+    try {
+      setSavingAlias(true);
+      await apiFetch('/api/employee-name-aliases', {
+        method: 'POST',
+        body: JSON.stringify({ sourceName: aliasSourceName.trim(), roleType: aliasRoleType, employeeId: Number(aliasEmployeeId) }),
+      });
+      setAliasSourceName('');
+      setAliasEmployeeId('');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حفظ الاسم البديل');
+    } finally {
+      setSavingAlias(false);
+    }
+  };
+
+  const deleteEmployeeAlias = async (id: number) => {
+    if (!window.confirm('هل تريد حذف الاسم البديل؟ لن يتم حذف أي سجل إنتاج سابق.')) return;
+    try {
+      await apiFetch('/api/employee-name-aliases/' + id, { method: 'DELETE' });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حذف الاسم البديل');
+    }
   };
 
   const handleAddHoliday = async (e: React.FormEvent) => {
@@ -616,6 +650,40 @@ export function EmployeesAttendanceView() {
               </tbody>
             </table>
           </div>
+
+          {sessionUser?.actualRole === 'admin' && hasPermission('employees.update') && (
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+              <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
+                <h2 className="text-sm font-semibold">الأسماء البديلة للاستيراد التاريخي</h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">اربط الاسم المختصر بالموظف الصحيح. المطابقة حسب نوع العامل فقط، ولا يتم دمج أسماء تلقائيًا.</p>
+              </div>
+              <form onSubmit={saveEmployeeAlias} className="p-4 grid grid-cols-1 md:grid-cols-4 gap-2 text-xs border-b border-slate-200 dark:border-slate-800">
+                <input required value={aliasSourceName} onChange={e=>setAliasSourceName(e.target.value)} placeholder="الاسم كما يظهر في ملف الإنتاج" className="p-2 border border-slate-200 dark:border-slate-700 rounded bg-transparent text-slate-900 dark:text-slate-100"/>
+                <select value={aliasRoleType} onChange={e=>{setAliasRoleType(e.target.value as 'weaver'|'assistant');setAliasEmployeeId('');}} className="p-2 border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+                  <option value="weaver">نساج</option><option value="assistant">مساعد نساج</option>
+                </select>
+                <select required value={aliasEmployeeId} onChange={e=>setAliasEmployeeId(e.target.value)} className="p-2 border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+                  <option value="">اختر الموظف المطابق</option>
+                  {data.employees.filter(emp=>emp.roleType===aliasRoleType).map(emp=><option key={emp.id} value={emp.id}>{emp.fullName} — {emp.code}</option>)}
+                </select>
+                <button type="submit" disabled={savingAlias} className="px-3 py-2 bg-teal-700 disabled:opacity-50 text-white rounded font-semibold">{savingAlias ? 'جارٍ الحفظ...' : 'إضافة اسم بديل'}</button>
+              </form>
+              <div className="overflow-x-auto">
+                <table className="w-full text-right border-collapse text-xs">
+                  <thead><tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400"><th className="p-3">الاسم في ملف الإنتاج</th><th className="p-3">النوع</th><th className="p-3">الموظف المرتبط</th><th className="p-3">إجراء</th></tr></thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {data.employeeNameAliases.map(alias=><tr key={alias.id}>
+                      <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">{alias.sourceName}</td>
+                      <td className="p-3 text-slate-700 dark:text-slate-300">{alias.roleType==='weaver'?'نساج':'مساعد نساج'}</td>
+                      <td className="p-3 text-slate-700 dark:text-slate-300">{alias.employeeName}</td>
+                      <td className="p-3"><button type="button" onClick={()=>deleteEmployeeAlias(alias.id)} className="px-2 py-1 border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 rounded">حذف</button></td>
+                    </tr>)}
+                    {data.employeeNameAliases.length===0 && <tr><td colSpan={4} className="p-4 text-center text-slate-500">لا توجد أسماء بديلة مسجلة</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
