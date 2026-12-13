@@ -2770,10 +2770,11 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     for (const entry of activeProd) {
       const key = entry.productionDate + '|' + entry.shiftId;
       const shift = allShifts.find((item) => item.id === entry.shiftId);
-      const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftName: shiftNames.get(entry.shiftId) ?? '', durationHours: Number(shift?.durationHours || 0), targetBunt: Number(shift?.targetBunt || 0), entriesCount: 0, totalQuantity: 0, totalBunt: 0 };
+      const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftName: shiftNames.get(entry.shiftId) ?? '', durationHours: Number(shift?.durationHours || 0), targetBunt: Number(shift?.targetBunt || 0), entriesCount: 0, totalQuantity: 0, totalBunt: 0, totalSquareMeters: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
       current.totalBunt += allBunt.filter((calc) => calc.productionEntryId === entry.id && calc.status !== 'reversed').reduce((sum, calc) => sum + Number(calc.calculatedBunt || 0), 0);
+      current.totalSquareMeters += Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0);
       shiftDaily.set(key, current);
     }
 
