@@ -1,6 +1,5 @@
 import {
   bigint,
-  bigserial,
   boolean,
   date,
   doublePrecision,
@@ -51,7 +50,7 @@ export const rolePermissions = pgTable('role_permissions', {
 });
 
 export const userPermissionOverrides = pgTable('user_permission_overrides', {
-  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   profileId: integer('profile_id').references(() => profiles.id).notNull(),
   permissionId: integer('permission_id').references(() => permissions.id).notNull(),
   effect: text('effect').notNull(), // allow | deny
