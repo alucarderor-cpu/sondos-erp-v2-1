@@ -3,7 +3,7 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 import { eq } from 'drizzle-orm';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
-import { appRoles, permissions, profiles, rolePermissions, userRoles } from '../db/schema.ts';
+import { appRoles, permissions, profiles, rolePermissions, userPermissionOverrides, userRoles } from '../db/schema.ts';
 import { ensureSeeded } from '../db/seed.ts';
 import type { RoleCode } from '../shared/rbac.ts';
 
@@ -130,6 +130,22 @@ async function syncUserProfileAndRole(decoded: DecodedIdToken, previewHeader?: s
       .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
       .where(eq(rolePermissions.roleId, actualRoleId));
     effectivePerms = dbPerms.map((p) => p.code);
+  }
+
+  // Per-user exceptions are applied after the role matrix. Admin remains the immutable superuser;
+  // role-preview intentionally shows only the selected role's permissions.
+  if (!isPreviewing && actualRole !== 'admin') {
+    const overrides = await db
+      .select({ code: permissions.code, effect: userPermissionOverrides.effect })
+      .from(userPermissionOverrides)
+      .innerJoin(permissions, eq(userPermissionOverrides.permissionId, permissions.id))
+      .where(eq(userPermissionOverrides.profileId, profile.id));
+    const effectiveSet = new Set(effectivePerms);
+    for (const override of overrides) {
+      if (override.effect === 'allow') effectiveSet.add(override.code);
+      else if (override.effect === 'deny') effectiveSet.delete(override.code);
+    }
+    effectivePerms = [...effectiveSet];
   }
 
   return {
