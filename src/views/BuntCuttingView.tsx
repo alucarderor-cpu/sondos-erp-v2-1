@@ -348,13 +348,6 @@ export function CuttingView() {
 
   useEffect(() => { load(); }, []);
 
-  const readBase64 = (selected: File): Promise<string> => new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
-    reader.onerror = () => reject(new Error('تعذر قراءة ملف القصة'));
-    reader.readAsDataURL(selected);
-  });
-
   const parseStoryFile = async (selected: File) => {
     try {
       setError(null);
@@ -438,13 +431,23 @@ export function CuttingView() {
     try {
       setImporting(true);
       setError(null);
-      const fileBase64 = await readBase64(file);
+      const extension = file.name.split('.').pop()?.toLowerCase();
+      const mimeType = extension === 'xls' ? 'application/octet-stream' : file.type || (extension === 'xlsm' ? 'application/vnd.ms-excel.sheet.macroEnabled.12' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      const upload = await apiFetch<{ storagePath: string; signedUrl: string }>('/api/storage/story-upload-url', {
+        method: 'POST',
+        body: JSON.stringify({ fileName: file.name, mimeType, fileSize: file.size }),
+      });
+      const uploaded = await fetch(upload.signedUrl, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: file });
+      if (!uploaded.ok) {
+        const detail = await uploaded.text().catch(() => '');
+        throw new Error('فشل رفع ملف القصة (' + uploaded.status + '). ' + detail.slice(0, 180));
+      }
       const result = await apiFetch<{ importedRows: number; drawingGear: number }>('/api/stories/import', {
         method: 'POST',
         body: JSON.stringify({
           fileName: file.name,
-          mimeType: file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          fileBase64,
+          mimeType,
+          storagePath: upload.storagePath,
           sheetName,
           storyName,
           machineNumber,
@@ -506,7 +509,7 @@ export function CuttingView() {
           <label className="block border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg p-5 text-center cursor-pointer hover:border-teal-600">
             <Upload className="w-6 h-6 mx-auto mb-2 text-teal-700" />
             <span className="text-xs font-semibold">{file ? file.name : 'اختار ملف القصة XLSX أو XLSM'}</span>
-            <input type="file" accept=".xlsx,.xlsm" className="hidden" onChange={e => { const selected = e.target.files?.[0]; if (selected) void parseStoryFile(selected); e.currentTarget.value = ''; }} />
+            <input type="file" accept=".xlsx,.xlsm,.xls" className="hidden" onChange={e => { const selected = e.target.files?.[0]; if (selected) void parseStoryFile(selected); e.currentTarget.value = ''; }} />
           </label>
           {previewRows.length > 0 && (
             <>
