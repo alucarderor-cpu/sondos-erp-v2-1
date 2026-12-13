@@ -2992,7 +2992,7 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
       for (const shift of allShifts) {
         shiftMap.set(shift.code, shift);
         shiftMap.set(shift.nameAr, shift);
-        const match = shift.code.match(/(\\d+)$/);
+        const match = shift.code.match(/(\d+)$/);
         if (match) shiftMap.set(match[1]!, shift);
       }
       const employeeMap = new Map(allEmployees.map((employee) => [employee.fullName.trim(), employee]));
@@ -3004,11 +3004,11 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         const machine = machineMap.get(row.machineNumber);
         const shift = shiftMap.get(row.shiftName);
         const quantity = Number(row.quantity);
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(row.rawDate) || !machine || !shift || !Number.isFinite(quantity) || quantity < 0) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(row.rawDate) || !machine || !shift || !Number.isFinite(quantity) || quantity < 0) {
           errors.push('صف ' + row.rowIndex + ': التاريخ أو الماكينة أو الوردية أو الكمية غير صالحة');
           continue;
         }
-        const splitNames = (value: string | null) => (value || '').split(/[،,;\\n]+/).map((name) => name.trim()).filter(Boolean);
+        const splitNames = (value: string | null) => (value || '') .split(/[،,;\n]+/).map((name) => name.trim()).filter(Boolean);
         const weaverNames = splitNames(row.weaverNames);
         const assistantNames = splitNames(row.assistantNames);
         const weaverIds: number[] = [];
