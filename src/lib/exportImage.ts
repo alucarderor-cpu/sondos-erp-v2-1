@@ -164,7 +164,7 @@ export async function downloadOrderSheetImage(title: string, metadata: { custome
     { label: 'صورة التصميم', width: imageWidth, kind: 'image' },
     { label: 'التصميم', width: designWidth, kind: 'design' },
     { label: 'اللون', width: colorWidth, kind: 'color' },
-    ...sizeKeys.map(size => ({ label: size, width: sizeWidth, kind: 'size', size })),
+    ...sizeKeys.map(size => ({ label: size, width: sizeWidth, kind: 'size' as const, size })),
     { label: 'إجمالي القطع', width: quantityWidth, kind: 'quantity' },
     { label: 'إجمالي م²', width: areaWidth, kind: 'area' },
   ];
