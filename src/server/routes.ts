@@ -2996,6 +2996,17 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         if (match) shiftMap.set(match[1]!, shift);
       }
       const employeeMap = new Map(allEmployees.map((employee) => [employee.fullName.trim(), employee]));
+      // Only administrator-confirmed historical abbreviations; no fuzzy matching.
+      const employeeAliases: Record<string, Record<string, string>> = {
+        weaver: { 'جمال عبدالفتاح': 'جمال محمد إبراهيم عبد الفتاح' },
+        assistant: {
+          'احمد عبدالله': 'احمد عبد الله حسين الجوهري',
+          'رضا حافظ': 'رضا محمد حافظ عبد الجواد',
+          'عبدالسميع': 'عبد السميع احمد محمد',
+          'عبدالجواد': 'عبد الجواد شحاته عبد الحليم',
+          'محمد طارق': 'محمد طارق أبو ساطي',
+        },
+      };
       const importedIds = new Set(existingSources.map((row) => Number(row.sourceImportRowId)));
       const pending: Array<{ row: typeof rows[number]; machine: typeof allMachines[number]; shift: typeof allShifts[number]; weaverIds: number[]; assistantIds: number[] }> = [];
       const errors: string[] = [];
@@ -3008,18 +3019,18 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
           errors.push('صف ' + row.rowIndex + ': التاريخ أو الماكينة أو الوردية أو الكمية غير صالحة');
           continue;
         }
-        const splitNames = (value: string | null) => (value || '') .split(/[،,;\n]+/).map((name) => name.trim()).filter(Boolean);
+        const splitNames = (value: string | null) => (value || '').split(/[،,;\n]+/).map((name) => name.trim()).filter(Boolean);
         const weaverNames = splitNames(row.weaverNames);
         const assistantNames = splitNames(row.assistantNames);
         const weaverIds: number[] = [];
         const assistantIds: number[] = [];
         for (const name of weaverNames) {
-          const employee = employeeMap.get(name);
+          const employee = employeeMap.get(name) || employeeMap.get(employeeAliases.weaver[name] || '');
           if (!employee || employee.roleType !== 'weaver') errors.push('صف ' + row.rowIndex + ': النساج غير مطابق حرفيًا أو نوعه غير صحيح: ' + name);
           else weaverIds.push(employee.id);
         }
         for (const name of assistantNames) {
-          const employee = employeeMap.get(name);
+          const employee = employeeMap.get(name) || employeeMap.get(employeeAliases.assistant[name] || '');
           if (!employee || employee.roleType !== 'assistant') errors.push('صف ' + row.rowIndex + ': المساعد غير مطابق حرفيًا أو نوعه غير صحيح: ' + name);
           else assistantIds.push(employee.id);
         }
