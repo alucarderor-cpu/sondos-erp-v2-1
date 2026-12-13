@@ -33,6 +33,7 @@ import {
   rolePermissions,
   shifts,
   suppliers,
+  userPermissionOverrides,
   userRoles,
   warehouses,
 } from '../db/schema.ts';
@@ -3088,12 +3089,13 @@ apiRouter.patch('/imports/rows/:id/review', requireAuth, requirePermission('impo
 // 12. Users, Roles & Audit Logs
 apiRouter.get('/users', requireAuth, requirePermission('users.manage'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allProfiles, allRoles, allUserRoles, allPerms, allRolePerms] = await Promise.all([
+    const [allProfiles, allRoles, allUserRoles, allPerms, allRolePerms, allUserOverrides] = await Promise.all([
       db.select().from(profiles).orderBy(profiles.id),
       db.select().from(appRoles).orderBy(appRoles.id),
       db.select().from(userRoles),
       db.select().from(permissions).orderBy(permissions.id),
       db.select().from(rolePermissions),
+      db.select().from(userPermissionOverrides),
     ]);
 
     const roleMap = new Map(allRoles.map((r) => [r.id, r]));
@@ -3112,6 +3114,7 @@ apiRouter.get('/users', requireAuth, requirePermission('users.manage'), async (_
       roles: allRoles,
       permissions: allPerms,
       rolePermissions: allRolePerms,
+      userPermissionOverrides: allUserOverrides,
     });
   } catch (error) {
     console.error('Fetch users failed:', error);
@@ -3155,6 +3158,53 @@ apiRouter.patch('/roles/:roleId/permissions/:permissionId', requireAuth, require
   } catch (error) {
     console.error('Update role permission failed:', error);
     res.status(500).json({ error: 'تعذر تحديث صلاحية الدور' });
+  }
+});
+
+apiRouter.patch('/users/:profileId/permissions/:permissionId', requireAuth, requirePermission('users.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const profileId = Number(req.params.profileId);
+    const permissionId = Number(req.params.permissionId);
+    const effect = req.body?.effect;
+    const reason = String(req.body?.reason || '');
+    if (!Number.isInteger(profileId) || !Number.isInteger(permissionId) || !['allow', 'deny', 'inherit'].includes(effect)) {
+      return res.status(400).json({ error: 'بيانات صلاحية المستخدم غير صالحة' });
+    }
+    const [targetProfile] = await db.select().from(profiles).where(eq(profiles.id, profileId));
+    const [permission] = await db.select().from(permissions).where(eq(permissions.id, permissionId));
+    if (!targetProfile || !permission) return res.status(404).json({ error: 'المستخدم أو الصلاحية غير موجودة' });
+    const [targetRole] = await db.select({ code: appRoles.code }).from(userRoles)
+      .innerJoin(appRoles, eq(userRoles.roleId, appRoles.id)).where(eq(userRoles.profileId, profileId));
+    if (targetRole?.code === 'admin') return res.status(403).json({ error: 'لا يمكن تقييد صلاحيات مدير النظام من هذه الشاشة' });
+
+    const [before] = await db.select().from(userPermissionOverrides).where(and(
+      eq(userPermissionOverrides.profileId, profileId),
+      eq(userPermissionOverrides.permissionId, permissionId),
+    ));
+    await db.transaction(async (tx) => {
+      await tx.delete(userPermissionOverrides).where(and(
+        eq(userPermissionOverrides.profileId, profileId),
+        eq(userPermissionOverrides.permissionId, permissionId),
+      ));
+      if (effect !== 'inherit') {
+        await tx.insert(userPermissionOverrides).values({
+          profileId, permissionId, effect, reason,
+          assignedByUid: req.authContext!.uid,
+          updatedAt: new Date(),
+        });
+      }
+    });
+    await writeAuditLog({
+      actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole,
+      action: 'UPDATE_USER_PERMISSION', tableName: 'user_permission_overrides',
+      recordId: profileId + ':' + permissionId,
+      summaryAr: 'تعديل صلاحية ' + permission.nameAr + ' للمستخدم ' + targetProfile.email,
+      beforeData: before || { effect: 'inherit' }, afterData: { effect, reason },
+    });
+    res.json({ profileId, permissionId, effect, reason });
+  } catch (error) {
+    console.error('Update user permission failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث صلاحية المستخدم' });
   }
 });
 
