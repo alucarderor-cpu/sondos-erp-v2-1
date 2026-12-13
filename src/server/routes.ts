@@ -657,7 +657,7 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
     res.status(201).json(created);
   } catch (error) {
     console.error('Create order failed:', error);
-    res.status(error instanceof Error && error.message.startsWith('لا يمكن ربط التصميم') ? 409 : 500).json({ error: error instanceof Error ? error.message : 'تعذر إنشاء الطلبية' });
+    res.status(error instanceof Error && error.message.startsWith('لا يمكن ربط التصميم') ? 409 : error instanceof Error && /التصميم|المقاس المحدد|اللون المحدد/.test(error.message) ? 400 : 500).json({ error: error instanceof Error ? error.message : 'تعذر إنشاء الطلبية' });
   }
 });
 
@@ -722,7 +722,7 @@ apiRouter.patch('/orders/:id/items/:itemId', requireAuth, requirePermission('ord
     res.json(updated);
   } catch (error) {
     console.error('Update order item failed:', error);
-    res.status(error instanceof Error && error.message.startsWith('لا يمكن ربط التصميم') ? 409 : 500).json({ error: error instanceof Error ? error.message : 'تعذر تعديل بند الطلبية' });
+    res.status(error instanceof Error && error.message.startsWith('لا يمكن ربط التصميم') ? 409 : error instanceof Error && /التصميم|المقاس المحدد|اللون المحدد/.test(error.message) ? 400 : 500).json({ error: error instanceof Error ? error.message : 'تعذر تعديل بند الطلبية' });
   }
 });
 
