@@ -49,6 +49,17 @@ export const rolePermissions = pgTable('role_permissions', {
     .notNull(),
 });
 
+export const userPermissionOverrides = pgTable('user_permission_overrides', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  profileId: integer('profile_id').references(() => profiles.id).notNull(),
+  permissionId: integer('permission_id').references(() => permissions.id).notNull(),
+  effect: text('effect').notNull(), // allow | deny
+  reason: text('reason').notNull().default(''),
+  assignedByUid: text('assigned_by_uid'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
 export const userRoles = pgTable('user_roles', {
   id: serial('id').primaryKey(),
   profileId: integer('profile_id')
