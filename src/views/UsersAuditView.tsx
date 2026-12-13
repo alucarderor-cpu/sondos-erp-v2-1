@@ -93,6 +93,7 @@ export function UsersRolesView() {
   if (loading) return <LoadingRows cols={4} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
+  const selectedRole = data.roles.find(role => role.id === selectedRoleId);
   const activeRolePermIds = new Set(
     data.rolePermissions.filter((rp) => rp.roleId === selectedRoleId).map((rp) => rp.permissionId)
   );
@@ -180,7 +181,7 @@ export function UsersRolesView() {
 
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold">مصفوفة الصلاحيات ({data.permissions.length} صلاحية)</h2>
+          <div><h2 className="text-sm font-semibold">مصفوفة صلاحيات الدور ({data.permissions.length} صلاحية)</h2><p className="text-[10px] text-slate-500 mt-1">صلاحيات التعديل لغير مدير النظام تُمنح لكل مستخدم من قسم الاستثناءات أعلاه.</p></div>
           <div className="flex flex-wrap gap-1">
             {data.roles.map((r) => (
               <div key={r.id} className="flex items-center gap-1">
@@ -199,6 +200,7 @@ export function UsersRolesView() {
         <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
           {data.permissions.map((p) => {
             const granted = activeRolePermIds.has(p.id);
+            const roleToggleDisabled = selectedRole?.code !== 'admin' && !p.code.endsWith('.view');
             return (
               <div
                 key={p.id}
@@ -216,6 +218,7 @@ export function UsersRolesView() {
                   <input
                     type="checkbox"
                     checked={granted}
+                    disabled={roleToggleDisabled}
                     onChange={(e) => changePermission(selectedRoleId!, p.id, e.target.checked)}
                     aria-label={`تغيير صلاحية ${p.nameAr}`}
                     className="h-4 w-4 accent-teal-700"
