@@ -132,9 +132,11 @@ async function syncUserProfileAndRole(decoded: DecodedIdToken, previewHeader?: s
     effectivePerms = dbPerms.map((p) => p.code);
   }
 
-  // Per-user exceptions are applied after the role matrix. Admin remains the immutable superuser;
-  // role-preview intentionally shows only the selected role's permissions.
+  // Non-admin users start with read-only access. Write permissions are granted only
+  // through an explicit per-user allow override from the existing Users & Roles screen.
+  // Admin remains the superuser; role-preview intentionally tests the selected role.
   if (!isPreviewing && actualRole !== 'admin') {
+    effectivePerms = effectivePerms.filter((code) => code.endsWith('.view'));
     const overrides = await db
       .select({ code: permissions.code, effect: userPermissionOverrides.effect })
       .from(userPermissionOverrides)
