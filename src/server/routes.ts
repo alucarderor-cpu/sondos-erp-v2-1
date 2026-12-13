@@ -79,6 +79,29 @@ async function createDesignSignedUrl(storagePath: string): Promise<string> {
   return data.signedURL.startsWith('http') ? data.signedURL : supabaseUrl + '/storage/v1' + (data.signedURL.startsWith('/') ? '' : '/') + data.signedURL;
 }
 
+async function createDesignSignedUpload(fileName: string, mimeType: string): Promise<{ storagePath: string; signedUrl: string }> {
+  const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/x-ms-bmp', 'application/pdf'];
+  if (!allowed.includes(mimeType)) throw new Error('نوع ملف التصميم غير مدعوم');
+  const safeName = fileName.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'design-file';
+  const storagePath = 'designs/' + Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '-' + safeName;
+  const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(supabaseUrl + '/storage/v1/object/upload/sign/design-files/' + encodedPath, {
+    method: 'POST',
+    headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json', 'x-upsert': 'false' },
+    body: JSON.stringify({}),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    console.error('Create signed design upload failed:', response.status, detail);
+    throw new Error('تعذر تجهيز رابط الرفع الآمن للتصميم');
+  }
+  const data = await response.json() as { signedURL?: string; token?: string };
+  if (!data.signedURL) throw new Error('لم يرجع مخزن التصميمات رابط رفع صالحًا');
+  const signedUrl = data.signedURL.startsWith('http') ? data.signedURL : supabaseUrl + '/storage/v1' + (data.signedURL.startsWith('/') ? '' : '/') + data.signedURL;
+  return { storagePath, signedUrl };
+}
+
 async function uploadDesignFile(fileName: string, mimeType: string, base64: string): Promise<string> {
   const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
   const safeName = fileName.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'design-file';
@@ -126,14 +149,14 @@ async function uploadStoryWorkbook(fileName: string, mimeType: string, base64: s
     const created = await fetch(supabaseUrl + '/storage/v1/bucket', {
       method: 'POST',
       headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: bucket, name: bucket, public: false, file_size_limit: 20971520, allowed_mime_types: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel.sheet.macroEnabled.12', 'application/octet-stream'] }),
+      body: JSON.stringify({ id: bucket, name: bucket, public: false, file_size_limit: 20971520, allowed_mime_types: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'application/vnd.ms-excel.sheet.macroEnabled.12', 'application/octet-stream'] }),
     });
     if (!created.ok) {
       const verify = await fetch(bucketUrl, { headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey } });
       if (!verify.ok) throw new Error('تعذر تجهيز مخزن ملفات القصات في Supabase Storage');
     }
   }
-  const safeName = fileName.replace(/[^\\p{L}\\p{N}._-]+/gu, '_').slice(-120) || 'story.xlsx';
+  const safeName = fileName.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'story.xlsx';
   const storagePath = Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '-' + safeName;
   const bytes = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64');
   if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new Error('حجم ملف القصة يجب ألا يتجاوز 20 ميجابايت');
@@ -231,6 +254,20 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
   } catch (error) {
     console.error('Dashboard error:', error);
     res.status(500).json({ error: 'تعذر تحميل بيانات لوحة التحكم' });
+  }
+});
+
+apiRouter.post('/storage/design-upload-url', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { fileName, mimeType, fileSize } = req.body || {};
+    if (!fileName || !mimeType || !Number.isFinite(Number(fileSize)) || Number(fileSize) <= 0 || Number(fileSize) > 10 * 1024 * 1024) {
+      return res.status(400).json({ error: 'بيانات الملف غير صالحة أو تجاوز الحد الأقصى 10 ميجابايت' });
+    }
+    const upload = await createDesignSignedUpload(String(fileName), String(mimeType));
+    res.json(upload);
+  } catch (error) {
+    console.error('Create design upload URL failed:', error);
+    res.status(400).json({ error: error instanceof Error ? error.message : 'تعذر تجهيز رفع التصميم' });
   }
 });
 
@@ -352,8 +389,8 @@ apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (
 
 apiRouter.post('/designs', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
   try {
-    const { designCode, nameAr, description, colors, drawingGear, linkedCustomerId, sizeOptions, fileName, mimeType, fileBase64 } = req.body || {};
-    if (!String(designCode || '').trim() || !String(nameAr || '').trim() || !fileBase64 || !fileName || !mimeType) {
+    const { designCode, nameAr, description, colors, drawingGear, linkedCustomerId, sizeOptions, fileName, mimeType, fileBase64, storagePath: uploadedStoragePath } = req.body || {};
+    if (!String(designCode || '').trim() || !String(nameAr || '').trim() || (!fileBase64 && !uploadedStoragePath) || !fileName || !mimeType) {
       return res.status(400).json({ error: 'كود التصميم واسمه وملفه مطلوبة' });
     }
     const customerId = linkedCustomerId ? Number(linkedCustomerId) : null;
@@ -361,7 +398,8 @@ apiRouter.post('/designs', requireAuth, requirePermission('orders.update'), asyn
       const [customer] = await db.select({ id: customers.id }).from(customers).where(eq(customers.id, customerId));
       if (!customer) return res.status(400).json({ error: 'العميل المحدد للتصميم غير موجود' });
     }
-    const storagePath = await uploadDesignFile(String(fileName), String(mimeType), String(fileBase64));
+    const storagePath = uploadedStoragePath ? String(uploadedStoragePath) : await uploadDesignFile(String(fileName), String(mimeType), String(fileBase64));
+    if (uploadedStoragePath && !String(uploadedStoragePath).startsWith('designs/')) return res.status(400).json({ error: 'مسار ملف التصميم غير صالح' });
     const [created] = await db.insert(designs).values({
       designCode: String(designCode).trim(), nameAr: String(nameAr).trim(),
       description: String(description || ''), colors: String(colors || ''), drawingGear: String(drawingGear || ''),
@@ -382,13 +420,14 @@ apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'),
     const id = Number(req.params.id);
     const [existing] = await db.select().from(designs).where(eq(designs.id, id));
     if (!existing) return res.status(404).json({ error: 'التصميم غير موجود' });
-    const { designCode, nameAr, description, colors, drawingGear, linkedCustomerId, sizeOptions, fileName, mimeType, fileBase64 } = req.body || {};
+    const { designCode, nameAr, description, colors, drawingGear, linkedCustomerId, sizeOptions, fileName, mimeType, fileBase64, storagePath: uploadedStoragePath } = req.body || {};
     let storagePath = existing.storagePath;
     let nextFileName = existing.fileName;
     let nextMimeType = existing.mimeType;
-    if (fileBase64) {
+    if (fileBase64 || uploadedStoragePath) {
       if (!fileName || !mimeType) return res.status(400).json({ error: 'اسم الملف ونوعه مطلوبان لاستبدال الملف' });
-      storagePath = await uploadDesignFile(String(fileName), String(mimeType), String(fileBase64));
+      if (uploadedStoragePath && !String(uploadedStoragePath).startsWith('designs/')) return res.status(400).json({ error: 'مسار ملف التصميم غير صالح' });
+      storagePath = uploadedStoragePath ? String(uploadedStoragePath) : await uploadDesignFile(String(fileName), String(mimeType), String(fileBase64));
       nextFileName = String(fileName);
       nextMimeType = String(mimeType);
     }
