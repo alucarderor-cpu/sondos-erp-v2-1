@@ -8,6 +8,7 @@ interface UsersPayload {
   roles: Array<{ id: number; code: RoleCode; nameAr: string; description: string }>;
   permissions: Array<{ id: number; code: string; moduleAr: string; nameAr: string }>;
   rolePermissions: Array<{ roleId: number; permissionId: number }>;
+  userPermissionOverrides: Array<{ id: number; profileId: number; permissionId: number; effect: 'allow' | 'deny'; reason: string }>;
 }
 
 export function UsersRolesView() {
@@ -15,6 +16,7 @@ export function UsersRolesView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null);
+  const [selectedOverrideUserId, setSelectedOverrideUserId] = useState<number | null>(null);
   const [editingUserId, setEditingUserId] = useState<number | null>(null);
   const [userDrafts, setUserDrafts] = useState<Record<number, { fullName: string; phone: string; isActive: boolean }>>({});
 
@@ -25,6 +27,7 @@ export function UsersRolesView() {
       const res = await apiFetch<UsersPayload>('/api/users');
       setData(res);
       if (res.roles[0] && selectedRoleId === null) setSelectedRoleId(res.roles[0].id);
+      if (res.users[0] && selectedOverrideUserId === null) setSelectedOverrideUserId(res.users[0].id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل المستخدمين والصلاحيات');
     } finally {
@@ -60,6 +63,18 @@ export function UsersRolesView() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تعيين الدور');
+    }
+  };
+
+  const changeUserPermission = async (profileId: number, permissionId: number, effect: 'allow' | 'deny' | 'inherit') => {
+    try {
+      await apiFetch('/api/users/' + profileId + '/permissions/' + permissionId, {
+        method: 'PATCH',
+        body: JSON.stringify({ effect }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحديث صلاحية المستخدم');
     }
   };
 
@@ -133,6 +148,34 @@ export function UsersRolesView() {
             ))}
           </tbody>
         </table>
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800">
+          <h2 className="text-sm font-semibold">استثناءات الصلاحيات لكل مستخدم</h2>
+          <p className="text-xs text-slate-500 mt-1">تقدر تمنح أو تمنع صلاحية محددة لمستخدم بعينه دون تغيير صلاحيات باقي أصحاب نفس الدور. «حسب الدور» يلغي الاستثناء الشخصي.</p>
+          <select value={selectedOverrideUserId ?? ''} onChange={e=>setSelectedOverrideUserId(e.target.value ? Number(e.target.value) : null)} className="mt-3 w-full max-w-md px-3 py-2 border rounded-md bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+            {data.users.map(user=><option key={user.id} value={user.id}>{user.fullName} — {user.email} ({user.roleNameAr})</option>)}
+          </select>
+        </div>
+        {(() => {
+          const selectedUser = data.users.find(user=>user.id===selectedOverrideUserId);
+          const role = data.roles.find(item=>item.code===selectedUser?.roleCode);
+          const baseIds = new Set(data.rolePermissions.filter(item=>item.roleId===role?.id).map(item=>item.permissionId));
+          return <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-2">
+            {data.permissions.map(permission=>{
+              const override=data.userPermissionOverrides.find(item=>item.profileId===selectedOverrideUserId && item.permissionId===permission.id);
+              const inherited=baseIds.has(permission.id);
+              const current=override?.effect || 'inherit';
+              return <div key={permission.id} className="flex items-center justify-between gap-3 p-2.5 rounded-md border border-slate-200 dark:border-slate-800">
+                <div className="min-w-0"><div className="text-xs font-medium">{permission.nameAr}</div><div className="text-[10px] text-slate-500">{permission.moduleAr} · {inherited ? 'مسموح بالدور' : 'محجوب بالدور'}</div></div>
+                <select disabled={!selectedUser || selectedUser.roleCode==='admin'} value={current} onChange={e=>selectedOverrideUserId && changeUserPermission(selectedOverrideUserId,permission.id,e.target.value as 'allow'|'deny'|'inherit')} className="text-xs border rounded-md px-2 py-1.5 bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+                  <option value="inherit">حسب الدور</option><option value="allow">سماح للمستخدم</option><option value="deny">منع المستخدم</option>
+                </select>
+              </div>;
+            })}
+          </div>;
+        })()}
       </div>
 
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
