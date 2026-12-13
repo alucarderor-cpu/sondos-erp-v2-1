@@ -164,6 +164,21 @@ export function ReportsImportView() {
     }
   };
 
+  const handleCommitBatch = async () => {
+    if (selectedBatchId === null || !window.confirm('سيتم ترحيل كل الصفوف المقبولة فقط إلى سجل الإنتاج وربطها بطلبية OLD. الصفوف ذات الأسماء غير المطابقة ستوقف العملية دون ترحيل جزئي. هل تريد المتابعة؟')) return;
+    try {
+      setImporting(true);
+      setError(null);
+      await apiFetch('/api/imports/' + selectedBatchId + '/commit', { method: 'POST' });
+      await load();
+      await loadBatchRows(selectedBatchId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر ترحيل صفوف الدفعة إلى الإنتاج');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const handleReviewRow = async (rowId: number, reviewStatus: 'accepted' | 'flagged') => {
     try {
       await apiFetch(`/api/imports/rows/${rowId}/review`, {
@@ -526,8 +541,8 @@ export function ReportsImportView() {
           {selectedBatchId !== null && batchRows.length > 0 && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
               <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <h3 className="text-sm font-semibold">صفوف الدفعة #{selectedBatchId} (المكررات معلمة للمراجعة)</h3>
-                <span className="text-xs text-slate-500 font-mono tabular-nums">{batchRows.length} صف</span>
+                <div><h3 className="text-sm font-semibold">صفوف الدفعة #{selectedBatchId} (المكررات معلمة للمراجعة)</h3><span className="text-xs text-slate-500">المقبول: {batchRows.filter(row => row.reviewStatus === 'accepted').length} · قيد المراجعة: {batchRows.filter(row => row.reviewStatus !== 'accepted').length}</span></div>
+                <div className="flex items-center gap-3"><span className="text-xs text-slate-500 font-mono tabular-nums">{batchRows.length} صف</span>{hasPermission('imports.manage') && <button type="button" disabled={importing || batchRows.every(row => row.reviewStatus !== 'accepted')} onClick={handleCommitBatch} className="px-3 py-2 text-xs bg-teal-700 text-white rounded-md disabled:opacity-50">{importing ? 'جارٍ الترحيل...' : 'ترحيل الصفوف المقبولة للإنتاج'}</button>}</div>
               </div>
               <div className="max-h-96 overflow-y-auto">
                 <table className="w-full min-w-[680px] text-right text-sm border-collapse">
@@ -556,7 +571,7 @@ export function ReportsImportView() {
                         <td className="py-2 px-4 font-mono tabular-nums font-semibold">{r.quantity}</td>
                         <td className="py-2 px-4 flex items-center gap-2">
                           <StatusLabel status={r.reviewStatus} />
-                          {r.isDuplicate && hasPermission('imports.manage') && (
+                          {(r.isDuplicate || r.reviewStatus !== 'accepted') && hasPermission('imports.manage') && (
                             <button
                               type="button"
                               onClick={() => handleReviewRow(r.id, r.reviewStatus === 'accepted' ? 'flagged' : 'accepted')}
