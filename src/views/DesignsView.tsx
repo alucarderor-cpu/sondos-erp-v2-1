@@ -77,13 +77,6 @@ export function DesignsView() {
     setDescription(design.description || ''); setColors(design.colors || ''); setDrawingGear(design.drawingGear || ''); setLinkedCustomerId(design.linkedCustomerId ? String(design.linkedCustomerId) : ''); setSizeOptions(design.sizeOptions || ''); setFile(null); setShowForm(true);
   };
 
-  const readFile = (selected: File): Promise<string> => new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
-    reader.onerror = () => reject(new Error('تعذر قراءة الملف المحدد'));
-    reader.readAsDataURL(selected);
-  });
-
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     try {
@@ -91,9 +84,21 @@ export function DesignsView() {
       const payload: Record<string, unknown> = { designCode, nameAr, description, colors, drawingGear, linkedCustomerId: linkedCustomerId ? Number(linkedCustomerId) : null, sizeOptions };
       if (file) {
         if (file.size > 10 * 1024 * 1024) throw new Error('حجم الملف يجب ألا يتجاوز 10 ميجابايت');
+        const extension = file.name.split('.').pop()?.toLowerCase();
+        const mimeType = file.type || (extension === 'bmp' ? 'image/bmp' : extension === 'jpg' || extension === 'jpeg' ? 'image/jpeg' : extension === 'pdf' ? 'application/pdf' : '');
+        if (!mimeType) throw new Error('تعذر تحديد نوع الملف؛ اختر JPG أو JPEG أو BMP أو PNG أو WEBP أو GIF أو PDF');
+        const upload = await apiFetch<{ storagePath: string; signedUrl: string }>('/api/storage/design-upload-url', {
+          method: 'POST',
+          body: JSON.stringify({ fileName: file.name, mimeType, fileSize: file.size }),
+        });
+        const uploaded = await fetch(upload.signedUrl, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: file });
+        if (!uploaded.ok) {
+          const detail = await uploaded.text().catch(() => '');
+          throw new Error('فشل رفع الملف إلى مخزن التصميمات (' + uploaded.status + '). ' + detail.slice(0, 180));
+        }
         payload.fileName = file.name;
-        payload.mimeType = file.type;
-        payload.fileBase64 = await readFile(file);
+        payload.mimeType = mimeType;
+        payload.storagePath = upload.storagePath;
       }
       if (editing) {
         await apiFetch('/api/designs/' + editing.id, { method: 'PATCH', body: JSON.stringify(payload) });
