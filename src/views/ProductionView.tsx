@@ -53,7 +53,7 @@ interface ProductionPayload {
   orders: Array<{
     id: number;
     orderNumber: string;
-    items: Array<{ id: number; productName: string; unit: string; buntPerUnit: number }>;
+    items: Array<{ id: number; productName: string; carpetType: string; widthCm: number; lengthCm: number; unit: string; buntPerUnit: number }>;
   }>;
   downtimeReasons: Array<{ id: number; nameAr: string }>;
   employees: Array<{ id: number; code: string; fullName: string; roleType: string }>;
