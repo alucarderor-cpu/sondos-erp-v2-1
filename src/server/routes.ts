@@ -140,6 +140,43 @@ async function createStorageSignedUrl(bucket: string, storagePath: string): Prom
   return data.signedURL.startsWith('http') ? data.signedURL : supabaseUrl + '/storage/v1' + (data.signedURL.startsWith('/') ? '' : '/') + data.signedURL;
 }
 
+async function createStorySignedUpload(fileName: string, mimeType: string): Promise<{ storagePath: string; signedUrl: string }> {
+  const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
+  const bucket = 'story-files';
+  const bucketUrl = supabaseUrl + '/storage/v1/bucket/' + bucket;
+  const bucketCheck = await fetch(bucketUrl, { headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey } });
+  if (!bucketCheck.ok) {
+    const created = await fetch(supabaseUrl + '/storage/v1/bucket', {
+      method: 'POST',
+      headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: bucket, name: bucket, public: false, file_size_limit: 20971520, allowed_mime_types: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'application/vnd.ms-excel.sheet.macroEnabled.12', 'application/octet-stream'] }),
+    });
+    if (!created.ok) {
+      const verify = await fetch(bucketUrl, { headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey } });
+      if (!verify.ok) throw new Error('تعذر تجهيز مخزن ملفات القصات في Supabase Storage');
+    }
+  }
+  const allowed = ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'application/vnd.ms-excel.sheet.macroEnabled.12', 'application/octet-stream'];
+  if (!allowed.includes(mimeType)) throw new Error('نوع ملف القصة غير مدعوم');
+  const safeName = fileName.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'story.xlsx';
+  const storagePath = 'stories/' + Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '-' + safeName;
+  const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(supabaseUrl + '/storage/v1/object/upload/sign/' + bucket + '/' + encodedPath, {
+    method: 'POST',
+    headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json', 'x-upsert': 'false' },
+    body: JSON.stringify({}),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    console.error('Create signed story upload failed:', response.status, detail);
+    throw new Error('تعذر تجهيز رابط رفع ملف القصة');
+  }
+  const data = await response.json() as { signedURL?: string };
+  if (!data.signedURL) throw new Error('لم يرجع مخزن القصات رابط رفع صالحًا');
+  const signedUrl = data.signedURL.startsWith('http') ? data.signedURL : supabaseUrl + '/storage/v1' + (data.signedURL.startsWith('/') ? '' : '/') + data.signedURL;
+  return { storagePath, signedUrl };
+}
+
 async function uploadStoryWorkbook(fileName: string, mimeType: string, base64: string): Promise<string> {
   const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
   const bucket = 'story-files';
@@ -254,6 +291,20 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
   } catch (error) {
     console.error('Dashboard error:', error);
     res.status(500).json({ error: 'تعذر تحميل بيانات لوحة التحكم' });
+  }
+});
+
+apiRouter.post('/storage/story-upload-url', requireAuth, requirePermission('imports.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { fileName, mimeType, fileSize } = req.body || {};
+    if (!fileName || !mimeType || !Number.isFinite(Number(fileSize)) || Number(fileSize) <= 0 || Number(fileSize) > 20 * 1024 * 1024) {
+      return res.status(400).json({ error: 'بيانات ملف القصة غير صالحة أو تجاوز الحد الأقصى 20 ميجابايت' });
+    }
+    const upload = await createStorySignedUpload(String(fileName), String(mimeType));
+    res.json(upload);
+  } catch (error) {
+    console.error('Create story upload URL failed:', error);
+    res.status(400).json({ error: error instanceof Error ? error.message : 'تعذر تجهيز رفع ملف القصة' });
   }
 });
 
@@ -1848,7 +1899,7 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
 
 apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
   try {
-    const { fileName, mimeType, fileBase64, sheetName, storyName, machineNumber, operatingGear, orderId, rows } = req.body || {};
+    const { fileName, mimeType, fileBase64, storagePath: uploadedStoragePath, sheetName, storyName, machineNumber, operatingGear, orderId, rows } = req.body || {};
     if (!String(fileName || '').trim() || !String(fileBase64 || '').trim() || !Array.isArray(rows) || rows.length === 0) {
       return res.status(400).json({ error: 'ملف القصة أو صفوفه غير مكتملة' });
     }
@@ -1924,7 +1975,8 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
         await assertDesignCustomer(db, designId, selectedOrder.customerId);
       }
     }
-    const storagePath = await uploadStoryWorkbook(String(fileName), String(mimeType || 'application/octet-stream'), String(fileBase64));
+    if (uploadedStoragePath && !String(uploadedStoragePath).startsWith('stories/')) return res.status(400).json({ error: 'مسار ملف القصة غير صالح' });
+    const storagePath = uploadedStoragePath ? String(uploadedStoragePath) : await uploadStoryWorkbook(String(fileName), String(mimeType || 'application/octet-stream'), String(fileBase64));
     const inserted = await db.insert(orderStories).values(rowsWithDesigns.map((row) => ({
       ...row,
       storagePath,
