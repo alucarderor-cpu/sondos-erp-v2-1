@@ -11,6 +11,7 @@ import {
   cuttingEntries,
   downtimeReasons,
   designs,
+  employeeNameAliases,
   employeeRoles,
   employees,
   holidays,
@@ -44,6 +45,18 @@ import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
 
 export const apiRouter = Router();
+
+function normalizeEmployeeAliasName(value: string): string {
+  return String(value || '').normalize('NFKC').replace(/[\u0640\u064B-\u065F\u0670]/g, '').replace(/\s+/g, '').trim();
+}
+
+function requireSystemAdmin(req: AuthRequest, res: Response): boolean {
+  if (req.authContext?.actualRole !== 'admin') {
+    res.status(403).json({ error: 'إدارة الأسماء البديلة متاحة لمدير النظام فقط' });
+    return false;
+  }
+  return true;
+}
 
 async function assertDesignItemOptions(tx: any, designId: number, customerId: number, item: { widthCm: number; lengthCm: number; carpetType: string; colors: string }): Promise<void> {
   const [design] = await tx.select({
@@ -1135,13 +1148,14 @@ apiRouter.get('/employees/reference', requireAuth, async (req: AuthRequest, res:
 
 apiRouter.get('/employees', requireAuth, requirePermission('employees.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allEmployees, allRoles, allShifts, allMachines, allAttendance, allHolidays] = await Promise.all([
+    const [allEmployees, allRoles, allShifts, allMachines, allAttendance, allHolidays, allAliases] = await Promise.all([
       db.select().from(employees).orderBy(employees.id),
       db.select().from(employeeRoles),
       db.select().from(shifts),
       db.select().from(machines).orderBy(machines.machineNumber),
       db.select().from(attendanceRecords).orderBy(desc(attendanceRecords.id)).limit(100),
       db.select().from(holidays).orderBy(desc(holidays.holidayDate)),
+      db.select({ id: employeeNameAliases.id, sourceName: employeeNameAliases.sourceName, normalizedName: employeeNameAliases.normalizedName, roleType: employeeNameAliases.roleType, employeeId: employeeNameAliases.employeeId, employeeName: employees.fullName, createdAt: employeeNameAliases.createdAt, createdBy: employeeNameAliases.createdBy }).from(employeeNameAliases).innerJoin(employees, eq(employeeNameAliases.employeeId, employees.id)).orderBy(employeeNameAliases.roleType, employeeNameAliases.sourceName),
     ]);
     res.json({
       employees: allEmployees,
@@ -1150,6 +1164,7 @@ apiRouter.get('/employees', requireAuth, requirePermission('employees.view'), as
       machines: allMachines,
       attendance: allAttendance,
       holidays: allHolidays,
+      employeeNameAliases: allAliases,
     });
   } catch (error) {
     console.error('Fetch employees failed:', error);
@@ -1239,6 +1254,64 @@ apiRouter.patch('/employees/:id', requireAuth, requirePermission('employees.upda
   } catch (error) {
     console.error('Update employee failed:', error);
     res.status(500).json({ error: 'تعذر تحديث بيانات الموظف' });
+  }
+});
+
+apiRouter.post('/employee-name-aliases', requireAuth, requirePermission('employees.update'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (!requireSystemAdmin(req, res)) return;
+    const sourceName = String(req.body?.sourceName || '').trim();
+    const roleType = String(req.body?.roleType || '');
+    const employeeId = Number(req.body?.employeeId);
+    const normalizedName = normalizeEmployeeAliasName(sourceName);
+    if (!sourceName || !normalizedName || !['weaver', 'assistant'].includes(roleType) || !Number.isInteger(employeeId)) {
+      return res.status(400).json({ error: 'اسم المصدر ونوع العامل والموظف المستهدف مطلوبة' });
+    }
+    const [employee] = await db.select().from(employees).where(eq(employees.id, employeeId));
+    if (!employee || employee.roleType !== roleType) {
+      return res.status(400).json({ error: 'الموظف المستهدف غير موجود أو نوعه لا يطابق نوع الاسم البديل' });
+    }
+    const [exactEmployee] = await db.select().from(employees).where(eq(employees.fullName, sourceName));
+    if (exactEmployee) return res.status(409).json({ error: 'هذا الاسم مسجل بالفعل كاسم موظف؛ لا يحتاج إلى اسم بديل' });
+    const [created] = await db.insert(employeeNameAliases).values({
+      sourceName, normalizedName, roleType, employeeId,
+      createdBy: req.authContext!.uid,
+    }).returning();
+    await writeAuditLog({
+      actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole,
+      action: 'CREATE_EMPLOYEE_NAME_ALIAS', tableName: 'employee_name_aliases', recordId: created.id,
+      summaryAr: 'إضافة اسم بديل ' + sourceName + ' وربطه بالموظف ' + employee.fullName,
+      afterData: { ...created, employeeName: employee.fullName },
+    });
+    res.status(201).json({ ...created, employeeName: employee.fullName });
+  } catch (error) {
+    console.error('Create employee alias failed:', error);
+    const message = error instanceof Error ? error.message : '';
+    res.status(message.includes('duplicate') || message.includes('unique') ? 409 : 500).json({
+      error: message.includes('duplicate') || message.includes('unique') ? 'الاسم البديل مسجل بالفعل لنفس نوع العامل' : 'تعذر حفظ الاسم البديل',
+    });
+  }
+});
+
+apiRouter.delete('/employee-name-aliases/:id', requireAuth, requirePermission('employees.update'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (!requireSystemAdmin(req, res)) return;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'رقم الاسم البديل غير صالح' });
+    const [existing] = await db.select().from(employeeNameAliases).where(eq(employeeNameAliases.id, id));
+    if (!existing) return res.status(404).json({ error: 'الاسم البديل غير موجود' });
+    const [employee] = await db.select().from(employees).where(eq(employees.id, existing.employeeId));
+    await db.delete(employeeNameAliases).where(eq(employeeNameAliases.id, id));
+    await writeAuditLog({
+      actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole,
+      action: 'DELETE_EMPLOYEE_NAME_ALIAS', tableName: 'employee_name_aliases', recordId: id,
+      summaryAr: 'حذف الاسم البديل ' + existing.sourceName + ' للموظف ' + (employee?.fullName || existing.employeeId),
+      beforeData: { ...existing, employeeName: employee?.fullName || '' },
+    });
+    res.json({ success: true, id });
+  } catch (error) {
+    console.error('Delete employee alias failed:', error);
+    res.status(500).json({ error: 'تعذر حذف الاسم البديل' });
   }
 });
 
@@ -2997,17 +3070,12 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         if (match) shiftMap.set(match[1]!, shift);
       }
       const employeeMap = new Map(allEmployees.map((employee) => [employee.fullName.trim(), employee]));
-      // Only administrator-confirmed historical abbreviations; no fuzzy matching.
-      const employeeAliases: Record<string, Record<string, string>> = {
-        weaver: { 'جمال عبدالفتاح': 'جمال محمد إبراهيم عبد الفتاح' },
-        assistant: {
-          'احمد عبدالله': 'احمد عبد الله حسين الجوهري',
-          'رضا حافظ': 'رضا محمد حافظ عبد الجواد',
-          'عبدالسميع': 'عبد السميع احمد محمد',
-          'عبدالجواد': 'عبد الجواد شحاته عبد الحليم',
-          'محمد طارق': 'محمد طارق أبو ساطي',
-        },
-      };
+      // Exact, role-specific aliases explicitly approved and maintained by the system administrator.
+      const savedAliases = await tx.select().from(employeeNameAliases);
+      const employeeAliases = new Map(savedAliases.map((alias) => [
+        alias.roleType + ':' + alias.normalizedName,
+        alias.employeeId,
+      ]));
       const importedIds = new Set(existingSources.map((row) => Number(row.sourceImportRowId)));
       const pending: Array<{ row: typeof rows[number]; machine: typeof allMachines[number]; shift: typeof allShifts[number]; weaverIds: number[]; assistantIds: number[] }> = [];
       const errors: string[] = [];
@@ -3026,12 +3094,14 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         const weaverIds: number[] = [];
         const assistantIds: number[] = [];
         for (const name of weaverNames) {
-          const employee = employeeMap.get(name) || employeeMap.get(employeeAliases.weaver[name] || '');
+          const aliasEmployeeId = employeeAliases.get('weaver:' + normalizeEmployeeAliasName(name));
+          const employee = employeeMap.get(name) || (aliasEmployeeId ? allEmployees.find((candidate) => candidate.id === aliasEmployeeId) : undefined);
           if (!employee || employee.roleType !== 'weaver') errors.push('صف ' + row.rowIndex + ': النساج غير مطابق حرفيًا أو نوعه غير صحيح: ' + name);
           else weaverIds.push(employee.id);
         }
         for (const name of assistantNames) {
-          const employee = employeeMap.get(name) || employeeMap.get(employeeAliases.assistant[name] || '');
+          const aliasEmployeeId = employeeAliases.get('assistant:' + normalizeEmployeeAliasName(name));
+          const employee = employeeMap.get(name) || (aliasEmployeeId ? allEmployees.find((candidate) => candidate.id === aliasEmployeeId) : undefined);
           if (!employee || employee.roleType !== 'assistant') errors.push('صف ' + row.rowIndex + ': المساعد غير مطابق حرفيًا أو نوعه غير صحيح: ' + name);
           else assistantIds.push(employee.id);
         }
