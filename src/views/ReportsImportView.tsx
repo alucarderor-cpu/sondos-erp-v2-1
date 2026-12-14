@@ -496,8 +496,7 @@ export function ReportsImportView() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><h3 className="text-sm font-semibold">مقارنة مساحة كل بند مطلوب بالإنتاج الفعلي</h3><p className="text-[11px] text-slate-500">المساحة المطلوبة من مقاس وكمية الطلبية، والمساحة المنتجة من البنط عند ربط سجل الإنتاج بملف قصة.</p></div>
-            <select aria-label="تصفية حسب العميل" value={orderCustomerFilter} onChange={(e) => setOrderCustomerFilter(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="all">كل العملاء</option>{Array.from(new Map((data?.orderItemPerformance || []).map((row) => [row.customerId, row.customerName])).entries()).map(([id, name]) => <option key={id} value={String(id)}>{name}</option>)}</select><p className="text-[11px] text-slate-500">المساحة المطلوبة من مقاس وكمية الطلبية، والمساحة المنتجة من البنط عند ربط سجل الإنتاج بملف قصة.</p></div>
-            <button type="button" onClick={exportOrderItemWorkbook} className="inline-flex items-center gap-2 px-3 py-2 border rounded-md text-xs"><Download className="w-3.5 h-3.5" />تصدير المقارنة</button>
+            <div className="flex flex-wrap items-center gap-2"><select aria-label="تصفية حسب العميل" value={orderCustomerFilter} onChange={(e) => setOrderCustomerFilter(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="all">كل العملاء</option>{Array.from(new Map((data?.orderItemPerformance || []).map((row) => [row.customerId, row.customerName])).entries()).map(([id, name]) => <option key={id} value={String(id)}>{name}</option>)}</select><button type="button" onClick={exportOrderItemWorkbook} className="inline-flex items-center gap-2 px-3 py-2 border rounded-md text-xs"><Download className="w-3.5 h-3.5" />تصدير المقارنة</button></div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">المساحة المطلوبة</div><strong className="text-lg">{orderItemTotals.target.toFixed(2)} م²</strong></div>
@@ -505,7 +504,7 @@ export function ReportsImportView() {
             <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">المتبقي حسب البنود</div><strong className="text-lg">{orderItemTotals.remaining.toFixed(2)} م²</strong></div>
           </div>
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="overflow-x-auto"><table className="w-full min-w-[1200px] text-right text-xs">
+            <div className="overflow-x-auto"><table className="w-full min-w-[1600px] text-right text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['العميل','الطلبية','التصميم','مسنن الرسم','اللون','المقاس','الكمية','المطلوب م²','المنتج م²','المتبقي م²','نسبة الإنجاز','ربط القصة'].map(x => <th key={x} className="p-3 border-b">{x}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{filteredOrderItemPerformance.map(row => <tr key={row.itemId}>
                 <td className="p-3">{row.customerName}</td><td className="p-3 font-mono">{row.orderNumber}</td><td className="p-3">{row.designCode || row.productName}{row.designName ? ' — ' + row.designName : ''}</td><td className="p-3">{row.drawingGear || '—'}</td><td className="p-3">{row.colors || '—'}</td><td className="p-3">{row.size}</td><td className="p-3">{row.orderedQuantity}</td>
