@@ -2325,26 +2325,86 @@ apiRouter.patch('/inventory/warehouses/:id', requireAuth, requirePermission('inv
 apiRouter.patch('/inventory/materials/:id', requireAuth, requirePermission('inventory.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
-    const [existing] = await db.select().from(rawMaterials).where(eq(rawMaterials.id, id));
-    if (!existing) return res.status(404).json({ error: 'الخامة غير موجودة' });
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'رقم الخامة غير صالح' });
     const { sku, nameAr, category, unit, minStockLevel, warehouseId, unitCost, isActive } = req.body || {};
-    const min = minStockLevel !== undefined ? Number(minStockLevel) : existing.minStockLevel;
-    const cost = unitCost !== undefined ? Number(unitCost) : existing.unitCost;
-    if (!Number.isFinite(min) || min < 0 || !Number.isFinite(cost) || cost < 0) return res.status(400).json({ error: 'الحد الأدنى والتكلفة يجب أن يكونا صفرًا أو أكبر' });
-    const [updated] = await db.update(rawMaterials).set({
-      sku: sku !== undefined ? String(sku).trim() : existing.sku,
-      nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
-      category: category !== undefined ? String(category) : existing.category,
-      unit: unit !== undefined ? String(unit) : existing.unit,
-      minStockLevel: min,
-      warehouseId: warehouseId !== undefined ? Number(warehouseId) : existing.warehouseId,
-      unitCost: cost,
-      isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
-      updatedAt: new Date(),
-    }).where(eq(rawMaterials.id, id)).returning();
-    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'raw_materials', recordId: id, summaryAr: 'تعديل بيانات الخامة ' + updated.nameAr, beforeData: existing, afterData: updated });
-    res.json(updated);
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from raw_materials where id = ${id} for update`);
+      const [existing] = await tx.select().from(rawMaterials).where(eq(rawMaterials.id, id));
+      if (!existing) throw new Error('MATERIAL_NOT_FOUND');
+      const min = minStockLevel !== undefined ? Number(minStockLevel) : Number(existing.minStockLevel);
+      const cost = unitCost !== undefined ? Number(unitCost) : Number(existing.unitCost);
+      const nextWarehouseId = warehouseId !== undefined ? Number(warehouseId) : Number(existing.warehouseId);
+      if (!Number.isFinite(min) || min < 0 || !Number.isFinite(cost) || cost < 0 ||
+        !Number.isInteger(nextWarehouseId) || nextWarehouseId <= 0) throw new Error('INVALID_MATERIAL_FIELDS');
+
+      let transferReference = '';
+      if (nextWarehouseId !== Number(existing.warehouseId)) {
+        const [targetWarehouse] = await tx.select().from(warehouses).where(eq(warehouses.id, nextWarehouseId));
+        if (!targetWarehouse || !targetWarehouse.isActive) throw new Error('TARGET_WAREHOUSE_UNAVAILABLE');
+        const stock = Number(existing.currentStock);
+        if (stock > 0) {
+          transferReference = `RM-XFER-${id}-${Date.now()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+          const txDate = new Date().toISOString().slice(0, 10);
+          const txSuffix = Math.random().toString(36).slice(2, 5).toUpperCase();
+          await tx.insert(inventoryTransactions).values([
+            {
+              txNumber: `TX-${transferReference}-O-${txSuffix}`,
+              warehouseId: Number(existing.warehouseId),
+              materialId: id,
+              txType: 'out',
+              quantity: stock,
+              referenceType: 'warehouse_transfer',
+              referenceId: transferReference,
+              reason: `تحويل رصيد ${existing.nameAr} إلى مخزن ${targetWarehouse.nameAr}`,
+              performedByUid: req.authContext!.uid,
+              txDate,
+            },
+            {
+              txNumber: `TX-${transferReference}-I-${txSuffix}`,
+              warehouseId: nextWarehouseId,
+              materialId: id,
+              txType: 'in',
+              quantity: stock,
+              referenceType: 'warehouse_transfer',
+              referenceId: transferReference,
+              reason: `استلام رصيد ${existing.nameAr} من المخزن السابق`,
+              performedByUid: req.authContext!.uid,
+              txDate,
+            },
+          ]);
+        }
+      }
+
+      const [updated] = await tx.update(rawMaterials).set({
+        sku: sku !== undefined ? String(sku).trim() : existing.sku,
+        nameAr: nameAr !== undefined ? String(nameAr).trim() : existing.nameAr,
+        category: category !== undefined ? String(category) : existing.category,
+        unit: unit !== undefined ? String(unit) : existing.unit,
+        minStockLevel: min,
+        warehouseId: nextWarehouseId,
+        unitCost: cost,
+        isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
+        updatedAt: new Date(),
+      }).where(eq(rawMaterials.id, id)).returning();
+      return { existing, updated: updated!, transferReference };
+    });
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'UPDATE',
+      tableName: 'raw_materials',
+      recordId: id,
+      summaryAr: 'تعديل بيانات الخامة ' + result.updated.nameAr + (result.transferReference ? ' — تحويل رصيد بين المخازن ' + result.transferReference : ''),
+      beforeData: result.existing,
+      afterData: result.updated,
+    });
+    res.json(result.updated);
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'MATERIAL_NOT_FOUND') return res.status(404).json({ error: 'الخامة غير موجودة' });
+    if (message === 'INVALID_MATERIAL_FIELDS') return res.status(400).json({ error: 'راجع الحد الأدنى والتكلفة والمخزن المحدد' });
+    if (message === 'TARGET_WAREHOUSE_UNAVAILABLE') return res.status(400).json({ error: 'المخزن الجديد غير موجود أو غير نشط' });
     console.error('Update raw material failed:', error);
     res.status(500).json({ error: 'تعذر تعديل بيانات الخامة' });
   }
