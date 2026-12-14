@@ -1460,12 +1460,7 @@ apiRouter.get('/production', requireAuth, requirePermission('production.view'), 
       entries: enriched,
       machines: allMachines,
       shifts: allShifts,
-      orders: allOrders.map((o) => ({ ...o, items: allItems.filter((i) => i.orderId === o.id).map((item) => ({
-        ...item,
-        designs: designLinks.filter((link) => link.orderId === o.id && link.orderItemId === item.id)
-          .map((link) => allDesigns.find((design) => design.id === link.designId))
-          .filter((design) => design && design.status === 'active'),
-      })) })),
+      orders: allOrders.map((o) => ({ ...o, items: allItems.filter((i) => i.orderId === o.id) })),
       downtimeReasons: allReasons,
       employees: allEmployees,
       storyFiles: [...new Map(allStories.map((story) => [story.fileName, {
@@ -2151,7 +2146,12 @@ apiRouter.get('/cutting', requireAuth, requirePermission('cutting.view'), async 
 
     res.json({
       entries: enriched,
-      orders: allOrders.map((o) => ({ ...o, items: allItems.filter((i) => i.orderId === o.id) })),
+      orders: allOrders.map((o) => ({ ...o, items: allItems.filter((i) => i.orderId === o.id).map((item) => ({
+        ...item,
+        designs: designLinks.filter((link) => link.orderId === o.id && link.orderItemId === item.id)
+          .map((link) => allDesigns.find((design) => design.id === link.designId))
+          .filter((design) => design && design.status === 'active'),
+      })) })),
       operators: allEmps,
     });
   } catch (error) {
