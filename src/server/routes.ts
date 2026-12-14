@@ -102,17 +102,25 @@ function getSupabaseStorageConfig() {
 
 async function createDesignSignedUrl(storagePath: string): Promise<string> {
   if (!storagePath) return '';
-  const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
-  const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
-  const response = await fetch(supabaseUrl + '/storage/v1/object/sign/design-files/' + encodedPath, {
-    method: 'POST',
-    headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ expiresIn: 3600 }),
-  });
-  if (!response.ok) throw new Error('تعذر إنشاء رابط معاينة آمن لملف التصميم');
-  const data = await response.json() as { signedURL?: string };
-  if (!data.signedURL) return '';
-  return data.signedURL.startsWith('http') ? data.signedURL : supabaseUrl + '/storage/v1' + (data.signedURL.startsWith('/') ? '' : '/') + data.signedURL;
+  try {
+    const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
+    const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
+    const response = await fetch(supabaseUrl + '/storage/v1/object/sign/design-files/' + encodedPath, {
+      method: 'POST',
+      headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expiresIn: 3600 }),
+    });
+    if (!response.ok) {
+      console.warn('Design preview URL unavailable; stored design remains accessible by its storage path.');
+      return '';
+    }
+    const data = await response.json() as { signedURL?: string };
+    if (!data.signedURL) return '';
+    return data.signedURL.startsWith('http') ? data.signedURL : supabaseUrl + '/storage/v1' + (data.signedURL.startsWith('/') ? '' : '/') + data.signedURL;
+  } catch (error) {
+    console.warn('Could not create a signed preview URL for a stored design:', error);
+    return '';
+  }
 }
 
 async function createDesignSignedUpload(fileName: string, mimeType: string): Promise<{ storagePath: string; signedUrl: string }> {
