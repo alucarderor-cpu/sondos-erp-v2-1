@@ -343,7 +343,7 @@ export function MachinesShiftsView() {
 interface EmployeesPayload {
   employees: Array<{ id: number; code: string; fullName: string; roleType: string; phone: string; isActive: boolean; notes: string }>;
   employeeNameAliases: Array<{ id: number; sourceName: string; normalizedName: string; roleType: string; employeeId: number; employeeName: string; createdAt: string; createdBy: string }>;
-  shifts: Array<{ id: number; nameAr: string; durationHours: number }>;
+  shifts: Array<{ id: number; nameAr: string; durationHours: number; isActive: boolean }>;
   machines: Array<{ id: number; machineNumber: string; status: string }>;
   holidays: Array<{ id: number; holidayDate: string; nameAr: string; substituteDate: string | null; notes: string; isActive: boolean }>;
   attendance: Array<{
@@ -732,9 +732,10 @@ export function EmployeesAttendanceView() {
               </div>
               <div>
                 <label className="block text-slate-600 dark:text-slate-400 mb-1">الوردية</label>
-                <select value={attShiftId} onChange={(e) => setAttShiftId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
-                  {data.shifts.map((s) => (
-                    <option key={s.id} value={s.id}>{s.nameAr}</option>
+                <select required value={attShiftId} onChange={(e) => { const nextId = e.target.value; setAttShiftId(nextId); const selectedShift = data.shifts.find((s) => String(s.id) === nextId); if (selectedShift) setAttRegular(Number(selectedShift.durationHours)); }} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
+                  <option value="">اختر الوردية</option>
+                  {data.shifts.filter((s) => s.isActive).map((s) => (
+                    <option key={s.id} value={s.id}>{s.nameAr} · {s.durationHours} ساعات</option>
                   ))}
                 </select>
               </div>
