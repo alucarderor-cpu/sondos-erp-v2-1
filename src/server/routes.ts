@@ -2395,12 +2395,13 @@ apiRouter.get('/inventory/finished-goods', requireAuth, requirePermission('inven
     const wh = new Map(whs.map(x => [x.id, x.nameAr]));
     const dm = new Map(ds.map(x => [Number(x.id), x]));
     const cm = new Map(cs.map(x => [x.id, x.nameAr]));
+    const lotNumbers = new Map(lots.map(x => [Number(x.id), x.lotNumber]));
     res.json({
       warehouses: whs.filter(x => x.isActive),
       designs: ds.map(x => ({ id: Number(x.id), designCode: x.designCode, nameAr: x.nameAr, linkedCustomerId: x.linkedCustomerId, colors: x.colors, sizeOptions: x.sizeOptions })),
       customers: cs.filter(x => x.isActive),
       lots: lots.map(x => ({ ...x, designCode: x.designId ? dm.get(Number(x.designId))?.designCode || '' : '', designName: x.designId ? dm.get(Number(x.designId))?.nameAr || '' : '', customerName: x.customerId ? cm.get(x.customerId) || '' : 'غير مخصص', warehouseName: wh.get(x.warehouseId) || '' })),
-      transactions: txs,
+      transactions: txs.map(x => ({ ...x, lotNumber: lotNumbers.get(Number(x.lotId)) || '' })),
     });
   } catch (error) { console.error(error); res.status(500).json({ error: 'تعذر جلب مخزون السجاد والرول' }); }
 });
@@ -2439,6 +2440,7 @@ apiRouter.post('/inventory/finished-goods/:id/transactions', requireAuth, requir
     const lotId = Number(req.params.id), b = req.body || {}, type = String(b.txType || ''), qty = Number(b.quantity);
     if (!['in','out','adjustment'].includes(type) || !Number.isInteger(qty) || qty <= 0) return res.status(400).json({ error: 'نوع الحركة والكمية الصحيحة مطلوبان' });
     const result = await db.transaction(async tx => {
+      await tx.execute(sql`select id from finished_goods_lots where id = ${lotId} for update`);
       const [lot] = await tx.select().from(finishedGoodsLots).where(eq(finishedGoodsLots.id, lotId));
       if (!lot || !lot.isActive) throw new Error('LOT_NOT_FOUND');
       const next = type === 'in' ? lot.quantity + qty : type === 'out' ? lot.quantity - qty : qty;
@@ -2464,9 +2466,11 @@ apiRouter.post('/inventory/finished-goods/:id/transfer', requireAuth, requirePer
     const sourceId=Number(req.params.id), targetId=Number(req.body?.targetWarehouseId), qty=Number(req.body?.quantity);
     if(!targetId || !Number.isInteger(qty) || qty<=0) return res.status(400).json({error:'المخزن المستلم والكمية مطلوبان'});
     const result=await db.transaction(async tx=>{
+      await tx.execute(sql`select id from finished_goods_lots where id = ${sourceId} for update`);
       const [source]=await tx.select().from(finishedGoodsLots).where(eq(finishedGoodsLots.id,sourceId));
       if(!source || !source.isActive) throw new Error('LOT_NOT_FOUND');
       if(source.quantity<qty) throw new Error('INSUFFICIENT_STOCK');
+      if(source.warehouseId===targetId) throw new Error('SAME_WAREHOUSE');
       const [warehouse]=await tx.select().from(warehouses).where(eq(warehouses.id,targetId));
       if(!warehouse || !warehouse.isActive) throw new Error('WAREHOUSE_NOT_FOUND');
       const [updated]=await tx.update(finishedGoodsLots).set({quantity:source.quantity-qty,updatedAt:new Date()}).where(eq(finishedGoodsLots.id,sourceId)).returning();
@@ -2483,11 +2487,13 @@ apiRouter.post('/inventory/finished-goods/:id/transfer', requireAuth, requirePer
       ]);
       return {source:updated!,target:target!};
     });
+    await writeAuditLog({ actorUid:req.authContext!.uid, actorEmail:req.authContext!.email, actorRole:req.authContext!.actualRole, action:'FINISHED_GOODS_TRANSFER', tableName:'finished_goods_lots', recordId:result.source.id, summaryAr:'تحويل مخزون '+result.source.lotNumber+' إلى '+result.target.lotNumber, afterData:result });
     res.status(201).json(result);
   } catch(error) {
     const msg=error instanceof Error?error.message:'';
     if(msg==='LOT_NOT_FOUND') return res.status(404).json({error:'دفعة المخزون غير موجودة'});
     if(msg==='INSUFFICIENT_STOCK') return res.status(400).json({error:'الرصيد الحالي لا يكفي للتحويل'});
+    if(msg==='SAME_WAREHOUSE') return res.status(400).json({error:'اختر مخزنًا مختلفًا عن المخزن الحالي'});
     if(msg==='WAREHOUSE_NOT_FOUND') return res.status(404).json({error:'المخزن المستلم غير موجود'});
     console.error(error); res.status(500).json({error:'تعذر تحويل المخزون'});
   }
