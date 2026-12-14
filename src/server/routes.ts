@@ -518,14 +518,17 @@ apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'),
       nextMimeType = String(mimeType);
     }
     const nextCustomerId = linkedCustomerId !== undefined ? (linkedCustomerId ? Number(linkedCustomerId) : null) : existing.linkedCustomerId;
+    const linkedOrderCustomers = await db.select({ customerId: orders.customerId }).from(orderDesigns)
+      .innerJoin(orders, eq(orderDesigns.orderId, orders.id)).where(eq(orderDesigns.designId, id));
     if (nextCustomerId) {
+      if (!Number.isInteger(nextCustomerId) || nextCustomerId <= 0) return res.status(400).json({ error: 'العميل المحدد للتصميم غير صالح' });
       const [customer] = await db.select({ id: customers.id }).from(customers).where(eq(customers.id, nextCustomerId));
       if (!customer) return res.status(400).json({ error: 'العميل المحدد للتصميم غير موجود' });
-      const linkedOrderCustomers = await db.select({ customerId: orders.customerId }).from(orderDesigns)
-        .innerJoin(orders, eq(orderDesigns.orderId, orders.id)).where(eq(orderDesigns.designId, id));
       if (linkedOrderCustomers.some((link: { customerId: number }) => Number(link.customerId) !== nextCustomerId)) {
         return res.status(409).json({ error: 'لا يمكن تغيير عميل التصميم بعد ربطه بطلبية لعميل آخر.' });
       }
+    } else if (linkedCustomerId !== undefined && linkedOrderCustomers.length > 0) {
+      return res.status(409).json({ error: 'لا يمكن إلغاء ربط التصميم بعميل بعد استخدامه في طلبية؛ احتفظ بملكية التصميم التاريخية.' });
     }
     const [updated] = await db.update(designs).set({
       designCode: designCode !== undefined ? String(designCode).trim() : existing.designCode,
