@@ -590,10 +590,11 @@ apiRouter.post('/orders', requireAuth, requirePermission('orders.create'), async
     }
     const invalidQuantityItem = items.find((item: Record<string, unknown>) => {
       const quantity = Number(item.orderedQty);
-      return !Number.isInteger(quantity) || quantity <= 0 || quantity % 2 !== 0;
+      const isRoll = /رول|roll/i.test(String(item.carpetType || '') + ' ' + String(item.unit || ''));
+      return !Number.isInteger(quantity) || quantity <= 0 || (!isRoll && quantity % 2 !== 0);
     });
     if (invalidQuantityItem) {
-      return res.status(400).json({ error: 'كمية كل مقاس ولون يجب أن تكون عددًا صحيحًا موجبًا وزوجيًا (2، 4، 6...)' });
+      return res.status(400).json({ error: 'كمية السجاد يجب أن تكون عددًا صحيحًا موجبًا وزوجيًا، أما الرول فيقبل أي عدد صحيح موجب' });
     }
     const created = await db.transaction(async (tx) => {
       const [customer] = await tx.select({ id: customers.id, code: customers.code }).from(customers).where(eq(customers.id, Number(customerId))).limit(1);
@@ -702,11 +703,14 @@ apiRouter.patch('/orders/:id/items/:itemId', requireAuth, requirePermission('ord
     const density = densityPicks !== undefined ? Number(densityPicks) : existing.densityPicks;
     const factor = customFormulaFactor !== undefined ? Number(customFormulaFactor) : existing.customFormulaFactor;
     const quantity = orderedQty !== undefined ? Number(orderedQty) : existing.orderedQty;
+    const nextCarpetType = carpetType !== undefined ? String(carpetType) : existing.carpetType;
+    const nextUnit = unit !== undefined ? String(unit) : existing.unit;
+    const isRoll = /رول|roll/i.test(String(nextCarpetType || '') + ' ' + String(nextUnit || ''));
     if (![width, length, density, factor, quantity].every(Number.isFinite) || width <= 0 || length <= 0 || density <= 0 || factor <= 0 || quantity <= 0) {
       return res.status(400).json({ error: 'راجع المقاس والكثافة والمعامل والكمية؛ يجب أن تكون قيمًا أكبر من صفر' });
     }
-    if (!Number.isInteger(quantity) || quantity % 2 !== 0) {
-      return res.status(400).json({ error: 'كمية كل مقاس ولون يجب أن تكون عددًا صحيحًا موجبًا وزوجيًا (2، 4، 6...)' });
+    if (!Number.isInteger(quantity) || (!isRoll && quantity % 2 !== 0)) {
+      return res.status(400).json({ error: 'كمية السجاد يجب أن تكون عددًا صحيحًا موجبًا وزوجيًا، أما الرول فيقبل أي عدد صحيح موجب' });
     }
     const buntPerUnit = computeBuntPerUnit(width, length, density, factor);
     const updated = await db.transaction(async (tx) => {
