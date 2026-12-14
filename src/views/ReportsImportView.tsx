@@ -202,7 +202,7 @@ export function ReportsImportView() {
     return { from: iso(start), to: iso(end) };
   })();
   const periodRows = (data?.dailySummary || []).filter((row) => row.date >= periodBounds.from && row.date <= periodBounds.to);
-  const periodTotals = periodRows.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, quantity: acc.quantity + row.totalQuantity, bunt: acc.bunt + row.totalBunt, squareMeters: acc.squareMeters + row.totalSquareMeters }), { entries: 0, quantity: 0, bunt: 0, squareMeters: 0 });
+  const periodTotals = periodRows.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, quantity: acc.quantity + row.totalQuantity, squareMeters: acc.squareMeters + row.totalSquareMeters }), { entries: 0, quantity: 0, squareMeters: 0 });
   const periodName = reportPeriod === 'day' ? 'اليومي' : reportPeriod === 'week' ? 'الأسبوعي' : reportPeriod === 'month' ? 'الشهري' : 'السنوي';
   const inPeriod = (date: string) => date >= periodBounds.from && date <= periodBounds.to;
   const periodOrders = (data?.orderDailySummary || []).filter((row) => inPeriod(row.date));
@@ -258,8 +258,7 @@ export function ReportsImportView() {
     'تقرير الإنتاج ' + periodName,
     'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to,
     [
-      { label: 'إجمالي الإنتاج', value: String(periodTotals.quantity) },
-      { label: 'إجمالي البنط', value: String(periodTotals.bunt) },
+      { label: 'إجمالي الإنتاج (بنط)', value: String(periodTotals.quantity) },
       { label: 'إجمالي المساحة م²', value: periodTotals.squareMeters.toFixed(2) },
       { label: 'عدد سجلات الإنتاج', value: String(periodTotals.entries) },
       ...periodRows.map(row => ({ label: row.date, value: 'سجلات: ' + row.entriesCount + ' · إنتاج: ' + row.totalQuantity + ' · بنط: ' + row.totalBunt + ' · مساحة: ' + row.totalSquareMeters.toFixed(2) })),
@@ -270,8 +269,7 @@ export function ReportsImportView() {
     'تقرير الإنتاج ' + periodName, 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to,
     [
       { name: 'ملخص الفترة', rows: [
-        { 'المؤشر': 'إجمالي الإنتاج', 'القيمة': periodTotals.quantity },
-        { 'المؤشر': 'إجمالي البنط', 'القيمة': periodTotals.bunt },
+        { 'المؤشر': 'إجمالي الإنتاج (بنط)', 'القيمة': periodTotals.quantity },
         { 'المؤشر': 'إجمالي المساحة م²', 'القيمة': periodTotals.squareMeters },
         { 'المؤشر': 'عدد سجلات الإنتاج', 'القيمة': periodTotals.entries },
         { 'المؤشر': 'عدد الطلبيات', 'القيمة': periodOrderTotals.count },
