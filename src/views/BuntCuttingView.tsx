@@ -268,7 +268,7 @@ interface CuttingPayload {
     status: string;
     notes: string;
   }>;
-  orders: Array<{ id: number; orderNumber: string; items: Array<{ id: number; productName: string; unit: string; carpetType?: string; widthCm?: number; lengthCm?: number }> }>;
+  orders: Array<{ id: number; orderNumber: string; items: Array<{ id: number; productName: string; unit: string; carpetType?: string; widthCm?: number; lengthCm?: number; designs?: Array<{ id: number; designCode: string; nameAr: string; colors: string; linkedCustomerId: number | null; status: string }> }> }>;
   operators: Array<{ id: number; fullName: string; roleType: string }>;
 }
 
@@ -341,6 +341,7 @@ export function CuttingView() {
   const [savingCut, setSavingCut] = useState(false);
   const [receivingCutId, setReceivingCutId] = useState<number | null>(null);
   const [receiveRollLengthM, setReceiveRollLengthM] = useState('');
+  const [receiveDesignId, setReceiveDesignId] = useState('');
 
   const load = async () => {
     try {
@@ -523,10 +524,14 @@ export function CuttingView() {
       setError(null);
       await apiFetch('/api/inventory/finished-goods/from-cutting/' + id, {
         method: 'POST',
-        body: JSON.stringify(isRoll ? { rollLengthM: Number(receiveRollLengthM) } : {}),
+        body: JSON.stringify({
+          ...(isRoll ? { rollLengthM: Number(receiveRollLengthM) } : {}),
+          ...(receiveDesignId ? { designId: Number(receiveDesignId) } : {}),
+        }),
       });
       setReceivingCutId(null);
       setReceiveRollLengthM('');
+      setReceiveDesignId('');
       setNotice('تم استلام ناتج القص في مخزن المنتج التام وتسجيل حركة المخزون.');
       await load();
     } catch (err) {
@@ -649,7 +654,11 @@ export function CuttingView() {
                   <td className="p-3 font-mono">{entry.cuttingNumber}</td><td className="p-3">{entry.cuttingDate}</td><td className="p-3">{entry.orderNumber}</td><td className="p-3">{entry.productName}</td><td className="p-3">{entry.operatorName || '—'}</td><td className="p-3 font-semibold">{entry.cutQuantity} {entry.unit}</td><td className="p-3">{entry.wasteQuantity}</td><td className="p-3">{entry.status === 'completed' ? 'مكتمل' : entry.status === 'reversed' ? 'معكوس' : 'مسجل'}</td>
                   <td className="p-3">
                     {alreadyReceived ? <span className="text-emerald-700 dark:text-emerald-400 font-semibold">تم الاستلام</span> : entry.status === 'completed' && hasPermission('inventory.create') ? (
-                      receivingCutId === entry.id ? <div className="flex items-center gap-2">{isRoll && <input type="number" min="0.01" step="0.01" placeholder="طول الرول م" value={receiveRollLengthM} onChange={e => setReceiveRollLengthM(e.target.value)} className="w-24 p-1.5 border rounded bg-transparent"/>}<button type="button" onClick={() => receiveCutting(entry.id, isRoll)} className="px-2 py-1 bg-emerald-700 text-white rounded">تأكيد الاستلام</button><button type="button" onClick={() => { setReceivingCutId(null); setReceiveRollLengthM(''); }} className="px-2 py-1 border rounded">إلغاء</button></div> : <button type="button" onClick={() => { setReceivingCutId(entry.id); setReceiveRollLengthM(''); }} className="px-2.5 py-1 bg-emerald-700 text-white rounded">استلام للمخزن</button>
+                      receivingCutId === entry.id ? <div className="flex flex-col gap-2 min-w-48">
+                        {isRoll && <input type="number" min="0.01" step="0.01" placeholder="طول الرول بالمتر" value={receiveRollLengthM} onChange={e => setReceiveRollLengthM(e.target.value)} className="w-full p-1.5 border rounded bg-transparent"/>}
+                        {(item?.designs?.length || 0) > 0 && <select value={receiveDesignId} onChange={e => setReceiveDesignId(e.target.value)} className="w-full p-1.5 border rounded bg-transparent"><option value="">اختر التصميم</option>{item!.designs!.map(d => <option key={d.id} value={d.id}>{d.designCode} · {d.nameAr}</option>)}</select>}
+                        <div className="flex items-center gap-2"><button type="button" disabled={(item?.designs?.length || 0) > 1 && !receiveDesignId} onClick={() => receiveCutting(entry.id, isRoll)} className="px-2 py-1 bg-emerald-700 disabled:opacity-50 text-white rounded">تأكيد الاستلام</button><button type="button" onClick={() => { setReceivingCutId(null); setReceiveRollLengthM(''); setReceiveDesignId(''); }} className="px-2 py-1 border rounded">إلغاء</button></div>
+                      </div> : <button type="button" onClick={() => { setReceivingCutId(entry.id); setReceiveRollLengthM(''); setReceiveDesignId(''); }} className="px-2.5 py-1 bg-emerald-700 text-white rounded">استلام للمخزن</button>
                     ) : <span className="text-slate-400">غير متاح</span>}
                   </td>
                 </tr>;
