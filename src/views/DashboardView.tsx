@@ -13,9 +13,10 @@ interface DashboardData {
     duplicateFlaggedCount: number;
     activeOrdersCount: number;
     lowStockCount: number;
+    overdueOrdersCount: number;
   };
   latestProductionDay: { date: string; entriesCount: number; totalQuantity: number; machineCount: number; totalDowntimeMinutes: number };
-  latestOrders: Array<{ id: number; orderNumber: string; customerName: string; orderDate: string; status: string; items: Array<{ productName: string; orderedQty: number; unit: string; colors: string }> }>;
+  latestOrders: Array<{ id: number; orderNumber: string; customerName: string; orderDate: string; dueDate: string; status: string; items: Array<{ productName: string; orderedQty: number; unit: string; colors: string }> }>;
   productionTrend: Array<{ date: string; quantity: number }>;
   machines: Array<{ id: number; machineNumber: string; nameAr: string; status: string; model: string }>;
   shifts: Array<{ id: number; nameAr: string; durationHours: number; targetBunt: number; startTime: string; endTime: string }>;
@@ -23,13 +24,16 @@ interface DashboardData {
   lowStockMaterials: Array<{ id: number; sku: string; nameAr: string; currentStock: number; minStockLevel: number; unit: string }>;
   recentAudit: Array<{ id: number; actorEmail: string; action: string; summaryAr: string; createdAt: string }>;
   dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number }>;
+  overdueOrders: Array<{ id: number; orderNumber: string; customerName: string; dueDate: string; status: string }>;
 }
 
 export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => void }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [period, setPeriod] = useState<'7d' | '30d' | 'month' | 'year'>('7d');
+  const [period, setPeriod] = useState<'day' | 'yesterday' | '7d' | '30d' | 'month' | 'year' | 'custom'>('7d');
+  const [customFrom, setCustomFrom] = useState(new Date().toLocaleDateString('en-CA'));
+  const [customTo, setCustomTo] = useState(new Date().toLocaleDateString('en-CA'));
 
   const load = async () => {
     try {
@@ -56,12 +60,16 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
   const anchorDate = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
   const anchor = new Date(anchorDate + 'T00:00:00');
   const periodStart = new Date(anchor);
-  if (period === '7d') periodStart.setDate(anchor.getDate() - 6);
-  else if (period === '30d') periodStart.setDate(anchor.getDate() - 29);
-  else if (period === 'month') periodStart.setDate(1);
-  else periodStart.setMonth(0, 1);
-  const periodFrom = periodStart.getFullYear() + '-' + String(periodStart.getMonth() + 1).padStart(2, '0') + '-' + String(periodStart.getDate()).padStart(2, '0');
-  const periodRows = data.dailySummary.filter((row) => row.date >= periodFrom && row.date <= anchorDate);
+  let periodFrom = anchorDate;
+  let periodTo = anchorDate;
+  if (period === 'yesterday') { periodStart.setDate(anchor.getDate() - 1); periodFrom = periodStart.getFullYear() + '-' + String(periodStart.getMonth() + 1).padStart(2, '0') + '-' + String(periodStart.getDate()).padStart(2, '0'); periodTo = periodFrom; }
+  else if (period === '7d') { periodStart.setDate(anchor.getDate() - 6); periodFrom = periodStart.getFullYear() + '-' + String(periodStart.getMonth() + 1).padStart(2, '0') + '-' + String(periodStart.getDate()).padStart(2, '0'); }
+  else if (period === '30d') { periodStart.setDate(anchor.getDate() - 29); periodFrom = periodStart.getFullYear() + '-' + String(periodStart.getMonth() + 1).padStart(2, '0') + '-' + String(periodStart.getDate()).padStart(2, '0'); }
+  else if (period === 'month') { periodStart.setDate(1); periodFrom = periodStart.getFullYear() + '-' + String(periodStart.getMonth() + 1).padStart(2, '0') + '-01'; }
+  else if (period === 'year') { periodStart.setMonth(0, 1); periodFrom = periodStart.getFullYear() + '-01-01'; }
+  else if (period === 'custom') { periodFrom = customFrom; periodTo = customTo; }
+  const validPeriod = periodFrom <= periodTo;
+  const periodRows = validPeriod ? data.dailySummary.filter((row) => row.date >= periodFrom && row.date <= periodTo) : [];
   const periodTotals = periodRows.reduce((sum, row) => ({
     quantity: sum.quantity + row.totalQuantity,
     approved: sum.approved + row.approvedQuantity,
@@ -79,7 +87,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
     return periodRows.slice(-31).map((row) => ({ date: row.date, quantity: row.totalQuantity }));
   })();
   const chartMax = Math.max(1, ...chartRows.map((row) => row.quantity));
-  const periodLabel = period === '7d' ? 'آخر 7 أيام' : period === '30d' ? 'آخر 30 يومًا' : period === 'month' ? 'الشهر' : 'السنة';
+  const periodLabel = period === 'day' ? 'اليوم' : period === 'yesterday' ? 'أمس' : period === '7d' ? 'آخر 7 أيام' : period === '30d' ? 'آخر 30 يومًا' : period === 'month' ? 'هذا الشهر' : period === 'year' ? 'هذه السنة' : 'فترة مخصصة';
 
   return (
     <div className="space-y-6">
@@ -89,8 +97,9 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
         action={
           <div className="flex flex-wrap items-center gap-2">
           <select aria-label="فترة لوحة التحكم" value={period} onChange={(e) => setPeriod(e.target.value as typeof period)} className="px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg">
-            <option value="7d">آخر 7 أيام</option><option value="30d">آخر 30 يومًا</option><option value="month">هذا الشهر</option><option value="year">هذه السنة</option>
+            <option value="day">اليوم</option><option value="yesterday">أمس</option><option value="7d">آخر 7 أيام</option><option value="30d">آخر 30 يومًا</option><option value="month">هذا الشهر</option><option value="year">هذه السنة</option><option value="custom">فترة مخصصة</option>
           </select>
+          {period === 'custom' && <><input aria-label="من تاريخ" type="date" value={customFrom} max={customTo} onChange={(e) => setCustomFrom(e.target.value)} className="px-2 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg"/><input aria-label="إلى تاريخ" type="date" value={customTo} min={customFrom} onChange={(e) => setCustomTo(e.target.value)} className="px-2 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg"/></>}
           <button
             type="button"
             onClick={load}
@@ -102,6 +111,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
         }
       />
 
+      {!validPeriod && <div className="text-xs text-red-700 dark:text-red-400">تاريخ البداية يجب أن يكون قبل تاريخ النهاية.</div>}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiTile
           label={'إنتاج الفترة — ' + periodLabel + ' (بنط)'}
@@ -128,6 +138,17 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
           tone={kpis.pendingApprovalCount > 0 || kpis.lowStockCount > 0 ? 'warning' : 'success'}
         />
       </div>
+
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+        <div className="flex items-center justify-between gap-3 mb-3"><div><h2 className="text-sm font-semibold">التنبيهات التي تحتاج متابعة</h2><p className="text-[11px] text-slate-500 mt-1">حالات تشغيلية مستخرجة من سجلات النظام الحالية</p></div><span className="text-xs font-semibold text-amber-700 dark:text-amber-400">{kpis.pendingApprovalCount + kpis.duplicateFlaggedCount + kpis.lowStockCount + kpis.overdueOrdersCount} حالة</span></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <button type="button" onClick={() => onNavigate('production')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-amber-400"><p className="text-[11px] text-slate-500">إنتاج بانتظار الاعتماد</p><p className="text-xl font-bold mt-1">{kpis.pendingApprovalCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">فتح سجل الإنتاج ←</p></button>
+          <button type="button" onClick={() => onNavigate('production')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-amber-400"><p className="text-[11px] text-slate-500">سجلات مرشحة للتكرار</p><p className="text-xl font-bold mt-1">{kpis.duplicateFlaggedCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">مراجعة السجلات ←</p></button>
+          <button type="button" onClick={() => onNavigate('inventory')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-red-400"><p className="text-[11px] text-slate-500">خامات عند حد الأمان أو أقل</p><p className="text-xl font-bold mt-1">{kpis.lowStockCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">فتح المخزون ←</p></button>
+          <button type="button" onClick={() => onNavigate('orders')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-red-400"><p className="text-[11px] text-slate-500">طلبيات متأخرة</p><p className="text-xl font-bold mt-1">{kpis.overdueOrdersCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">فتح الطلبيات ←</p></button>
+        </div>
+        {data.overdueOrders.length > 0 && <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3"><p className="text-xs font-semibold mb-2">الطلبيات المتأخرة للمتابعة</p><div className="space-y-2">{data.overdueOrders.map((order) => <div key={order.id} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="font-semibold">{order.orderNumber} · {order.customerName}</span><span className="text-red-700 dark:text-red-400">موعد التسليم: {order.dueDate}</span></div>)}</div></div>}
+      </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
