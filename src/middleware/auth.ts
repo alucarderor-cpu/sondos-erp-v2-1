@@ -144,6 +144,8 @@ async function syncUserProfileAndRole(decoded: DecodedIdToken, previewHeader?: s
       .where(eq(userPermissionOverrides.profileId, profile.id));
     const effectiveSet = new Set(effectivePerms);
     for (const override of overrides) {
+      // User-management is a system-administrator capability and must never be delegated.
+      if (override.code === 'users.manage') continue;
       if (override.effect === 'allow') effectiveSet.add(override.code);
       else if (override.effect === 'deny') effectiveSet.delete(override.code);
     }
@@ -205,6 +207,12 @@ export const requirePermission = (permissionCode: string) => {
     const ctx = req.authContext;
     if (!ctx) {
       return res.status(401).json({ error: 'غير مصرح' });
+    }
+    if (permissionCode === 'users.manage' && ctx.actualRole !== 'admin') {
+      return res.status(403).json({
+        error: 'إدارة المستخدمين والأدوار والصلاحيات متاحة لمدير النظام فقط',
+        requiredPermission: permissionCode,
+      });
     }
     if (!ctx.permissions.includes(permissionCode)) {
       return res.status(403).json({
