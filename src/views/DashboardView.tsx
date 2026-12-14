@@ -7,6 +7,8 @@ interface DashboardData {
     totalProduced: number;
     totalApprovedBunt: number;
     activeMachinesCount: number;
+    inactiveMachinesCount: number;
+    maintenanceMachinesCount: number;
     totalMachinesCount: number;
     pendingApprovalCount: number;
     approvedProdCount: number;
@@ -137,9 +139,16 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
         <KpiTile
           label="الماكينات النشطة"
           value={`${kpis.activeMachinesCount} / ${kpis.totalMachinesCount}`}
-          meta="الحالة حسب بيانات تعريف الماكينات"
+          meta={`متوقفة: ${kpis.inactiveMachinesCount} · صيانة: ${kpis.maintenanceMachinesCount}`}
           tone="default"
           onClick={() => onNavigate('machines')}
+        />
+        <KpiTile
+          label="الطلبيات قيد التنفيذ"
+          value={kpis.activeOrdersCount.toLocaleString('en-US')}
+          meta={`منها ${kpis.overdueOrdersCount} طلبية متأخرة عن موعد التسليم`}
+          tone={kpis.overdueOrdersCount > 0 ? 'warning' : 'default'}
+          onClick={() => onNavigate('orders')}
         />
         <KpiTile
           label="سجلات بانتظار الاعتماد والمراجعة"
