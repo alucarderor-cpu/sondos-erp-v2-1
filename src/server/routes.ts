@@ -283,15 +283,17 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
     ]);
 
     const nonReversedProd = allProd.filter((p) => p.status !== 'reversed');
-    const totalProduced = nonReversedProd.reduce((sum, p) => sum + Number(p.quantityProduced || 0), 0);
+    const reportableProd = nonReversedProd.filter((p) => p.status === 'approved' || Boolean(p.sourceImportRowId));
+    const totalProduced = reportableProd.reduce((sum, p) => sum + Number(p.quantityProduced || 0), 0);
     const approvedProdCount = nonReversedProd.filter((p) => p.status === 'approved').length;
     const pendingApprovalCount = nonReversedProd.filter((p) => p.status === 'ready_for_approval').length;
     const duplicateFlaggedCount = nonReversedProd.filter((p) => p.isDuplicateCandidate).length;
-    const totalApprovedBunt = nonReversedProd
+    const totalApprovedBunt = reportableProd
       .filter((entry) => entry.status === 'approved')
       .reduce((sum, entry) => sum + Number(entry.quantityProduced || 0), 0);
     const lowStockMaterials = allMaterials.filter((m) => m.isActive && Number(m.currentStock) <= Number(m.minStockLevel));
-    const todayInEgypt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const todayParts = new Intl.DateTimeFormat('en', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    const todayInEgypt = todayParts.find((part) => part.type === 'year')!.value + '-' + todayParts.find((part) => part.type === 'month')!.value + '-' + todayParts.find((part) => part.type === 'day')!.value;
     const overdueOrders = allOrders
       .filter((order) => !['delivered', 'cancelled'].includes(order.status) && Boolean(order.dueDate) && String(order.dueDate) < todayInEgypt)
       .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))
@@ -299,10 +301,10 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
       .map((order) => ({ ...order, customerName: allCustomers.find((customer) => customer.id === order.customerId)?.nameAr ?? 'عميل غير معروف' }));
     const overdueOrdersCount = allOrders.filter((order) => !['delivered', 'cancelled'].includes(order.status) && Boolean(order.dueDate) && String(order.dueDate) < todayInEgypt).length;
     const activeMachines = allMachines.filter((m) => m.status === 'active');
-    const latestProductionDate = nonReversedProd.reduce((latest, p) => p.productionDate > latest ? p.productionDate : latest, '');
-    const latestDayEntries = latestProductionDate ? nonReversedProd.filter((p) => p.productionDate === latestProductionDate) : [];
+    const latestProductionDate = reportableProd.reduce((latest, p) => p.productionDate > latest ? p.productionDate : latest, '');
+    const latestDayEntries = latestProductionDate ? reportableProd.filter((p) => p.productionDate === latestProductionDate) : [];
     const productionByDate = new Map<string, { date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number }>();
-    for (const entry of nonReversedProd) {
+    for (const entry of reportableProd) {
       const current = productionByDate.get(entry.productionDate) ?? { date: entry.productionDate, entriesCount: 0, totalQuantity: 0, approvedQuantity: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
@@ -3399,7 +3401,8 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const order = orderMap.get(item.orderId);
       const link = allOrderDesigns.find((row) => row.orderItemId === item.id) || allOrderDesigns.find((row) => row.orderId === item.orderId && !row.orderItemId);
       const design = link ? designMap.get(link.designId) : undefined;
-      const productionRows = activeProd.filter((entry) => entry.orderItemId === item.id);
+      const linkedStoryNames = new Set(allStories.filter((story) => story.orderItemId === item.id).map((story) => story.fileName));
+      const productionRows = activeProd.filter((entry) => entry.orderItemId === item.id || (!entry.orderItemId && Boolean(entry.storyFileName) && linkedStoryNames.has(entry.storyFileName)));
       const actualBunt = productionRows.reduce((sum, entry) => sum + Number(entry.quantityProduced || 0), 0);
       const actualSquareMeters = productionRows.reduce((sum, entry) => sum + Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0), 0);
       const targetSquareMeters = (Number(item.widthCm || 0) * Number(item.lengthCm || 0) / 10000) * Number(item.orderedQty || 0);
@@ -3458,7 +3461,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     for (const entry of activeProd) {
       const machineNumber = machineNames.get(entry.machineId) ?? '';
       const key = entry.productionDate + '|' + entry.machineId;
-      const current = machineDaily.get(key) ?? { date: entry.productionDate, machineNumber, entriesCount: 0, totalQuantity: 0, totalSquareMeters: 0, operatingHours: 0, downtimeMinutes: 0 };
+      const current = machineDaily.get(key) ?? { date: entry.productionDate, machineId: entry.machineId, machineNumber, entriesCount: 0, totalQuantity: 0, totalSquareMeters: 0, operatingHours: 0, downtimeMinutes: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
       current.totalSquareMeters += Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0);
@@ -3472,7 +3475,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     for (const entry of activeProd) {
       const key = entry.productionDate + '|' + entry.shiftId;
       const shift = allShifts.find((item) => item.id === entry.shiftId);
-      const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftName: shiftNames.get(entry.shiftId) ?? '', durationHours: Number(shift?.durationHours || 0), targetBunt: Number(shift?.targetBunt || 0), entriesCount: 0, totalQuantity: 0, totalBunt: 0, totalSquareMeters: 0 };
+      const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftId: entry.shiftId, shiftName: shiftNames.get(entry.shiftId) ?? '', durationHours: Number(shift?.durationHours || 0), targetBunt: Number(shift?.targetBunt || 0), entriesCount: 0, totalQuantity: 0, totalBunt: 0, totalSquareMeters: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
       current.totalBunt += Number(entry.quantityProduced || 0);
