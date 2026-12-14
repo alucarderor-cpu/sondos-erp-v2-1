@@ -169,8 +169,8 @@ export function UsersRolesView() {
               const inherited=baseIds.has(permission.id);
               const current=override?.effect || 'inherit';
               return <div key={permission.id} className="flex items-center justify-between gap-3 p-2.5 rounded-md border border-slate-200 dark:border-slate-800">
-                <div className="min-w-0"><div className="text-xs font-medium">{permission.nameAr}</div><div className="text-[10px] text-slate-500">{permission.moduleAr} · {inherited ? 'مسموح بالدور' : 'محجوب بالدور'}</div></div>
-                <select disabled={!selectedUser || selectedUser.roleCode==='admin'} value={current} onChange={e=>selectedOverrideUserId && changeUserPermission(selectedOverrideUserId,permission.id,e.target.value as 'allow'|'deny'|'inherit')} className="text-xs border rounded-md px-2 py-1.5 bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+                <div className="min-w-0"><div className="text-xs font-medium">{permission.nameAr}</div><div className="text-[10px] text-slate-500">{permission.code === 'users.manage' ? 'مدير النظام فقط — غير قابلة للتفويض' : permission.moduleAr + ' · ' + (inherited ? 'مسموح بالدور' : 'محجوب بالدور')}</div></div>
+                <select disabled={!selectedUser || selectedUser.roleCode==='admin' || permission.code==='users.manage'} value={current} onChange={e=>selectedOverrideUserId && changeUserPermission(selectedOverrideUserId,permission.id,e.target.value as 'allow'|'deny'|'inherit')} className="text-xs border rounded-md px-2 py-1.5 bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
                   <option value="inherit">حسب الدور</option><option value="allow">سماح للمستخدم</option><option value="deny">منع المستخدم</option>
                 </select>
               </div>;
@@ -200,7 +200,7 @@ export function UsersRolesView() {
         <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
           {data.permissions.map((p) => {
             const granted = activeRolePermIds.has(p.id);
-            const roleToggleDisabled = selectedRole?.code !== 'admin' && !p.code.endsWith('.view');
+            const roleToggleDisabled = selectedRole?.code === 'admin' || (selectedRole?.code !== 'admin' && !p.code.endsWith('.view')) || p.code === 'users.manage';
             return (
               <div
                 key={p.id}
