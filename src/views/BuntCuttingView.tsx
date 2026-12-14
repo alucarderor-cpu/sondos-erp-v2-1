@@ -265,7 +265,7 @@ interface CuttingPayload {
     status: string;
     notes: string;
   }>;
-  orders: Array<{ id: number; orderNumber: string; items: Array<{ id: number; productName: string; unit: string }> }>;
+  orders: Array<{ id: number; orderNumber: string; items: Array<{ id: number; productName: string; unit: string; carpetType?: string; widthCm?: number; lengthCm?: number }> }>;
   operators: Array<{ id: number; fullName: string; roleType: string }>;
 }
 
@@ -333,12 +333,22 @@ export function CuttingView() {
   const [previewRows, setPreviewRows] = useState<ParsedStoryRow[]>([]);
   const [importing, setImporting] = useState(false);
   const [search, setSearch] = useState('');
+  const [cuttingData, setCuttingData] = useState<CuttingPayload | null>(null);
+  const [cuttingForm, setCuttingForm] = useState({ cuttingDate: new Date().toISOString().slice(0, 10), orderId: '', orderItemId: '', operatorEmployeeId: '', cutQuantity: '1', wasteQuantity: '0', notes: '' });
+  const [savingCut, setSavingCut] = useState(false);
+  const [receivingCutId, setReceivingCutId] = useState<number | null>(null);
+  const [receiveRollLengthM, setReceiveRollLengthM] = useState('');
 
   const load = async () => {
     try {
       setLoading(true);
       setError(null);
-      setData(await apiFetch<StoriesPayload>('/api/stories'));
+      const [stories, cutting] = await Promise.all([
+        apiFetch<StoriesPayload>('/api/stories'),
+        apiFetch<CuttingPayload>('/api/cutting'),
+      ]);
+      setData(stories);
+      setCuttingData(cutting);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل قصات الطلبيات');
     } finally {
@@ -471,6 +481,58 @@ export function CuttingView() {
     }
   };
 
+  const selectedCuttingOrder = cuttingData?.orders.find(order => String(order.id) === cuttingForm.orderId);
+  const selectedCuttingItem = selectedCuttingOrder?.items.find(item => String(item.id) === cuttingForm.orderItemId);
+  const createCuttingEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cuttingForm.orderId || !cuttingForm.orderItemId) { setError('اختر الطلبية وبندها قبل تسجيل القص'); return; }
+    const quantity = Number(cuttingForm.cutQuantity);
+    if (!Number.isInteger(quantity) || quantity <= 0) { setError('كمية القص يجب أن تكون عددًا صحيحًا موجبًا حتى يمكن استلامها كوحدات مخزون'); return; }
+    try {
+      setSavingCut(true);
+      setError(null);
+      const item = selectedCuttingItem;
+      const unit = /رول|roll/i.test(item?.carpetType || '') || /رول|roll/i.test(item?.unit || '') ? 'رول' : 'قطعة';
+      await apiFetch('/api/cutting', { method: 'POST', body: JSON.stringify({
+        cuttingDate: cuttingForm.cuttingDate,
+        orderId: Number(cuttingForm.orderId),
+        orderItemId: Number(cuttingForm.orderItemId),
+        operatorEmployeeId: cuttingForm.operatorEmployeeId ? Number(cuttingForm.operatorEmployeeId) : null,
+        cutQuantity: quantity,
+        wasteQuantity: Number(cuttingForm.wasteQuantity || 0),
+        unit,
+        notes: cuttingForm.notes,
+      }) });
+      setCuttingForm(p => ({ ...p, cutQuantity: '1', wasteQuantity: '0', notes: '' }));
+      setNotice('تم تسجيل عملية القص. يمكنك استلامها إلى مخزن المنتج التام بعد مراجعة بياناتها.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تسجيل عملية القص');
+    } finally {
+      setSavingCut(false);
+    }
+  };
+
+  const receiveCutting = async (id: number, isRoll: boolean) => {
+    if (isRoll && !(Number(receiveRollLengthM) > 0)) { setError('أدخل طول الرول بالمتر قبل الاستلام'); return; }
+    try {
+      setReceivingCutId(id);
+      setError(null);
+      await apiFetch('/api/inventory/finished-goods/from-cutting/' + id, {
+        method: 'POST',
+        body: JSON.stringify(isRoll ? { rollLengthM: Number(receiveRollLengthM) } : {}),
+      });
+      setReceivingCutId(null);
+      setReceiveRollLengthM('');
+      setNotice('تم استلام ناتج القص في مخزن المنتج التام وتسجيل حركة المخزون.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر استلام ناتج القص للمخزن');
+    } finally {
+      setReceivingCutId(null);
+    }
+  };
+
   const downloadOriginal = async (story: StoryRecord) => {
     try {
       const result = await apiFetch<{ url: string }>('/api/stories/' + story.id + '/download');
@@ -553,6 +615,47 @@ export function CuttingView() {
           )}
         </section>
       )}
+
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><h2 className="text-sm font-semibold">سجل عمليات القص والمنتج التام</h2><p className="text-[11px] text-slate-500">تسجيل عدد القطع أو الرولات الناتجة، ثم استلامها للمخزن بعد اكتمال القص.</p></div>
+          <span className="text-[11px] text-slate-500">{cuttingData?.entries.length || 0} عملية</span>
+        </div>
+        {hasPermission('cutting.create') && cuttingData && (
+          <form onSubmit={createCuttingEntry} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end text-xs border rounded-lg p-3 dark:border-slate-700">
+            <label className="space-y-1">تاريخ القص<input type="date" required value={cuttingForm.cuttingDate} onChange={e => setCuttingForm(p => ({ ...p, cuttingDate: e.target.value }))} className="w-full p-2 border rounded bg-transparent"/></label>
+            <label className="space-y-1">الطلبية<select required value={cuttingForm.orderId} onChange={e => { const order = cuttingData.orders.find(x => String(x.id) === e.target.value); setCuttingForm(p => ({ ...p, orderId: e.target.value, orderItemId: order?.items[0] ? String(order.items[0].id) : '' })); }} className="w-full p-2 border rounded bg-transparent"><option value="">اختر الطلبية</option>{cuttingData.orders.map(o => <option key={o.id} value={o.id}>{o.orderNumber}</option>)}</select></label>
+            <label className="space-y-1">بند الطلبية<select required value={cuttingForm.orderItemId} onChange={e => setCuttingForm(p => ({ ...p, orderItemId: e.target.value }))} className="w-full p-2 border rounded bg-transparent"><option value="">اختر البند</option>{(selectedCuttingOrder?.items || []).map(i => <option key={i.id} value={i.id}>{i.productName} · {i.widthCm || '—'}×{i.lengthCm || '—'} سم</option>)}</select></label>
+            <label className="space-y-1">مسؤول القص<select value={cuttingForm.operatorEmployeeId} onChange={e => setCuttingForm(p => ({ ...p, operatorEmployeeId: e.target.value }))} className="w-full p-2 border rounded bg-transparent"><option value="">غير محدد</option>{cuttingData.operators.map(o => <option key={o.id} value={o.id}>{o.fullName}</option>)}</select></label>
+            <label className="space-y-1">الكمية الناتجة<input type="number" min="1" step="1" required value={cuttingForm.cutQuantity} onChange={e => setCuttingForm(p => ({ ...p, cutQuantity: e.target.value }))} className="w-full p-2 border rounded bg-transparent"/></label>
+            <label className="space-y-1">الهالك<input type="number" min="0" step="0.01" value={cuttingForm.wasteQuantity} onChange={e => setCuttingForm(p => ({ ...p, wasteQuantity: e.target.value }))} className="w-full p-2 border rounded bg-transparent"/></label>
+            <label className="space-y-1 md:col-span-2">ملاحظات<input value={cuttingForm.notes} onChange={e => setCuttingForm(p => ({ ...p, notes: e.target.value }))} className="w-full p-2 border rounded bg-transparent"/></label>
+            <button disabled={savingCut || !cuttingForm.orderId || !cuttingForm.orderItemId} className="p-2 bg-teal-700 disabled:opacity-50 text-white rounded font-semibold">{savingCut ? 'جارٍ الحفظ...' : 'تسجيل عملية القص'}</button>
+          </form>
+        )}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[950px] text-right text-xs">
+            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['رقم العملية','التاريخ','الطلبية','البند','مسؤول القص','الكمية','الهالك','الحالة','استلام المخزن'].map(x => <th key={x} className="p-3 border-b dark:border-slate-700">{x}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {(cuttingData?.entries || []).map(entry => {
+                const order = cuttingData?.orders.find(o => o.id === entry.orderId);
+                const item = order?.items.find(i => i.id === entry.orderItemId);
+                const isRoll = /رول|roll/i.test(item?.carpetType || '') || /رول|roll/i.test(entry.unit || '');
+                const alreadyReceived = (entry as any).receivedInFinishedGoods === true;
+                return <tr key={entry.id}>
+                  <td className="p-3 font-mono">{entry.cuttingNumber}</td><td className="p-3">{entry.cuttingDate}</td><td className="p-3">{entry.orderNumber}</td><td className="p-3">{entry.productName}</td><td className="p-3">{entry.operatorName || '—'}</td><td className="p-3 font-semibold">{entry.cutQuantity} {entry.unit}</td><td className="p-3">{entry.wasteQuantity}</td><td className="p-3">{entry.status === 'completed' ? 'مكتمل' : entry.status === 'reversed' ? 'معكوس' : 'مسجل'}</td>
+                  <td className="p-3">
+                    {alreadyReceived ? <span className="text-emerald-700 dark:text-emerald-400 font-semibold">تم الاستلام</span> : entry.status === 'completed' && hasPermission('inventory.create') ? (
+                      receivingCutId === entry.id ? <div className="flex items-center gap-2">{isRoll && <input type="number" min="0.01" step="0.01" placeholder="طول الرول م" value={receiveRollLengthM} onChange={e => setReceiveRollLengthM(e.target.value)} className="w-24 p-1.5 border rounded bg-transparent"/>}<button type="button" onClick={() => receiveCutting(entry.id, isRoll)} className="px-2 py-1 bg-emerald-700 text-white rounded">تأكيد الاستلام</button><button type="button" onClick={() => { setReceivingCutId(null); setReceiveRollLengthM(''); }} className="px-2 py-1 border rounded">إلغاء</button></div> : <button type="button" onClick={() => { setReceivingCutId(entry.id); setReceiveRollLengthM(''); }} className="px-2.5 py-1 bg-emerald-700 text-white rounded">استلام للمخزن</button>
+                    ) : <span className="text-slate-400">غير متاح</span>}
+                  </td>
+                </tr>;
+              })}
+              {!(cuttingData?.entries.length) && <tr><td colSpan={9} className="p-6 text-center text-slate-500">لا توجد عمليات قص مسجلة حتى الآن.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <section className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">عدد سجلات القصات</div><strong className="text-lg">{data.stories.length}</strong></div>
