@@ -1594,7 +1594,7 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
     if (!machineRow || !shiftRow) {
       return res.status(400).json({ error: 'الماكينة أو الوردية المحددة غير موجودة' });
     }
-    if (!machineRow.isActive || !shiftRow.isActive) {
+    if (machineRow.status !== 'active' || !shiftRow.isActive) {
       return res.status(400).json({ error: 'لا يمكن تسجيل إنتاج على ماكينة أو وردية غير نشطة' });
     }
     let selectedStory = null as (typeof orderStories.$inferSelect) | null;
