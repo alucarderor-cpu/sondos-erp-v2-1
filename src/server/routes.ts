@@ -2659,7 +2659,7 @@ apiRouter.post('/inventory/transactions', requireAuth, async (req: AuthRequest, 
     const whId = Number(warehouseId);
     const matId = Number(materialId);
     const dateValue = String(txDate || new Date().toISOString().slice(0, 10));
-    const dateParts = dateValue.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+    const dateParts = dateValue.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     const validTxDate = Boolean(dateParts && (() => {
       const parsed = new Date(Date.UTC(Number(dateParts![1]), Number(dateParts![2]) - 1, Number(dateParts![3])));
       return parsed.getUTCFullYear() === Number(dateParts![1]) && parsed.getUTCMonth() === Number(dateParts![2]) - 1 && parsed.getUTCDate() === Number(dateParts![3]);
