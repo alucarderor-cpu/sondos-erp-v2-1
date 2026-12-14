@@ -2748,41 +2748,59 @@ apiRouter.patch('/purchases/suppliers/:id', requireAuth, requirePermission('purc
 
 apiRouter.post('/purchases/orders', requireAuth, requirePermission('purchases.create'), async (req: AuthRequest, res: Response) => {
   try {
-    const { supplierId, warehouseId, orderDate, expectedDate, notes, items } = req.body;
-    if (!supplierId || !warehouseId || !Array.isArray(items) || items.length === 0) {
+    const { supplierId, warehouseId, orderDate, expectedDate, notes, items } = req.body || {};
+    const supId = Number(supplierId);
+    const whId = Number(warehouseId);
+    if (!Number.isInteger(supId) || supId <= 0 || !Number.isInteger(whId) || whId <= 0 || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'بيانات أمر الشراء غير مكتملة' });
     }
-    const poNumber = `PO-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
-    const totalAmount = items.reduce((s: number, it: Record<string, unknown>) => s + Number(it.quantityOrdered || 0) * Number(it.unitCost || 0), 0);
+    const normalizedItems = items.map((item: Record<string, unknown>) => ({
+      materialId: Number(item.materialId),
+      quantityOrdered: Number(item.quantityOrdered),
+      unitCost: Number(item.unitCost ?? 0),
+    }));
+    if (normalizedItems.some((item) => !Number.isInteger(item.materialId) || item.materialId <= 0 ||
+      !Number.isFinite(item.quantityOrdered) || item.quantityOrdered <= 0 ||
+      !Number.isFinite(item.unitCost) || item.unitCost < 0)) {
+      return res.status(400).json({ error: 'راجع الخامات والكميات وتكلفة الوحدة في بنود أمر الشراء' });
+    }
+    const totalAmount = normalizedItems.reduce((sum, item) => sum + item.quantityOrdered * item.unitCost, 0);
+    const poNumber = `PO-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
 
     const created = await db.transaction(async (tx) => {
-      const [po] = await tx
-        .insert(purchaseOrders)
-        .values({
-          poNumber,
-          supplierId: Number(supplierId),
-          warehouseId: Number(warehouseId),
-          orderDate: String(orderDate || new Date().toISOString().slice(0, 10)),
-          expectedDate: String(expectedDate || ''),
-          status: 'ordered',
-          totalAmount,
-          notes: String(notes || ''),
-          createdByUid: req.authContext!.uid,
-        })
-        .returning();
+      const [supplier] = await tx.select().from(suppliers).where(eq(suppliers.id, supId));
+      if (!supplier || !supplier.isActive) throw new Error('PO_SUPPLIER_UNAVAILABLE');
+      const [warehouse] = await tx.select().from(warehouses).where(eq(warehouses.id, whId));
+      if (!warehouse || !warehouse.isActive) throw new Error('PO_WAREHOUSE_UNAVAILABLE');
+      const materialIds = [...new Set(normalizedItems.map((item) => item.materialId))];
+      const availableMaterials = await tx.select().from(rawMaterials).where(inArray(rawMaterials.id, materialIds));
+      const materialMap = new Map(availableMaterials.map((material) => [material.id, material]));
+      for (const item of normalizedItems) {
+        const material = materialMap.get(item.materialId);
+        if (!material || !material.isActive) throw new Error('PO_MATERIAL_UNAVAILABLE');
+        if (Number(material.warehouseId) !== whId) throw new Error('PO_WAREHOUSE_MISMATCH');
+      }
 
-      const rows = items.map((it: Record<string, unknown>) => {
-        const qty = Number(it.quantityOrdered || 0);
-        const cost = Number(it.unitCost || 0);
-        return {
-          purchaseOrderId: po!.id,
-          materialId: Number(it.materialId),
-          quantityOrdered: qty,
-          quantityReceived: 0,
-          unitCost: cost,
-          lineTotal: qty * cost,
-        };
-      });
+      const [po] = await tx.insert(purchaseOrders).values({
+        poNumber,
+        supplierId: supId,
+        warehouseId: whId,
+        orderDate: String(orderDate || new Date().toISOString().slice(0, 10)),
+        expectedDate: String(expectedDate || ''),
+        status: 'ordered',
+        totalAmount,
+        notes: String(notes || ''),
+        createdByUid: req.authContext!.uid,
+      }).returning();
+
+      const rows = normalizedItems.map((item) => ({
+        purchaseOrderId: po!.id,
+        materialId: item.materialId,
+        quantityOrdered: item.quantityOrdered,
+        quantityReceived: 0,
+        unitCost: item.unitCost,
+        lineTotal: item.quantityOrdered * item.unitCost,
+      }));
       await tx.insert(purchaseOrderItems).values(rows);
       return po!;
     });
@@ -2797,9 +2815,13 @@ apiRouter.post('/purchases/orders', requireAuth, requirePermission('purchases.cr
       summaryAr: `إنشاء أمر شراء ${poNumber} بإجمالي ${totalAmount}`,
       afterData: created,
     });
-
     res.status(201).json(created);
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'PO_SUPPLIER_UNAVAILABLE') return res.status(400).json({ error: 'المورد المحدد غير موجود أو غير نشط' });
+    if (message === 'PO_WAREHOUSE_UNAVAILABLE') return res.status(400).json({ error: 'المخزن المحدد غير موجود أو غير نشط' });
+    if (message === 'PO_MATERIAL_UNAVAILABLE') return res.status(400).json({ error: 'إحدى الخامات غير موجودة أو غير نشطة' });
+    if (message === 'PO_WAREHOUSE_MISMATCH') return res.status(400).json({ error: 'كل خامة في أمر الشراء يجب أن تكون مرتبطة بمخزن أمر الشراء' });
     console.error('Create PO failed:', error);
     res.status(500).json({ error: 'تعذر إنشاء أمر الشراء' });
   }
