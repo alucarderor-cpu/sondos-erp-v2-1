@@ -271,7 +271,7 @@ apiRouter.get('/me', requireAuth, async (req: AuthRequest, res: Response) => {
 // 2. Dashboard Overview
 apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allMachines, allShifts, allProd, allOrders, allOrderItems, allCustomers, allMaterials, allAudit] = await Promise.all([
+    const [allMachines, allShifts, allProd, allOrders, allOrderItems, allCustomers, allMaterials, allAudit, allParticipants, allEmployees] = await Promise.all([
       db.select().from(machines).orderBy(machines.machineNumber),
       db.select().from(shifts).orderBy(shifts.code),
       db.select().from(productionEntries).orderBy(desc(productionEntries.id)),
@@ -280,6 +280,8 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
       db.select().from(customers),
       db.select().from(rawMaterials),
       db.select().from(auditLogs).orderBy(desc(auditLogs.id)).limit(8),
+      db.select().from(productionParticipants),
+      db.select({ id: employees.id, roleType: employees.roleType, isActive: employees.isActive }).from(employees),
     ]);
 
     const nonReversedProd = allProd.filter((p) => p.status !== 'reversed');
@@ -303,12 +305,37 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
     const activeMachines = allMachines.filter((m) => m.status === 'active');
     const latestProductionDate = reportableProd.reduce((latest, p) => p.productionDate > latest ? p.productionDate : latest, '');
     const latestDayEntries = latestProductionDate ? reportableProd.filter((p) => p.productionDate === latestProductionDate) : [];
-    const productionByDate = new Map<string, { date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number }>();
+    const employeeById = new Map(allEmployees.map((employee) => [employee.id, employee]));
+    const participantsByEntry = new Map<number, typeof allParticipants>();
+    for (const participant of allParticipants) {
+      const list = participantsByEntry.get(participant.productionEntryId) ?? [];
+      list.push(participant);
+      participantsByEntry.set(participant.productionEntryId, list);
+    }
+    const productionByDate = new Map<string, { date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number; completeCrewCount: number; incompleteCrewCount: number }>();
     for (const entry of reportableProd) {
-      const current = productionByDate.get(entry.productionDate) ?? { date: entry.productionDate, entriesCount: 0, totalQuantity: 0, approvedQuantity: 0 };
+      const current = productionByDate.get(entry.productionDate) ?? { date: entry.productionDate, entriesCount: 0, totalQuantity: 0, approvedQuantity: 0, completeCrewCount: 0, incompleteCrewCount: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
       if (entry.status === 'approved') current.approvedQuantity += Number(entry.quantityProduced || 0);
+      const participants = participantsByEntry.get(entry.id) ?? [];
+      const employeeIds = new Set<number>();
+      let weaverCount = 0;
+      let assistantCount = 0;
+      let invalidParticipant = false;
+      for (const participant of participants) {
+        const employee = employeeById.get(participant.employeeId);
+        if (!employee || !employee.isActive || employee.roleType !== participant.participantRole || employeeIds.has(participant.employeeId)) {
+          invalidParticipant = true;
+          continue;
+        }
+        employeeIds.add(participant.employeeId);
+        if (participant.participantRole === 'weaver') weaverCount += 1;
+        else if (participant.participantRole === 'assistant') assistantCount += 1;
+        else invalidParticipant = true;
+      }
+      if (!invalidParticipant && weaverCount === 1 && assistantCount === 2 && employeeIds.size === 3) current.completeCrewCount += 1;
+      else current.incompleteCrewCount += 1;
       productionByDate.set(entry.productionDate, current);
     }
     const dailySummary = Array.from(productionByDate.values()).sort((a, b) => a.date.localeCompare(b.date)).map((row) => ({
