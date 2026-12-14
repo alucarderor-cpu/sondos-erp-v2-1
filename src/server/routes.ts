@@ -1639,7 +1639,7 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
     }
     if (crewList.some((person) => !Number.isInteger(Number(person.employeeId)) || Number(person.employeeId) <= 0 ||
       !['weaver', 'assistant'].includes(String(person.participantRole)) ||
-      (person.hoursWorked !== undefined && (!Number.isFinite(Number(person.hoursWorked)) || Number(person.hoursWorked) < 0)) ||
+      (person.hoursWorked !== undefined && (!Number.isFinite(Number(person.hoursWorked)) || Number(person.hoursWorked) <= 0)) ||
       (person.overtimeHours !== undefined && (!Number.isFinite(Number(person.overtimeHours)) || Number(person.overtimeHours) < 0)))) {
       return res.status(400).json({ error: 'راجع أسماء وأدوار أفراد الطاقم وساعات العمل والإضافي قبل الحفظ' });
     }
