@@ -1542,7 +1542,24 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
     if (crewList.some((person) => !Number.isInteger(Number(person.employeeId)) || Number(person.employeeId) <= 0 || !['weaver', 'assistant'].includes(String(person.participantRole)))) {
       return res.status(400).json({ error: 'راجع أسماء وأدوار أفراد الطاقم قبل الحفظ' });
     }
-    const crewComplete = crewList.some((person) => person.participantRole === 'weaver') && crewList.filter((person) => person.participantRole === 'assistant').length >= 2;
+    const crewEmployeeIds = crewList.map((person) => Number(person.employeeId));
+    if (new Set(crewEmployeeIds).size !== crewEmployeeIds.length) {
+      return res.status(400).json({ error: 'لا يمكن إضافة العامل نفسه أكثر من مرة في طاقم الوردية' });
+    }
+    if (crewEmployeeIds.length > 0) {
+      const crewEmployees = await db.select({ id: employees.id, roleType: employees.roleType }).from(employees).where(inArray(employees.id, crewEmployeeIds));
+      if (crewEmployees.length !== crewEmployeeIds.length || crewList.some((person) => crewEmployees.find((employee) => employee.id === Number(person.employeeId))?.roleType !== person.participantRole)) {
+        return res.status(400).json({ error: 'وظيفة العامل المحدد لا تطابق دوره في طاقم الوردية' });
+      }
+    }
+    if (orderItemId && !orderId) return res.status(400).json({ error: 'يجب تحديد الطلبية قبل تحديد بندها' });
+    if (orderItemId && orderId) {
+      const [linkedItem] = await db.select({ id: orderItems.id }).from(orderItems)
+        .where(and(eq(orderItems.id, Number(orderItemId)), eq(orderItems.orderId, Number(orderId))));
+      if (!linkedItem) return res.status(400).json({ error: 'بند الطلبية لا يتبع الطلبية المحددة' });
+    }
+    const crewComplete = crewList.filter((person) => person.participantRole === 'weaver').length === 1 &&
+      crewList.filter((person) => person.participantRole === 'assistant').length === 2;
     const all4Met = qty > 0 && Boolean(orderId && orderItemId) && crewComplete && opHours > 0;
     const status = all4Met ? 'ready_for_approval' : 'draft';
     const compactDate = String(productionDate).replace(/-/g, '');
@@ -1639,7 +1656,15 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
     const missing: string[] = [];
     if (!(Number(entry.quantityProduced) > 0)) missing.push('الكمية المنتجة');
     if (!entry.orderId || !entry.orderItemId) missing.push('الربط بطلبية وبند محدد');
-    if (crew.length === 0) missing.push('طاقم النساجين والمساعدين');
+    const weaverCount = crew.filter((person) => person.participantRole === 'weaver').length;
+    const assistantCount = crew.filter((person) => person.participantRole === 'assistant').length;
+    const crewIds = crew.map((person) => person.employeeId);
+    const uniqueCrew = new Set(crewIds).size === crewIds.length;
+    const crewEmployees = crew.length ? await db.select({ id: employees.id, roleType: employees.roleType }).from(employees).where(inArray(employees.id, crewIds)) : [];
+    const validCrewRoles = crewEmployees.length === crew.length && crew.every((person) =>
+      crewEmployees.find((employee) => employee.id === person.employeeId)?.roleType === person.participantRole
+    );
+    if (weaverCount !== 1 || assistantCount !== 2 || !uniqueCrew || !validCrewRoles) missing.push('طاقم كامل: ناسج واحد ومساعدان مختلفان');
     if (!(Number(entry.operatingHours) > 0)) missing.push('ساعات التشغيل للوردية');
 
     if (missing.length > 0) {
@@ -1649,7 +1674,7 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
     }
 
     const [itemRow] = await db.select().from(orderItems).where(eq(orderItems.id, entry.orderItemId!));
-    if (!itemRow) return res.status(400).json({ error: 'بند الطلبية غير موجود' });
+    if (!itemRow || Number(itemRow.orderId) !== Number(entry.orderId)) return res.status(400).json({ error: 'بند الطلبية غير موجود أو لا يتبع الطلبية المحددة' });
 
     const updated = await db.transaction(async (tx) => {
       const [approved] = await tx
