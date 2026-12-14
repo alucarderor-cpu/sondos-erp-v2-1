@@ -245,6 +245,7 @@ export function InventoryView() {
               <th className="py-2.5 px-4">الخامة</th>
               <th className="py-2.5 px-4">الكمية</th>
               <th className="py-2.5 px-4">السبب</th>
+              <th className="py-2.5 px-4">إجراء</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
@@ -253,11 +254,12 @@ export function InventoryView() {
                 <td className="py-2.5 px-4 font-mono tabular-nums">{t.txNumber}</td>
                 <td className="py-2.5 px-4 font-mono tabular-nums text-slate-500">{t.txDate}</td>
                 <td className="py-2.5 px-4 font-medium">
-                  {t.txType === 'in' ? 'إضافة وارد' : t.txType === 'out' ? 'صرف' : t.txType === 'return' ? 'مرتجع' : 'حركة عكسية'}
+                  {t.txType === 'in' ? 'إضافة وارد' : t.txType === 'out' ? 'صرف' : t.txType === 'return' ? 'مرتجع' : 'عكس حركة'}
                 </td>
                 <td className="py-2.5 px-4">{t.materialName}</td>
                 <td className="py-2.5 px-4 font-mono tabular-nums font-semibold">{t.quantity} {t.materialUnit}</td>
                 <td className="py-2.5 px-4 text-slate-500">{t.reason}</td>
+                <td className="py-2.5 px-4">{hasPermission('inventory.manage') && ['in','out','return'].includes(t.txType) && !reversedTransactionIds.has(t.id) && <button type="button" onClick={()=>{setMaterialId(String(t.materialId));setTxType('reversal');setQuantity(Number(t.quantity));setReason('عكس الحركة '+t.txNumber);setReversalOfId(t.id);setShowTx(true);}} className="px-2 py-1 border border-amber-600 text-amber-700 dark:text-amber-300 rounded">عكس الحركة</button>}{t.reversalOfId && <span className="text-[10px] text-slate-500">عكس #{t.reversalOfId}</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -308,9 +310,9 @@ function FinishedGoodsView() {
     <div className="overflow-x-auto border rounded-xl bg-white dark:bg-slate-900"><table className="w-full min-w-[950px] text-right text-xs"><thead className="bg-slate-100 dark:bg-slate-800"><tr>{['رقم الدفعة','النوع','التصميم','العميل','المقاس / الطول','اللون','المخزن','الرصيد','إجراء'].map(x=><th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>{data.lots.map((x:any)=><tr key={x.id} className="border-t dark:border-slate-800"><td className="p-3 font-mono">{x.lotNumber}</td><td className="p-3">{x.productType==='carpet'?'سجاد':'رول'}</td><td className="p-3">{x.designCode||'—'} {x.designName}</td><td className="p-3">{x.customerName}</td><td className="p-3">{x.widthCm} سم × {x.productType==='carpet'?x.lengthCm+' سم':x.rollLengthM+' م'}</td><td className="p-3">{x.color||'—'}</td><td className="p-3">{x.warehouseName}</td><td className="p-3 font-bold">{x.quantity} {x.unit}</td><td className="p-3 flex gap-1">{hasPermission('inventory.create')&&<button onClick={()=>setMove(p=>({...p,lotId:String(x.id)}))} className="px-2 py-1 rounded bg-slate-700 text-white">حركة</button>}{hasPermission('inventory.manage')&&data.warehouses.length>1&&<button onClick={()=>setTransfer(p=>({...p,lotId:String(x.id)}))} className="px-2 py-1 rounded bg-indigo-700 text-white">تحويل</button>}</td></tr>)}</tbody></table></div>
     <div className="overflow-x-auto border rounded-xl bg-white dark:bg-slate-900">
       <div className="px-4 py-3 border-b dark:border-slate-800"><h3 className="text-sm font-semibold">آخر 100 حركة مخزون</h3><p className="text-[11px] text-slate-500 mt-1">سجل الإضافة والصرف والتسوية والتحويل بين المخازن</p></div>
-      <table className="w-full min-w-[980px] text-right text-xs">
-        <thead className="bg-slate-100 dark:bg-slate-800"><tr>{['التاريخ','رقم الحركة','الخامة','المخزن','نوع الحركة','الكمية','السبب','إجراء'].map(x=><th key={x} className="p-3">{x}</th>)}</tr></thead>
-        <tbody>{data.transactions.length===0?<tr><td colSpan={8} className="p-5 text-center text-slate-500">لا توجد حركات مسجلة حتى الآن</td></tr>:data.transactions.map((x:any)=><tr key={x.id} className="border-t dark:border-slate-800"><td className="p-3">{x.txDate}</td><td className="p-3 font-mono">{x.txNumber}</td><td className="p-3">{x.materialName || '—'}</td><td className="p-3">{x.warehouseName || '—'}</td><td className="p-3">{({in:'إضافة وارد',out:'صرف',return:'مرتجع',reversal:'عكس حركة'} as Record<string,string>)[x.txType]||x.txType}</td><td className="p-3 font-bold">{x.quantity} {x.materialUnit || ''}</td><td className="p-3">{x.reason||'—'}</td><td className="p-3">{hasPermission('inventory.manage') && ['in','out','return'].includes(x.txType) && !reversedTransactionIds.has(x.id) && <button type="button" onClick={()=>{setMaterialId(String(x.materialId));setTxType('reversal');setQuantity(Number(x.quantity));setReason('عكس الحركة '+x.txNumber);setReversalOfId(x.id);setShowTx(true);}} className="px-2 py-1 border border-amber-600 text-amber-700 dark:text-amber-300 rounded">عكس الحركة</button>}{x.reversalOfId && <span className="text-[10px] text-slate-500">عكس #{x.reversalOfId}</span>}</td></tr>)}</tbody>
+      <table className="w-full min-w-[760px] text-right text-xs">
+        <thead className="bg-slate-100 dark:bg-slate-800"><tr>{['التاريخ','رقم الحركة','رقم الدفعة','نوع الحركة','الكمية','السبب'].map(x=><th key={x} className="p-3">{x}</th>)}</tr></thead>
+        <tbody>{data.transactions.length===0?<tr><td colSpan={6} className="p-5 text-center text-slate-500">لا توجد حركات مسجلة حتى الآن</td></tr>:data.transactions.map((x:any)=><tr key={x.id} className="border-t dark:border-slate-800"><td className="p-3">{x.txDate}</td><td className="p-3 font-mono">{x.txNumber}</td><td className="p-3 font-mono">{x.lotNumber}</td><td className="p-3">{({in:'إضافة',out:'صرف',adjustment:'تسوية',transfer_in:'تحويل وارد',transfer_out:'تحويل صادر'} as Record<string,string>)[x.txType]||x.txType}</td><td className="p-3 font-bold">{x.quantity}</td><td className="p-3">{x.reason||'—'}</td></tr>)}</tbody>
       </table>
     </div>
     {move.lotId&&<form onSubmit={saveMove} className="p-3 border rounded-lg flex flex-wrap gap-2 items-center text-xs"><b>حركة دفعة</b><select value={move.txType} onChange={e=>setMove(p=>({...p,txType:e.target.value}))} className="p-2 border rounded bg-transparent"><option value="in">إضافة</option><option value="out">صرف</option><option value="adjustment">تسوية الرصيد</option></select><input type="number" min="1" value={move.quantity} onChange={e=>setMove(p=>({...p,quantity:e.target.value}))} className="p-2 border rounded w-24 bg-transparent"/><input placeholder="سبب الحركة" value={move.reason} onChange={e=>setMove(p=>({...p,reason:e.target.value}))} className="p-2 border rounded bg-transparent flex-1"/><button className="p-2 bg-teal-700 text-white rounded">حفظ</button><button type="button" onClick={()=>setMove(p=>({...p,lotId:''}))} className="p-2 border rounded">إلغاء</button></form>}
