@@ -1391,7 +1391,7 @@ apiRouter.post('/attendance', requireAuth, requirePermission('attendance.manage'
     const { employeeId, workDate, shiftId, machineId, transferredFromMachineId, status, regularHours, overtimeHours, downtimeMinutes, notes } = req.body || {};
     const empId = Number(employeeId);
     const shId = Number(shiftId);
-    const regular = Number(regularHours ?? 8);
+    const regularInput = regularHours === undefined || regularHours === null || regularHours === '' ? null : Number(regularHours);
     const overtime = Number(overtimeHours ?? 0);
     const downtime = Number(downtimeMinutes ?? 0);
     const dateValue = String(workDate || '');
@@ -1403,7 +1403,8 @@ apiRouter.post('/attendance', requireAuth, requirePermission('attendance.manage'
     if (!Number.isInteger(empId) || empId <= 0 || !Number.isInteger(shId) || shId <= 0 || !validDate) {
       return res.status(400).json({ error: 'الموظف والتاريخ والوردية بيانات مطلوبة وصحيحة' });
     }
-    if (![regular, overtime, downtime].every(Number.isFinite) || regular < 0 || overtime < 0 || !Number.isInteger(downtime) || downtime < 0) {
+    if ((regularInput !== null && (!Number.isFinite(regularInput) || regularInput < 0)) ||
+      !Number.isFinite(overtime) || overtime < 0 || !Number.isInteger(downtime) || downtime < 0) {
       return res.status(400).json({ error: 'ساعات العمل والإضافي ووقت التوقف يجب أن تكون أرقامًا غير سالبة' });
     }
     const normalizedStatus = String(status || 'present');
@@ -1422,6 +1423,8 @@ apiRouter.post('/attendance', requireAuth, requirePermission('attendance.manage'
     if (!employee || !employee.isActive) return res.status(400).json({ error: 'الموظف غير موجود أو غير نشط' });
     const [shift] = await db.select().from(shifts).where(eq(shifts.id, shId));
     if (!shift || !shift.isActive) return res.status(400).json({ error: 'الوردية غير موجودة أو غير نشطة' });
+    const regular = regularInput ?? Number(shift.durationHours);
+    if (!Number.isFinite(regular) || regular < 0) return res.status(400).json({ error: 'عدد ساعات العمل غير صالح' });
     if (machine !== null) {
       const [currentMachine] = await db.select().from(machines).where(eq(machines.id, machine));
       if (!currentMachine || currentMachine.status !== 'active') return res.status(400).json({ error: 'الماكينة الحالية غير موجودة أو غير نشطة' });
