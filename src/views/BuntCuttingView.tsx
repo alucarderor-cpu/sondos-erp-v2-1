@@ -256,6 +256,9 @@ interface CuttingPayload {
     id: number;
     cuttingNumber: string;
     cuttingDate: string;
+    orderId: number;
+    orderItemId: number;
+    receivedInFinishedGoods?: boolean;
     orderNumber: string;
     productName: string;
     operatorName: string;
@@ -641,7 +644,7 @@ export function CuttingView() {
                 const order = cuttingData?.orders.find(o => o.id === entry.orderId);
                 const item = order?.items.find(i => i.id === entry.orderItemId);
                 const isRoll = /رول|roll/i.test(item?.carpetType || '') || /رول|roll/i.test(entry.unit || '');
-                const alreadyReceived = (entry as any).receivedInFinishedGoods === true;
+                const alreadyReceived = entry.receivedInFinishedGoods === true;
                 return <tr key={entry.id}>
                   <td className="p-3 font-mono">{entry.cuttingNumber}</td><td className="p-3">{entry.cuttingDate}</td><td className="p-3">{entry.orderNumber}</td><td className="p-3">{entry.productName}</td><td className="p-3">{entry.operatorName || '—'}</td><td className="p-3 font-semibold">{entry.cutQuantity} {entry.unit}</td><td className="p-3">{entry.wasteQuantity}</td><td className="p-3">{entry.status === 'completed' ? 'مكتمل' : entry.status === 'reversed' ? 'معكوس' : 'مسجل'}</td>
                   <td className="p-3">
