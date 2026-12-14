@@ -126,7 +126,7 @@ export function InventoryView() {
   if (loading) return <LoadingRows cols={6} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
-  const reversedTransactionIds = new Set(data.transactions.map((tx) => tx.reversalOfId).filter((id): id is number => Number.isInteger(id)));
+  const reversedTransactionIds = new Set(data.transactions.map((tx) => tx.reversalOfId).filter((id): id is number => typeof id === 'number' && Number.isInteger(id)));
 
   return (
     <div className="space-y-6">
