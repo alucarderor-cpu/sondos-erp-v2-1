@@ -721,7 +721,7 @@ export function EmployeesAttendanceView() {
               <div className="md:col-span-2">
                 <label className="block text-slate-600 dark:text-slate-400 mb-1">الموظف</label>
                 <select value={attEmpId} onChange={(e) => setAttEmpId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
-                  {data.employees.map((e) => (
+                  {data.employees.filter((e) => e.isActive).map((e) => (
                     <option key={e.id} value={e.id}>{e.fullName}</option>
                   ))}
                 </select>
@@ -741,7 +741,7 @@ export function EmployeesAttendanceView() {
               <div>
                 <label className="block text-slate-600 dark:text-slate-400 mb-1">الماكينة الحالية</label>
                 <select value={attMachineId} onChange={(e) => setAttMachineId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
-                  {data.machines.map((m) => (
+                  {data.machines.filter((m) => m.status === 'active').map((m) => (
                     <option key={m.id} value={m.id}>{m.machineNumber}</option>
                   ))}
                 </select>
