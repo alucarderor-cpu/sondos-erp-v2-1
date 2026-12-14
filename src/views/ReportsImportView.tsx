@@ -35,6 +35,12 @@ interface ReportsPayload {
   designDailySummary: Array<{ date: string; designsCount: number }>;
   cuttingDailySummary: Array<{ date: string; entriesCount: number; cutQuantity: number; wasteQuantity: number }>;
   buntDailySummary: Array<{ date: string; totalBunt: number }>;
+  inventoryDailySummary: Array<{ date: string; transactionsCount: number; inboundQuantity: number; outboundQuantity: number; returnQuantity: number; reversalQuantity: number; inboundCount: number; outboundCount: number; returnCount: number; reversalCount: number }>;
+  materialBalances: Array<{ id: number; sku: string; nameAr: string; category: string; unit: string; currentStock: number; minStockLevel: number; isLowStock: boolean; isActive: boolean }>;
+  purchaseDailySummary: Array<{ date: string; ordersCount: number; totalAmount: number; quantityOrdered: number; quantityReceived: number; pendingOrdersCount: number }>;
+  purchaseSupplierSummary: Array<{ supplierId: number; supplierName: string; ordersCount: number; totalAmount: number; pendingOrdersCount: number }>;
+  hrDailySummary: Array<{ date: string; recordsCount: number; presentCount: number; absentCount: number; lateCount: number; leaveCount: number; regularHours: number; overtimeHours: number; employeesCount: number }>;
+  employeeStatusSummary: Array<{ roleType: string; activeCount: number; inactiveCount: number }>;
   holidayDates: string[];
   downtimeBreakdown: Array<{ reasonName: string; minutes: number; occurrences: number }>;
   dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>;
@@ -70,7 +76,7 @@ export function ReportsImportView() {
   const [data, setData] = useState<ReportsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'workers' | 'machines' | 'daily' | 'orders' | 'import'>('workers');
+  const [tab, setTab] = useState<'workers' | 'machines' | 'daily' | 'orders' | 'inventory' | 'purchases' | 'hr' | 'import'>('workers');
 
   const [selectedBatchId, setSelectedBatchId] = useState<number | null>(null);
   const [batchRows, setBatchRows] = useState<ImportRowItem[]>([]);
@@ -233,6 +239,12 @@ export function ReportsImportView() {
   const periodMachines = (data?.machineDailySummary || []).filter((row) => inPeriod(row.date));
   const periodShifts = (data?.shiftDailySummary || []).filter((row) => inPeriod(row.date));
   const periodDowntime = (data?.downtimeDailySummary || []).filter((row) => inPeriod(row.date));
+  const periodInventory = (data?.inventoryDailySummary || []).filter((row) => inPeriod(row.date));
+  const periodPurchases = (data?.purchaseDailySummary || []).filter((row) => inPeriod(row.date));
+  const periodHr = (data?.hrDailySummary || []).filter((row) => inPeriod(row.date));
+  const inventoryTotals = periodInventory.reduce((sum, row) => ({ transactions: sum.transactions + row.transactionsCount, inbound: sum.inbound + row.inboundQuantity, outbound: sum.outbound + row.outboundQuantity, returned: sum.returned + row.returnQuantity, reversed: sum.reversed + row.reversalQuantity }), { transactions: 0, inbound: 0, outbound: 0, returned: 0, reversed: 0 });
+  const purchaseTotals = periodPurchases.reduce((sum, row) => ({ orders: sum.orders + row.ordersCount, amount: sum.amount + row.totalAmount, ordered: sum.ordered + row.quantityOrdered, received: sum.received + row.quantityReceived, pending: sum.pending + row.pendingOrdersCount }), { orders: 0, amount: 0, ordered: 0, received: 0, pending: 0 });
+  const hrTotals = periodHr.reduce((sum, row) => ({ records: sum.records + row.recordsCount, present: sum.present + row.presentCount, absent: sum.absent + row.absentCount, late: sum.late + row.lateCount, leave: sum.leave + row.leaveCount, regular: sum.regular + row.regularHours, overtime: sum.overtime + row.overtimeHours }), { records: 0, present: 0, absent: 0, late: 0, leave: 0, regular: 0, overtime: 0 });
   const periodBunt = (data?.buntDailySummary || []).filter((row) => inPeriod(row.date)).reduce((sum, row) => sum + row.totalBunt, 0);
   const periodHolidayCount = (data?.holidayDates || []).filter(inPeriod).length;
   const periodWorkerPerformance = (() => {
@@ -334,6 +346,9 @@ export function ReportsImportView() {
           { k: 'machines', label: 'الماكينات والورديات والتوقف' },
           { k: 'daily', label: 'تقارير الإنتاج والطلبيات والقص' },
           { k: 'orders', label: 'مقارنة الطلبية بالإنتاج' },
+          { k: 'inventory', label: 'المخزون والخامات' },
+          { k: 'purchases', label: 'المشتريات والموردون' },
+          { k: 'hr', label: 'الحضور والموارد البشرية' },
           { k: 'import', label: 'استيراد ومراجعة Excel' },
         ].map((t) => (
           <button
@@ -521,6 +536,53 @@ export function ReportsImportView() {
             </tbody>
           </table></div>
           </div>
+        </div>
+      )}
+
+      {tab === 'inventory' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">عدد الحركات</p><strong className="text-xl">{inventoryTotals.transactions}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">الوارد</p><strong className="text-xl text-emerald-700 dark:text-emerald-400">{inventoryTotals.inbound.toLocaleString('en-US')}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">المنصرف</p><strong className="text-xl">{inventoryTotals.outbound.toLocaleString('en-US')}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">المرتجع</p><strong className="text-xl">{inventoryTotals.returned.toLocaleString('en-US')}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">الحركات المعكوسة</p><strong className="text-xl">{inventoryTotals.reversed.toLocaleString('en-US')}</strong></div>
+          </div>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-3 border-b flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold">حركة المخزون حسب التاريخ</h3><p className="text-[11px] text-slate-500 mt-1">الحركات المعكوسة تظهر منفصلة ولا تدخل ضمن الوارد أو المنصرف حتى لا يتكرر احتساب أثرها.</p></div><button type="button" onClick={() => downloadWorkbook('تقرير حركة المخزون', periodBounds.from + ' إلى ' + periodBounds.to, [{name:'الحركات اليومية',rows:periodInventory.map(row=>({'التاريخ':row.date,'عدد الحركات':row.transactionsCount,'الوارد':row.inboundQuantity,'المنصرف':row.outboundQuantity,'المرتجع':row.returnQuantity,'المعكوس':row.reversalQuantity}))},{name:'أرصدة الخامات',rows:(data?.materialBalances||[]).map(row=>({'كود الصنف':row.sku,'الخامة':row.nameAr,'التصنيف':row.category,'الرصيد الحالي':row.currentStock,'حد الأمان':row.minStockLevel,'الوحدة':row.unit,'الحالة':row.isLowStock?'منخفض':'طبيعي'}))}], 'inventory-report-' + reportDate)} className="px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير Excel</button></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">التاريخ</th><th className="p-3">عدد الحركات</th><th className="p-3">الوارد</th><th className="p-3">المنصرف</th><th className="p-3">المرتجع</th><th className="p-3">المعكوس</th></tr></thead><tbody className="divide-y">{periodInventory.map(row=><tr key={row.date}><td className="p-3 font-mono">{row.date}</td><td className="p-3">{row.transactionsCount}</td><td className="p-3">{row.inboundQuantity}</td><td className="p-3">{row.outboundQuantity}</td><td className="p-3">{row.returnQuantity}</td><td className="p-3">{row.reversalQuantity}</td></tr>)}{periodInventory.length===0&&<tr><td colSpan={6} className="p-5 text-center text-slate-500">لا توجد حركات مخزون في الفترة المحددة.</td></tr>}</tbody></table></div>
+          </section>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"><div className="px-5 py-3 border-b"><h3 className="text-sm font-semibold">أرصدة الخامات الحالية</h3><p className="text-[11px] text-slate-500 mt-1">الرصيد الحالي من بطاقة الصنف، ولا يتغير بتغيير فترة التقرير.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">الكود</th><th className="p-3">الخامة</th><th className="p-3">التصنيف</th><th className="p-3">الرصيد</th><th className="p-3">حد الأمان</th><th className="p-3">الحالة</th></tr></thead><tbody className="divide-y">{(data?.materialBalances||[]).filter(row=>row.isActive).map(row=><tr key={row.id} className={row.isLowStock?'bg-red-50/60 dark:bg-red-950/20':''}><td className="p-3 font-mono">{row.sku}</td><td className="p-3 font-semibold">{row.nameAr}</td><td className="p-3">{row.category}</td><td className="p-3">{row.currentStock} {row.unit}</td><td className="p-3">{row.minStockLevel} {row.unit}</td><td className="p-3">{row.isLowStock?'يحتاج إعادة طلب':'طبيعي'}</td></tr>)}</tbody></table></div></section>
+        </div>
+      )}
+
+      {tab === 'purchases' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">أوامر الشراء</p><strong className="text-xl">{purchaseTotals.orders}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">القيمة الإجمالية</p><strong className="text-xl">{purchaseTotals.amount.toLocaleString('en-US')}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">الكميات المطلوبة</p><strong className="text-xl">{purchaseTotals.ordered.toLocaleString('en-US')}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">الكميات المستلمة</p><strong className="text-xl text-emerald-700 dark:text-emerald-400">{purchaseTotals.received.toLocaleString('en-US')}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">أوامر مفتوحة</p><strong className="text-xl">{purchaseTotals.pending}</strong></div>
+          </div>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"><div className="px-5 py-3 border-b flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">ملخص المشتريات اليومي</h3><button type="button" onClick={() => downloadWorkbook('تقرير المشتريات', periodBounds.from + ' إلى ' + periodBounds.to, [{name:'ملخص يومي',rows:periodPurchases.map(row=>({'التاريخ':row.date,'الأوامر':row.ordersCount,'القيمة':row.totalAmount,'المطلوب':row.quantityOrdered,'المستلم':row.quantityReceived,'المفتوح':row.pendingOrdersCount}))},{name:'الموردون',rows:(data?.purchaseSupplierSummary||[]).map(row=>({'المورد':row.supplierName,'أوامر الشراء':row.ordersCount,'القيمة':row.totalAmount,'الأوامر المفتوحة':row.pendingOrdersCount}))}], 'purchases-report-' + reportDate)} className="px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير Excel</button></div><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">التاريخ</th><th className="p-3">الأوامر</th><th className="p-3">القيمة</th><th className="p-3">المطلوب</th><th className="p-3">المستلم</th><th className="p-3">المفتوح</th></tr></thead><tbody className="divide-y">{periodPurchases.map(row=><tr key={row.date}><td className="p-3 font-mono">{row.date}</td><td className="p-3">{row.ordersCount}</td><td className="p-3">{row.totalAmount}</td><td className="p-3">{row.quantityOrdered}</td><td className="p-3">{row.quantityReceived}</td><td className="p-3">{row.pendingOrdersCount}</td></tr>)}{periodPurchases.length===0&&<tr><td colSpan={6} className="p-5 text-center text-slate-500">لا توجد مشتريات في الفترة المحددة.</td></tr>}</tbody></table></div></section>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"><div className="px-5 py-3 border-b"><h3 className="text-sm font-semibold">ملخص الموردين</h3><p className="text-[11px] text-slate-500 mt-1">القيم تراكمية لجميع أوامر الشراء غير الملغاة.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[680px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">المورد</th><th className="p-3">أوامر الشراء</th><th className="p-3">القيمة</th><th className="p-3">أوامر مفتوحة</th></tr></thead><tbody className="divide-y">{(data?.purchaseSupplierSummary||[]).map(row=><tr key={row.supplierId}><td className="p-3 font-semibold">{row.supplierName}</td><td className="p-3">{row.ordersCount}</td><td className="p-3">{row.totalAmount}</td><td className="p-3">{row.pendingOrdersCount}</td></tr>)}</tbody></table></div></section>
+        </div>
+      )}
+
+      {tab === 'hr' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">سجلات الحضور</p><strong className="text-xl">{hrTotals.records}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">حضور فعلي</p><strong className="text-xl text-emerald-700 dark:text-emerald-400">{hrTotals.present}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">غياب</p><strong className="text-xl text-red-700 dark:text-red-400">{hrTotals.absent}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">تأخير</p><strong className="text-xl text-amber-700 dark:text-amber-400">{hrTotals.late}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">إجازات</p><strong className="text-xl">{hrTotals.leave}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">ساعات عمل</p><strong className="text-xl">{hrTotals.regular.toFixed(1)}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">ساعات إضافية</p><strong className="text-xl">{hrTotals.overtime.toFixed(1)}</strong></div>
+          </div>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"><div className="px-5 py-3 border-b flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">الحضور والانصراف حسب اليوم</h3><button type="button" onClick={() => downloadWorkbook('تقرير الموارد البشرية', periodBounds.from + ' إلى ' + periodBounds.to, [{name:'الحضور اليومي',rows:periodHr.map(row=>({'التاريخ':row.date,'السجلات':row.recordsCount,'حضور':row.presentCount,'غياب':row.absentCount,'تأخير':row.lateCount,'إجازة':row.leaveCount,'ساعات العمل':row.regularHours,'الإضافي':row.overtimeHours}))},{name:'حالة الموظفين',rows:(data?.employeeStatusSummary||[]).map(row=>({'الفئة':row.roleType,'نشط':row.activeCount,'غير نشط':row.inactiveCount}))}], 'hr-report-' + reportDate)} className="px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير Excel</button></div><div className="overflow-x-auto"><table className="w-full min-w-[820px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">التاريخ</th><th className="p-3">السجلات</th><th className="p-3">حضور</th><th className="p-3">غياب</th><th className="p-3">تأخير</th><th className="p-3">إجازة</th><th className="p-3">ساعات العمل</th><th className="p-3">إضافي</th></tr></thead><tbody className="divide-y">{periodHr.map(row=><tr key={row.date}><td className="p-3 font-mono">{row.date}</td><td className="p-3">{row.recordsCount}</td><td className="p-3">{row.presentCount}</td><td className="p-3">{row.absentCount}</td><td className="p-3">{row.lateCount}</td><td className="p-3">{row.leaveCount}</td><td className="p-3">{row.regularHours}</td><td className="p-3">{row.overtimeHours}</td></tr>)}{periodHr.length===0&&<tr><td colSpan={8} className="p-5 text-center text-slate-500">لا توجد سجلات حضور في الفترة المحددة.</td></tr>}</tbody></table></div></section>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"><div className="px-5 py-3 border-b"><h3 className="text-sm font-semibold">حالة العمالة النشطة والتاريخية</h3><p className="text-[11px] text-slate-500 mt-1">الموظفون غير النشطين يظلون محفوظين لأغراض التاريخ والتقارير.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[560px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">الفئة</th><th className="p-3">نشط</th><th className="p-3">غير نشط</th></tr></thead><tbody className="divide-y">{(data?.employeeStatusSummary||[]).map(row=><tr key={row.roleType}><td className="p-3 font-semibold">{row.roleType==='weaver'?'نساج':row.roleType==='assistant'?'مساعد':row.roleType==='cutter'?'عامل قص':row.roleType==='supervisor'?'مشرف':row.roleType==='technician'?'فني':row.roleType}</td><td className="p-3">{row.activeCount}</td><td className="p-3">{row.inactiveCount}</td></tr>)}</tbody></table></div></section>
         </div>
       )}
 
