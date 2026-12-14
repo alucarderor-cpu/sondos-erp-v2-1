@@ -3538,6 +3538,8 @@ apiRouter.patch('/roles/:roleId/permissions/:permissionId', requireAuth, require
     const [role] = await db.select().from(appRoles).where(eq(appRoles.id, roleId));
     const [permission] = await db.select().from(permissions).where(eq(permissions.id, permissionId));
     if (!role || !permission) return res.status(404).json({ error: 'الدور أو الصلاحية غير موجودة' });
+    if (role.code === 'admin') return res.status(403).json({ error: 'صلاحيات مدير النظام الأساسية غير قابلة للتعديل' });
+    if (permission.code === 'users.manage') return res.status(403).json({ error: 'إدارة المستخدمين لا يمكن منحها لدور آخر' });
 
     const [existing] = await db.select().from(rolePermissions).where(and(
       eq(rolePermissions.roleId, roleId),
@@ -3578,6 +3580,7 @@ apiRouter.patch('/users/:profileId/permissions/:permissionId', requireAuth, requ
     const [targetProfile] = await db.select().from(profiles).where(eq(profiles.id, profileId));
     const [permission] = await db.select().from(permissions).where(eq(permissions.id, permissionId));
     if (!targetProfile || !permission) return res.status(404).json({ error: 'المستخدم أو الصلاحية غير موجودة' });
+    if (permission.code === 'users.manage') return res.status(403).json({ error: 'إدارة المستخدمين لا يمكن تفويضها لمستخدم آخر' });
     const [targetRole] = await db.select({ code: appRoles.code }).from(userRoles)
       .innerJoin(appRoles, eq(userRoles.roleId, appRoles.id)).where(eq(userRoles.profileId, profileId));
     if (targetRole?.code === 'admin') return res.status(403).json({ error: 'لا يمكن تقييد صلاحيات مدير النظام من هذه الشاشة' });
