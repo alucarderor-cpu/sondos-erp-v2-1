@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../lib/api.ts';
 import { ErrorBanner, KpiTile, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
 
@@ -22,12 +22,14 @@ interface DashboardData {
   recentProduction: Array<{ id: number; entryNumber: string; productionDate: string; quantityProduced: number; unit: string; status: string; isDuplicateCandidate: boolean }>;
   lowStockMaterials: Array<{ id: number; sku: string; nameAr: string; currentStock: number; minStockLevel: number; unit: string }>;
   recentAudit: Array<{ id: number; actorEmail: string; action: string; summaryAr: string; createdAt: string }>;
+  dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number }>;
 }
 
 export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => void }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [period, setPeriod] = useState<'7d' | '30d' | 'month' | 'year'>('7d');
 
   const load = async () => {
     try {
@@ -50,6 +52,33 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
   if (error || !data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
   const { kpis } = data;
+  const anchorDate = data.dailySummary[data.dailySummary.length - 1]?.date || new Date().toLocaleDateString('en-CA');
+  const anchor = new Date(anchorDate + 'T00:00:00');
+  const periodStart = new Date(anchor);
+  if (period === '7d') periodStart.setDate(anchor.getDate() - 6);
+  else if (period === '30d') periodStart.setDate(anchor.getDate() - 29);
+  else if (period === 'month') periodStart.setDate(1);
+  else periodStart.setMonth(0, 1);
+  const periodFrom = periodStart.getFullYear() + '-' + String(periodStart.getMonth() + 1).padStart(2, '0') + '-' + String(periodStart.getDate()).padStart(2, '0');
+  const periodRows = data.dailySummary.filter((row) => row.date >= periodFrom && row.date <= anchorDate);
+  const periodTotals = periodRows.reduce((sum, row) => ({
+    quantity: sum.quantity + row.totalQuantity,
+    approved: sum.approved + row.approvedQuantity,
+    entries: sum.entries + row.entriesCount,
+  }), { quantity: 0, approved: 0, entries: 0 });
+  const chartRows = useMemo(() => {
+    if (period === 'year') {
+      const grouped = new Map<string, number>();
+      for (const row of periodRows) {
+        const month = row.date.slice(0, 7);
+        grouped.set(month, (grouped.get(month) || 0) + row.totalQuantity);
+      }
+      return Array.from(grouped, ([date, quantity]) => ({ date, quantity }));
+    }
+    return periodRows.slice(-14).map((row) => ({ date: row.date, quantity: row.totalQuantity }));
+  }, [data.dailySummary, period, periodFrom, anchorDate]);
+  const chartMax = Math.max(1, ...chartRows.map((row) => row.quantity));
+  const periodLabel = period === '7d' ? 'آخر 7 أيام' : period === '30d' ? 'آخر 30 يومًا' : period === 'month' ? 'الشهر' : 'السنة';
 
   return (
     <div className="space-y-6">
@@ -57,6 +86,10 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
         title="لوحة التحكم الرئيسية"
         subtitle="ملخص التشغيل الفوري لمصنع السندس للسجاد والموكيت"
         action={
+          <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="فترة لوحة التحكم" value={period} onChange={(e) => setPeriod(e.target.value as typeof period)} className="px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg">
+            <option value="7d">آخر 7 أيام</option><option value="30d">آخر 30 يومًا</option><option value="month">هذا الشهر</option><option value="year">هذه السنة</option>
+          </select>
           <button
             type="button"
             onClick={load}
@@ -64,26 +97,27 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
           >
             تحديث المؤشرات
           </button>
+          </div>
         }
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiTile
-          label="إجمالي الإنتاج المسجل (بنط)"
-          value={kpis.totalProduced.toLocaleString('en-US')}
-          meta={`${kpis.approvedProdCount} سجل معتمد · ${kpis.activeOrdersCount} طلبيات نشطة`}
+          label={'إنتاج الفترة — ' + periodLabel + ' (بنط)'}
+          value={periodTotals.quantity.toLocaleString('en-US')}
+          meta={'الإجمالي التاريخي ' + kpis.totalProduced.toLocaleString('en-US') + ' · ' + periodTotals.entries + ' سجل بالفترة'}
           tone="default"
         />
         <KpiTile
-          label="الإنتاج المعتمد (بنط)"
-          value={kpis.totalApprovedBunt.toLocaleString('en-US')}
-          meta="مجموع البنط من سجلات الإنتاج المعتمدة"
+          label="الإنتاج المعتمد في الفترة (بنط)"
+          value={periodTotals.approved.toLocaleString('en-US')}
+          meta={'إجمالي المعتمد تاريخيًا ' + kpis.totalApprovedBunt.toLocaleString('en-US')}
           tone="success"
         />
         <KpiTile
-          label="الماكينات النشطة (101–110)"
+          label="الماكينات النشطة"
           value={`${kpis.activeMachinesCount} / ${kpis.totalMachinesCount}`}
-          meta="101–105 نشطة · 106–110 متوقفة"
+          meta="الحالة حسب بيانات تعريف الماكينات"
           tone="default"
         />
         <KpiTile
@@ -105,8 +139,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
             <div><p className="text-[11px] text-slate-500">سجلات</p><p className="text-xl font-bold tabular-nums">{data.latestProductionDay.entriesCount}</p></div>
             <div><p className="text-[11px] text-slate-500">ماكينات</p><p className="text-xl font-bold tabular-nums">{data.latestProductionDay.machineCount}</p></div>
           </div>
-          <div className="mt-4 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div className="h-full bg-teal-600" style={{width: data.latestProductionDay.entriesCount ? Math.min(100, data.latestProductionDay.machineCount / Math.max(1, data.machines.length) * 100) + '%' : '0%'}} /></div>
-          <p className="text-[11px] text-slate-500 mt-2">إجمالي التوقف: {data.latestProductionDay.totalDowntimeMinutes} دقيقة</p>
+          <p className="text-[11px] text-slate-500 mt-3">سجل إنتاج على {data.latestProductionDay.machineCount} ماكينة من إجمالي {data.machines.length} · إجمالي التوقف: {data.latestProductionDay.totalDowntimeMinutes} دقيقة</p>
         </section>
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
           <div className="flex items-center justify-between mb-3"><h2 className="text-sm font-semibold">آخر الطلبيات المسجلة</h2><button type="button" onClick={() => onNavigate('orders')} className="text-xs text-teal-700 dark:text-teal-400 hover:underline">عرض الكل</button></div>
@@ -115,10 +148,10 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
       </div>
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-        <div className="flex items-center justify-between gap-3 mb-4"><div><h2 className="text-sm font-semibold">حركة الإنتاج — آخر 7 أيام مسجلة</h2><p className="text-[11px] text-slate-500 mt-1">إجمالي البنط المسجل لكل يوم</p></div><span className="text-[11px] text-slate-500">محدث من سجل الإنتاج</span></div>
-        {data.productionTrend.length ? <div className="grid grid-cols-7 gap-2 items-end h-36">
-          {data.productionTrend.map((day) => { const max = Math.max(1, ...data.productionTrend.map((item) => item.quantity)); const height = Math.max(5, day.quantity / max * 100); return <div key={day.date} className="h-full flex flex-col justify-end items-center gap-2 min-w-0"><span className="text-[10px] font-semibold tabular-nums">{day.quantity.toLocaleString('en-US')}</span><div className="w-full rounded-t-md bg-teal-600/85" style={{height: height + '%'}}/><span className="text-[9px] text-slate-500">{day.date.slice(5)}</span></div>; })}
-        </div> : <p className="text-xs text-slate-500">لا توجد بيانات إنتاج لعرض الرسم البياني.</p>}
+        <div className="flex items-center justify-between gap-3 mb-4"><div><h2 className="text-sm font-semibold">حركة الإنتاج — {periodLabel}</h2><p className="text-[11px] text-slate-500 mt-1">إجمالي الإنتاج المسجل خلال الفترة المحددة</p></div><span className="text-[11px] text-slate-500">محدث من سجل الإنتاج</span></div>
+        {chartRows.length ? <div className="grid gap-2 items-end h-36" style={{gridTemplateColumns: 'repeat(' + chartRows.length + ', minmax(0, 1fr))'}}>
+          {chartRows.map((day) => { const height = Math.max(5, day.quantity / chartMax * 100); return <div key={day.date} title={day.date + ': ' + day.quantity.toLocaleString('en-US') + ' بنط'} className="h-full flex flex-col justify-end items-center gap-2 min-w-0"><span className="text-[10px] font-semibold tabular-nums">{day.quantity.toLocaleString('en-US')}</span><div className="w-full rounded-t-md bg-teal-600/85" style={{height: height + '%'}}/><span className="text-[9px] text-slate-500">{day.date.slice(5)}</span></div>; })}
+        </div> : <p className="text-xs text-slate-500">لا توجد بيانات إنتاج لعرض الرسم البياني في هذه الفترة.</p>}
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
