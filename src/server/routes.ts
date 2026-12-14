@@ -2260,27 +2260,50 @@ apiRouter.get('/cutting', requireAuth, requirePermission('cutting.view'), async 
 
 apiRouter.post('/cutting', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
   try {
-    const { cuttingDate, orderId, orderItemId, operatorEmployeeId, cutQuantity, wasteQuantity, unit, notes } = req.body;
-    if (!cuttingDate || !orderId || !orderItemId || !(Number(cutQuantity) > 0)) {
-      return res.status(400).json({ error: 'بيانات القص غير مكتملة' });
+    const { cuttingDate, orderId, orderItemId, operatorEmployeeId, cutQuantity, wasteQuantity, unit, notes } = req.body || {};
+    const dateValue = String(cuttingDate || '');
+    const order = Number(orderId);
+    const itemId = Number(orderItemId);
+    const operatorId = Number(operatorEmployeeId);
+    const quantity = Number(cutQuantity);
+    const waste = Number(wasteQuantity ?? 0);
+    const dateParts = dateValue.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const validDate = Boolean(dateParts && (() => {
+      const parsed = new Date(Date.UTC(Number(dateParts![1]), Number(dateParts![2]) - 1, Number(dateParts![3])));
+      return parsed.getUTCFullYear() === Number(dateParts![1]) && parsed.getUTCMonth() === Number(dateParts![2]) - 1 && parsed.getUTCDate() === Number(dateParts![3]);
+    })());
+    if (!validDate || !Number.isInteger(order) || order <= 0 || !Number.isInteger(itemId) || itemId <= 0 ||
+      !Number.isInteger(operatorId) || operatorId <= 0 || !Number.isInteger(quantity) || quantity <= 0 ||
+      !Number.isFinite(waste) || waste < 0) {
+      return res.status(400).json({ error: 'تاريخ القص والطلبية والبند ومسؤول القص والكمية والهالك بيانات مطلوبة وصحيحة' });
     }
-    const cuttingNumber = `CUT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
-    const inserted = await db
-      .insert(cuttingEntries)
-      .values({
-        cuttingNumber,
-        cuttingDate: String(cuttingDate),
-        orderId: Number(orderId),
-        orderItemId: Number(orderItemId),
-        operatorEmployeeId: operatorEmployeeId ? Number(operatorEmployeeId) : null,
-        cutQuantity: Number(cutQuantity),
-        wasteQuantity: Number(wasteQuantity || 0),
-        unit: String(unit || 'قطعة'),
-        status: 'completed',
-        notes: String(notes || ''),
-        createdByUid: req.authContext!.uid,
-      })
-      .returning();
+
+    const [orderRow] = await db.select().from(orders).where(eq(orders.id, order));
+    const [itemRow] = await db.select().from(orderItems).where(eq(orderItems.id, itemId));
+    const [operator] = await db.select().from(employees).where(eq(employees.id, operatorId));
+    if (!orderRow || !itemRow || Number(itemRow.orderId) !== order) return res.status(400).json({ error: 'بند القص لا يتبع الطلبية المحددة' });
+    if (!operator || !operator.isActive) return res.status(400).json({ error: 'مسؤول القص غير موجود أو غير نشط' });
+
+    const expectedUnit = /رول|roll/i.test(itemRow.carpetType || itemRow.unit || '') ? 'رول' : 'قطعة';
+    const finalUnit = String(unit || expectedUnit).trim();
+    if ((expectedUnit === 'رول' && !/رول|roll/i.test(finalUnit)) || (expectedUnit === 'قطعة' && !/قطعة|سجادة|carpet/i.test(finalUnit))) {
+      return res.status(400).json({ error: 'وحدة القص لا تطابق نوع بند الطلبية' });
+    }
+
+    const cuttingNumber = `CUT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+    const inserted = await db.insert(cuttingEntries).values({
+      cuttingNumber,
+      cuttingDate: dateValue,
+      orderId: order,
+      orderItemId: itemId,
+      operatorEmployeeId: operatorId,
+      cutQuantity: quantity,
+      wasteQuantity: waste,
+      unit: finalUnit,
+      status: 'completed',
+      notes: String(notes || ''),
+      createdByUid: req.authContext!.uid,
+    }).returning();
 
     await writeAuditLog({
       actorUid: req.authContext!.uid,
@@ -2289,12 +2312,14 @@ apiRouter.post('/cutting', requireAuth, requirePermission('cutting.create'), asy
       action: 'CREATE',
       tableName: 'cutting_entries',
       recordId: inserted[0]!.id,
-      summaryAr: `تسجيل عملية قص ${cuttingNumber} بكمية ${cutQuantity}`,
+      summaryAr: `تسجيل عملية قص ${cuttingNumber} بكمية ${quantity} بواسطة ${operator.fullName}`,
       afterData: inserted[0],
     });
 
     res.status(201).json(inserted[0]);
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('duplicate') || message.includes('unique')) return res.status(409).json({ error: 'رقم عملية القص مسجل بالفعل؛ حاول مرة أخرى' });
     console.error('Create cutting failed:', error);
     res.status(500).json({ error: 'تعذر تسجيل عملية القص' });
   }
