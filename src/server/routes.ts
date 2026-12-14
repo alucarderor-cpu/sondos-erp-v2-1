@@ -1764,10 +1764,11 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
     const assistantCount = crew.filter((person) => person.participantRole === 'assistant').length;
     const crewIds = crew.map((person) => person.employeeId);
     const uniqueCrew = new Set(crewIds).size === crewIds.length;
-    const crewEmployees = crew.length ? await db.select({ id: employees.id, roleType: employees.roleType }).from(employees).where(inArray(employees.id, crewIds)) : [];
-    const validCrewRoles = crewEmployees.length === crew.length && crew.every((person) =>
-      crewEmployees.find((employee) => employee.id === person.employeeId)?.roleType === person.participantRole
-    );
+    const crewEmployees = crew.length ? await db.select({ id: employees.id, roleType: employees.roleType, isActive: employees.isActive }).from(employees).where(inArray(employees.id, crewIds)) : [];
+    const validCrewRoles = crewEmployees.length === crew.length && crew.every((person) => {
+      const employee = crewEmployees.find((candidate) => candidate.id === person.employeeId);
+      return employee?.isActive === true && employee.roleType === person.participantRole;
+    });
     if (weaverCount !== 1 || assistantCount !== 2 || !uniqueCrew || !validCrewRoles) missing.push('طاقم كامل: ناسج واحد ومساعدان مختلفان');
     if (!(Number(entry.operatingHours) > 0)) missing.push('ساعات التشغيل للوردية');
 
@@ -1786,6 +1787,26 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
       if (!lockedEntry) throw new Error('PRODUCTION_NOT_FOUND');
       if (lockedEntry.status === 'approved') throw new Error('PRODUCTION_ALREADY_APPROVED');
       if (lockedEntry.status === 'reversed') throw new Error('PRODUCTION_ALREADY_REVERSED');
+
+      // Revalidate the crew inside the approval transaction so an employee
+      // deactivated after draft creation cannot be approved on stale checks.
+      const lockedCrew = await tx.select().from(productionParticipants)
+        .where(eq(productionParticipants.productionEntryId, id));
+      const lockedCrewIds = lockedCrew.map((person) => person.employeeId);
+      const lockedEmployees = lockedCrewIds.length
+        ? await tx.select({ id: employees.id, roleType: employees.roleType, isActive: employees.isActive })
+          .from(employees).where(inArray(employees.id, lockedCrewIds))
+        : [];
+      const lockedCrewValid = lockedCrew.length === 3 &&
+        lockedCrew.filter((person) => person.participantRole === 'weaver').length === 1 &&
+        lockedCrew.filter((person) => person.participantRole === 'assistant').length === 2 &&
+        new Set(lockedCrewIds).size === lockedCrewIds.length &&
+        lockedEmployees.length === lockedCrew.length &&
+        lockedCrew.every((person) => {
+          const employee = lockedEmployees.find((candidate) => candidate.id === person.employeeId);
+          return employee?.isActive === true && employee.roleType === person.participantRole;
+        });
+      if (!lockedCrewValid) throw new Error('PRODUCTION_CREW_INVALID');
 
       const [approved] = await tx
         .update(productionEntries)
@@ -1849,6 +1870,7 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
     if (message === 'PRODUCTION_NOT_FOUND') return res.status(404).json({ error: 'سجل الإنتاج غير موجود' });
     if (message === 'PRODUCTION_ALREADY_APPROVED') return res.status(409).json({ error: 'تم اعتماد سجل الإنتاج بالفعل' });
     if (message === 'PRODUCTION_ALREADY_REVERSED') return res.status(409).json({ error: 'لا يمكن اعتماد سجل معكوس' });
+    if (message === 'PRODUCTION_CREW_INVALID') return res.status(409).json({ error: 'تغيرت بيانات طاقم الوردية أو تم إيقاف أحد أفراده؛ راجع الطاقم النشط وأعد المحاولة' });
     if (message.includes('duplicate') || message.includes('unique')) return res.status(409).json({ error: 'يوجد حساب بنط مسجل بالفعل لسجل الإنتاج' });
     console.error('Approve production failed:', error);
     res.status(500).json({ error: 'تعذر اعتماد سجل الإنتاج' });
