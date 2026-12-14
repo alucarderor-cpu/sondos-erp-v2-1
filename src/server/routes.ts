@@ -1791,16 +1791,18 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
 apiRouter.post('/production/:id/reverse', requireAuth, requirePermission('production.update'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
-    const { correctionReason } = req.body;
+    const { correctionReason } = req.body || {};
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'رقم سجل الإنتاج غير صالح' });
     if (!correctionReason || !String(correctionReason).trim()) {
       return res.status(400).json({ error: 'يجب إدخال سبب التصحيح/العكس لتوثيق الحركة' });
     }
 
-    const [entry] = await db.select().from(productionEntries).where(eq(productionEntries.id, id));
-    if (!entry) return res.status(404).json({ error: 'السجل غير موجود' });
-    if (entry.status === 'reversed') return res.status(400).json({ error: 'تم عكس هذا السجل مسبقًا' });
-
     const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from production_entries where id = ${id} for update`);
+      const [currentEntry] = await tx.select().from(productionEntries).where(eq(productionEntries.id, id));
+      if (!currentEntry) throw new Error('PRODUCTION_NOT_FOUND');
+      if (currentEntry.status === 'reversed') throw new Error('PRODUCTION_ALREADY_REVERSED');
+
       const [reversedOrig] = await tx
         .update(productionEntries)
         .set({
@@ -1814,31 +1816,31 @@ apiRouter.post('/production/:id/reverse', requireAuth, requirePermission('produc
       const [reversalEntry] = await tx
         .insert(productionEntries)
         .values({
-          entryNumber: `REV-${entry.entryNumber}`,
-          productionDate: entry.productionDate,
-          machineId: entry.machineId,
-          shiftId: entry.shiftId,
-          orderId: entry.orderId,
-          orderItemId: entry.orderItemId,
-          quantityProduced: -Number(entry.quantityProduced),
-          unit: entry.unit,
-          storyFileName: entry.storyFileName || '',
-          operatingGear: entry.operatingGear,
-          drawingGear: entry.drawingGear,
-          pickRatio: entry.pickRatio,
-          squareMetersPerBunt: entry.squareMetersPerBunt,
-          reedSpec: entry.reedSpec || '',
+          entryNumber: `REV-${currentEntry.entryNumber}`,
+          productionDate: currentEntry.productionDate,
+          machineId: currentEntry.machineId,
+          shiftId: currentEntry.shiftId,
+          orderId: currentEntry.orderId,
+          orderItemId: currentEntry.orderItemId,
+          quantityProduced: -Number(currentEntry.quantityProduced),
+          unit: currentEntry.unit,
+          storyFileName: currentEntry.storyFileName || '',
+          operatingGear: currentEntry.operatingGear,
+          drawingGear: currentEntry.drawingGear,
+          pickRatio: currentEntry.pickRatio,
+          squareMetersPerBunt: currentEntry.squareMetersPerBunt,
+          reedSpec: currentEntry.reedSpec || '',
           operatingHours: 0,
           downtimeMinutes: 0,
           status: 'reversed',
-          reversalOfId: entry.id,
+          reversalOfId: currentEntry.id,
           correctionReason: String(correctionReason).trim(),
-          notes: `حركة عكسية موثقة للسجل ${entry.entryNumber}`,
+          notes: `حركة عكسية موثقة للسجل ${currentEntry.entryNumber}`,
           createdByUid: req.authContext!.uid,
         })
         .returning();
 
-      return { original: reversedOrig, reversal: reversalEntry };
+      return { original: reversedOrig!, reversal: reversalEntry! };
     });
 
     await writeAuditLog({
@@ -1848,13 +1850,16 @@ apiRouter.post('/production/:id/reverse', requireAuth, requirePermission('produc
       action: 'REVERSE_PRODUCTION',
       tableName: 'production_entries',
       recordId: id,
-      summaryAr: `عكس سجل الإنتاج ${entry.entryNumber} — السبب: ${correctionReason}`,
+      summaryAr: `عكس سجل الإنتاج ${result.original.entryNumber} — السبب: ${correctionReason}`,
       beforeData: entry,
       afterData: result,
     });
 
     res.json(result);
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'PRODUCTION_NOT_FOUND') return res.status(404).json({ error: 'سجل الإنتاج غير موجود' });
+    if (message === 'PRODUCTION_ALREADY_REVERSED') return res.status(409).json({ error: 'تم عكس هذا السجل مسبقًا' });
     console.error('Reverse production failed:', error);
     res.status(500).json({ error: 'تعذر تنفيذ الحركة العكسية' });
   }
