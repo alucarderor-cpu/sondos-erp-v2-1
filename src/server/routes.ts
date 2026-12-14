@@ -18,6 +18,8 @@ import {
   importBatches,
   importRows,
   inventoryTransactions,
+  finishedGoodsLots,
+  finishedGoodsTransactions,
   lookupDefinitions,
   machines,
   orderDesigns,
@@ -2377,6 +2379,117 @@ apiRouter.post('/inventory/transactions', requireAuth, requirePermission('invent
   } catch (error) {
     console.error('Inventory tx failed:', error);
     res.status(500).json({ error: 'تعذر تسجيل حركة المخزون' });
+  }
+});
+
+
+apiRouter.get('/inventory/finished-goods', requireAuth, requirePermission('inventory.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [lots, whs, ds, cs, txs] = await Promise.all([
+      db.select().from(finishedGoodsLots).orderBy(desc(finishedGoodsLots.id)),
+      db.select().from(warehouses).orderBy(warehouses.id),
+      db.select().from(designs).orderBy(designs.designCode),
+      db.select().from(customers).orderBy(customers.nameAr),
+      db.select().from(finishedGoodsTransactions).orderBy(desc(finishedGoodsTransactions.id)).limit(100),
+    ]);
+    const wh = new Map(whs.map(x => [x.id, x.nameAr]));
+    const dm = new Map(ds.map(x => [Number(x.id), x]));
+    const cm = new Map(cs.map(x => [x.id, x.nameAr]));
+    res.json({
+      warehouses: whs.filter(x => x.isActive),
+      designs: ds.map(x => ({ id: Number(x.id), designCode: x.designCode, nameAr: x.nameAr, linkedCustomerId: x.linkedCustomerId, colors: x.colors, sizeOptions: x.sizeOptions })),
+      customers: cs.filter(x => x.isActive),
+      lots: lots.map(x => ({ ...x, designCode: x.designId ? dm.get(Number(x.designId))?.designCode || '' : '', designName: x.designId ? dm.get(Number(x.designId))?.nameAr || '' : '', customerName: x.customerId ? cm.get(x.customerId) || '' : 'غير مخصص', warehouseName: wh.get(x.warehouseId) || '' })),
+      transactions: txs,
+    });
+  } catch (error) { console.error(error); res.status(500).json({ error: 'تعذر جلب مخزون السجاد والرول' }); }
+});
+apiRouter.post('/inventory/finished-goods', requireAuth, requirePermission('inventory.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const b = req.body || {}, type = String(b.productType || ''), wh = Number(b.warehouseId);
+    const designId = b.designId ? Number(b.designId) : null, customerId = b.customerId ? Number(b.customerId) : null;
+    const width = Number(b.widthCm), qty = Number(b.quantity);
+    const length = type === 'carpet' ? Number(b.lengthCm) : null, rollLength = type === 'roll' ? Number(b.rollLengthM) : null;
+    if (!['carpet','roll'].includes(type) || !wh || !(width > 0) || !Number.isInteger(qty) || qty < 0 ||
+      (type === 'carpet' && !(Number(length) > 0)) || (type === 'roll' && !(Number(rollLength) > 0))) return res.status(400).json({ error: 'راجع نوع المنتج والمقاسات والكمية' });
+    if (designId) {
+      const [d] = await db.select().from(designs).where(eq(designs.id, designId));
+      if (!d) return res.status(404).json({ error: 'التصميم غير موجود' });
+      if (d.linkedCustomerId && d.linkedCustomerId !== customerId) return res.status(400).json({ error: 'العميل لا يطابق العميل المرتبط بالتصميم' });
+    }
+    const lotNumber = 'FG-' + new Date().getFullYear() + '-' + Date.now().toString().slice(-7);
+    const created = await db.transaction(async tx => {
+      const [lot] = await tx.insert(finishedGoodsLots).values({
+        lotNumber, warehouseId: wh, designId, customerId, productType: type, color: String(b.color || ''),
+        widthCm: width, lengthCm: length, rollLengthM: rollLength, quantity: qty,
+        unit: type === 'carpet' ? 'قطعة' : 'رول', notes: String(b.notes || ''), createdByUid: req.authContext!.uid,
+      }).returning();
+      if (qty > 0) await tx.insert(finishedGoodsTransactions).values({
+        txNumber: 'FGTX-' + Date.now(), lotId: lot!.id, txType: 'in', quantity: qty,
+        reason: 'رصيد افتتاحي / إضافة مخزون', txDate: String(b.txDate || new Date().toISOString().slice(0,10)), performedByUid: req.authContext!.uid,
+      });
+      return lot!;
+    });
+    await writeAuditLog({ actorUid:req.authContext!.uid, actorEmail:req.authContext!.email, actorRole:req.authContext!.actualRole, action:'CREATE', tableName:'finished_goods_lots', recordId:created.id, summaryAr:'إضافة دفعة مخزون منتج تام '+created.lotNumber, afterData:created });
+    res.status(201).json(created);
+  } catch (error) { console.error(error); res.status(500).json({ error: 'تعذر إضافة دفعة المخزون' }); }
+});
+apiRouter.post('/inventory/finished-goods/:id/transactions', requireAuth, requirePermission('inventory.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const lotId = Number(req.params.id), b = req.body || {}, type = String(b.txType || ''), qty = Number(b.quantity);
+    if (!['in','out','adjustment'].includes(type) || !Number.isInteger(qty) || qty <= 0) return res.status(400).json({ error: 'نوع الحركة والكمية الصحيحة مطلوبان' });
+    const result = await db.transaction(async tx => {
+      const [lot] = await tx.select().from(finishedGoodsLots).where(eq(finishedGoodsLots.id, lotId));
+      if (!lot || !lot.isActive) throw new Error('LOT_NOT_FOUND');
+      const next = type === 'in' ? lot.quantity + qty : type === 'out' ? lot.quantity - qty : qty;
+      if (next < 0) throw new Error('INSUFFICIENT_STOCK');
+      const [updated] = await tx.update(finishedGoodsLots).set({ quantity:next, updatedAt:new Date() }).where(eq(finishedGoodsLots.id,lotId)).returning();
+      const [movement] = await tx.insert(finishedGoodsTransactions).values({
+        txNumber:'FGTX-'+Date.now(), lotId, txType:type, quantity:qty, reason:String(b.reason||''),
+        txDate:String(b.txDate||new Date().toISOString().slice(0,10)), performedByUid:req.authContext!.uid,
+      }).returning();
+      return { lot:updated!, movement:movement! };
+    });
+    await writeAuditLog({ actorUid:req.authContext!.uid, actorEmail:req.authContext!.email, actorRole:req.authContext!.actualRole, action:'FINISHED_GOODS_TX', tableName:'finished_goods_transactions', recordId:result.movement.id, summaryAr:'حركة مخزون '+result.lot.lotNumber, afterData:result });
+    res.status(201).json(result);
+  } catch(error) {
+    const msg=error instanceof Error?error.message:'';
+    if(msg==='LOT_NOT_FOUND') return res.status(404).json({error:'دفعة المخزون غير موجودة'});
+    if(msg==='INSUFFICIENT_STOCK') return res.status(400).json({error:'الرصيد الحالي لا يكفي للصرف'});
+    console.error(error); res.status(500).json({error:'تعذر تسجيل الحركة'});
+  }
+});
+apiRouter.post('/inventory/finished-goods/:id/transfer', requireAuth, requirePermission('inventory.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const sourceId=Number(req.params.id), targetId=Number(req.body?.targetWarehouseId), qty=Number(req.body?.quantity);
+    if(!targetId || !Number.isInteger(qty) || qty<=0) return res.status(400).json({error:'المخزن المستلم والكمية مطلوبان'});
+    const result=await db.transaction(async tx=>{
+      const [source]=await tx.select().from(finishedGoodsLots).where(eq(finishedGoodsLots.id,sourceId));
+      if(!source || !source.isActive) throw new Error('LOT_NOT_FOUND');
+      if(source.quantity<qty) throw new Error('INSUFFICIENT_STOCK');
+      const [warehouse]=await tx.select().from(warehouses).where(eq(warehouses.id,targetId));
+      if(!warehouse || !warehouse.isActive) throw new Error('WAREHOUSE_NOT_FOUND');
+      const [updated]=await tx.update(finishedGoodsLots).set({quantity:source.quantity-qty,updatedAt:new Date()}).where(eq(finishedGoodsLots.id,sourceId)).returning();
+      const [target]=await tx.insert(finishedGoodsLots).values({
+        lotNumber:'FG-'+new Date().getFullYear()+'-'+Date.now().toString().slice(-7), warehouseId:targetId,
+        designId:source.designId, customerId:source.customerId, productType:source.productType, color:source.color,
+        widthCm:source.widthCm, lengthCm:source.lengthCm, rollLengthM:source.rollLengthM, quantity:qty,
+        unit:source.unit, notes:'تحويل من '+source.lotNumber, createdByUid:req.authContext!.uid,
+      }).returning();
+      const relation='XFER-'+Date.now();
+      await tx.insert(finishedGoodsTransactions).values([
+        {txNumber:'FGTX-'+Date.now()+'-O',lotId:sourceId,txType:'transfer_out',quantity:qty,relatedTxNumber:relation,reason:'تحويل إلى '+warehouse.nameAr,txDate:new Date().toISOString().slice(0,10),performedByUid:req.authContext!.uid},
+        {txNumber:'FGTX-'+Date.now()+'-I',lotId:target!.id,txType:'transfer_in',quantity:qty,relatedTxNumber:relation,reason:'تحويل من '+source.lotNumber,txDate:new Date().toISOString().slice(0,10),performedByUid:req.authContext!.uid},
+      ]);
+      return {source:updated!,target:target!};
+    });
+    res.status(201).json(result);
+  } catch(error) {
+    const msg=error instanceof Error?error.message:'';
+    if(msg==='LOT_NOT_FOUND') return res.status(404).json({error:'دفعة المخزون غير موجودة'});
+    if(msg==='INSUFFICIENT_STOCK') return res.status(400).json({error:'الرصيد الحالي لا يكفي للتحويل'});
+    if(msg==='WAREHOUSE_NOT_FOUND') return res.status(404).json({error:'المخزن المستلم غير موجود'});
+    console.error(error); res.status(500).json({error:'تعذر تحويل المخزون'});
   }
 });
 
