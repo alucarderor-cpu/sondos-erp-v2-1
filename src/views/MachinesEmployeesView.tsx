@@ -344,7 +344,7 @@ interface EmployeesPayload {
   employees: Array<{ id: number; code: string; fullName: string; roleType: string; phone: string; isActive: boolean; notes: string }>;
   employeeNameAliases: Array<{ id: number; sourceName: string; normalizedName: string; roleType: string; employeeId: number; employeeName: string; createdAt: string; createdBy: string }>;
   shifts: Array<{ id: number; nameAr: string; durationHours: number }>;
-  machines: Array<{ id: number; machineNumber: string }>;
+  machines: Array<{ id: number; machineNumber: string; status: string }>;
   holidays: Array<{ id: number; holidayDate: string; nameAr: string; substituteDate: string | null; notes: string; isActive: boolean }>;
   attendance: Array<{
     id: number;
