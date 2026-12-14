@@ -28,11 +28,13 @@ export function KpiTile({
   value,
   meta,
   tone = 'default',
+  onClick,
 }: {
   label: string;
   value: string | number;
   meta?: string;
   tone?: 'default' | 'success' | 'warning' | 'danger';
+  onClick?: () => void;
 }) {
   const valueTone =
     tone === 'success'
@@ -43,17 +45,21 @@ export function KpiTile({
           ? 'text-red-700 dark:text-red-400'
           : 'text-slate-900 dark:text-slate-100';
 
-  return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+  const content = (
+    <>
       <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
-      <div className={`text-2xl font-bold font-mono tabular-nums mt-1.5 ${valueTone}`}>
+      <div className={\`text-2xl font-bold font-mono tabular-nums mt-1.5 \${valueTone}\`}>
         {value}
       </div>
       {meta && (
         <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">{meta}</div>
       )}
-    </div>
+    </>
   );
+  const className = "w-full text-right bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4" + (onClick ? " hover:border-teal-500 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer transition" : "");
+  return onClick
+    ? <button type="button" onClick={onClick} className={className}>{content}</button>
+    : <div className={className}>{content}</div>;
 }
 
 export function StatusLabel({ status }: { status: string }) {
