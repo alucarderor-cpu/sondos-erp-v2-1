@@ -201,8 +201,22 @@ export function ReportsImportView() {
     const iso = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     return { from: iso(start), to: iso(end) };
   })();
+  const previousPeriodBounds = (() => {
+    const currentStart = new Date(periodBounds.from + 'T00:00:00');
+    const previousEnd = new Date(currentStart);
+    previousEnd.setDate(previousEnd.getDate() - 1);
+    const previousStart = new Date(previousEnd);
+    if (reportPeriod === 'week') previousStart.setDate(previousStart.getDate() - 6);
+    else if (reportPeriod === 'month') previousStart.setDate(1);
+    else if (reportPeriod === 'year') previousStart.setMonth(0, 1);
+    const iso = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    return { from: iso(previousStart), to: iso(previousEnd) };
+  })();
   const periodRows = (data?.dailySummary || []).filter((row) => row.date >= periodBounds.from && row.date <= periodBounds.to);
   const periodTotals = periodRows.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, quantity: acc.quantity + row.totalQuantity, squareMeters: acc.squareMeters + row.totalSquareMeters }), { entries: 0, quantity: 0, squareMeters: 0 });
+  const previousPeriodRows = (data?.dailySummary || []).filter((row) => row.date >= previousPeriodBounds.from && row.date <= previousPeriodBounds.to);
+  const previousPeriodTotals = previousPeriodRows.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, quantity: acc.quantity + row.totalQuantity, squareMeters: acc.squareMeters + row.totalSquareMeters }), { entries: 0, quantity: 0, squareMeters: 0 });
+  const productionChangePercent = previousPeriodTotals.quantity > 0 ? Number(((periodTotals.quantity - previousPeriodTotals.quantity) / previousPeriodTotals.quantity * 100).toFixed(1)) : null;
   const periodName = reportPeriod === 'day' ? 'اليومي' : reportPeriod === 'week' ? 'الأسبوعي' : reportPeriod === 'month' ? 'الشهري' : 'السنوي';
   const inPeriod = (date: string) => date >= periodBounds.from && date <= periodBounds.to;
   const periodOrders = (data?.orderDailySummary || []).filter((row) => inPeriod(row.date));
@@ -463,8 +477,9 @@ export function ReportsImportView() {
 
       {tab === 'daily' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">الطلبيات</p><strong className="text-xl">{periodOrderTotals.count}</strong><p className="text-[11px] text-slate-500">{periodOrderTotals.items} بند · {periodOrderTotals.quantity} وحدة</p></div>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">الإنتاج مقارنة بالفترة السابقة</p><strong className="text-xl">{periodTotals.quantity.toLocaleString('en-US')} بنط</strong><p className="text-[11px] text-slate-500">{previousPeriodBounds.from} إلى {previousPeriodBounds.to}: {previousPeriodTotals.quantity.toLocaleString('en-US')} بنط</p><p className={'text-[11px] font-semibold mt-1 ' + (productionChangePercent === null ? 'text-slate-500' : productionChangePercent >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400')}>{productionChangePercent === null ? 'لا توجد فترة سابقة للمقارنة' : (productionChangePercent > 0 ? '+' : '') + productionChangePercent + '% عن الفترة السابقة'}</p></div>
+          <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">الطلبيات</p><strong className="text-xl">{periodOrderTotals.count}</strong><p className="text-[11px] text-slate-500">{periodOrderTotals.items} بند · {periodOrderTotals.quantity} وحدة</p></div>
             <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">التصميمات</p><strong className="text-xl">{periodDesignCount}</strong></div>
             <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">القص</p><strong className="text-xl">{periodCutTotals.cut}</strong><p className="text-[11px] text-slate-500">هالك {periodCutTotals.waste} · {periodCutTotals.entries} سجل</p></div>
             <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">العطلات الرسمية</p><strong className="text-xl">{periodHolidayCount}</strong></div>
