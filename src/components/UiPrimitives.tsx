@@ -48,7 +48,7 @@ export function KpiTile({
   const content = (
     <>
       <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
-      <div className={\`text-2xl font-bold font-mono tabular-nums mt-1.5 \${valueTone}\`}>
+      <div className={"text-2xl font-bold font-mono tabular-nums mt-1.5 " + valueTone}>
         {value}
       </div>
       {meta && (
