@@ -527,6 +527,39 @@ export const employeeNameAliases = pgTable('employee_name_aliases', {
   createdBy: text('created_by').notNull().default(''),
 });
 
+
+export const finishedGoodsLots = pgTable('finished_goods_lots', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  lotNumber: text('lot_number').notNull().unique(),
+  warehouseId: integer('warehouse_id').references(() => warehouses.id).notNull(),
+  designId: bigint('design_id', { mode: 'number' }).references(() => designs.id),
+  customerId: integer('customer_id').references(() => customers.id),
+  productType: text('product_type').notNull(),
+  color: text('color').notNull().default(''),
+  widthCm: numeric('width_cm', { mode: 'number' }).notNull(),
+  lengthCm: numeric('length_cm', { mode: 'number' }),
+  rollLengthM: numeric('roll_length_m', { mode: 'number' }),
+  quantity: integer('quantity').notNull().default(0),
+  unit: text('unit').notNull(),
+  notes: text('notes').notNull().default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+export const finishedGoodsTransactions = pgTable('finished_goods_transactions', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  txNumber: text('tx_number').notNull().unique(),
+  lotId: bigint('lot_id', { mode: 'number' }).references(() => finishedGoodsLots.id).notNull(),
+  txType: text('tx_type').notNull(),
+  quantity: integer('quantity').notNull(),
+  relatedTxNumber: text('related_tx_number'),
+  reason: text('reason').notNull().default(''),
+  txDate: date('tx_date', { mode: 'string' }).notNull(),
+  performedByUid: text('performed_by_uid'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
 export const auditLogs = pgTable('audit_logs', {
   id: serial('id').primaryKey(),
   actorUid: text('actor_uid').notNull(),
