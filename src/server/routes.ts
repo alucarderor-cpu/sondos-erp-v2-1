@@ -2808,34 +2808,37 @@ apiRouter.post('/purchases/orders', requireAuth, requirePermission('purchases.cr
 apiRouter.post('/purchases/orders/:id/receive', requireAuth, requirePermission('purchases.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
-    const [po] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, id));
-    if (!po) return res.status(404).json({ error: 'أمر الشراء غير موجود' });
-    if (po.status === 'received') return res.status(400).json({ error: 'تم استلام أمر الشراء بالفعل' });
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'رقم أمر الشراء غير صالح' });
 
-    const items = await db.select().from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, id));
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from purchase_orders where id = ${id} for update`);
+      const [po] = await tx.select().from(purchaseOrders).where(eq(purchaseOrders.id, id));
+      if (!po) throw new Error('PO_NOT_FOUND');
+      if (po.status === 'received') throw new Error('PO_ALREADY_RECEIVED');
+      if (po.status !== 'ordered') throw new Error('PO_NOT_RECEIVABLE');
 
-    await db.transaction(async (tx) => {
-      await tx.update(purchaseOrders).set({ status: 'received' }).where(eq(purchaseOrders.id, id));
+      const items = await tx.select().from(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, id));
+      if (!items.length) throw new Error('PO_HAS_NO_ITEMS');
+
       for (const item of items) {
-        await tx
-          .update(purchaseOrderItems)
-          .set({ quantityReceived: item.quantityOrdered })
-          .where(eq(purchaseOrderItems.id, item.id));
+        const qty = Number(item.quantityOrdered);
+        if (!Number.isFinite(qty) || qty <= 0) throw new Error('PO_INVALID_QUANTITY');
+        await tx.execute(sql`select id from raw_materials where id = ${item.materialId} for update`);
+        const [material] = await tx.select().from(rawMaterials).where(eq(rawMaterials.id, item.materialId));
+        if (!material || !material.isActive) throw new Error('PO_MATERIAL_UNAVAILABLE');
+        if (Number(material.warehouseId) !== Number(po.warehouseId)) throw new Error('PO_WAREHOUSE_MISMATCH');
 
-        await tx
-          .update(rawMaterials)
-          .set({
-            currentStock: sql`${rawMaterials.currentStock} + ${item.quantityOrdered}`,
-            updatedAt: new Date(),
-          })
-          .where(eq(rawMaterials.id, item.materialId));
-
+        await tx.update(purchaseOrderItems).set({ quantityReceived: qty }).where(eq(purchaseOrderItems.id, item.id));
+        await tx.update(rawMaterials).set({
+          currentStock: sql`${rawMaterials.currentStock} + ${qty}`,
+          updatedAt: new Date(),
+        }).where(eq(rawMaterials.id, item.materialId));
         await tx.insert(inventoryTransactions).values({
-          txNumber: `TX-PO-${po.id}-${item.id}-${Date.now().toString().slice(-3)}`,
+          txNumber: `TX-PO-${po.id}-${item.id}-${Date.now().toString().slice(-4)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
           warehouseId: po.warehouseId,
           materialId: item.materialId,
           txType: 'in',
-          quantity: item.quantityOrdered,
+          quantity: qty,
           referenceType: 'purchase_order',
           referenceId: po.poNumber,
           reason: `استلام أمر شراء ${po.poNumber}`,
@@ -2843,6 +2846,8 @@ apiRouter.post('/purchases/orders/:id/receive', requireAuth, requirePermission('
           txDate: new Date().toISOString().slice(0, 10),
         });
       }
+      const [updatedPo] = await tx.update(purchaseOrders).set({ status: 'received' }).where(eq(purchaseOrders.id, id)).returning();
+      return { purchaseOrder: updatedPo!, receivedItems: items.length };
     });
 
     await writeAuditLog({
@@ -2852,12 +2857,19 @@ apiRouter.post('/purchases/orders/:id/receive', requireAuth, requirePermission('
       action: 'RECEIVE_PO',
       tableName: 'purchase_orders',
       recordId: id,
-      summaryAr: `استلام أمر الشراء ${po.poNumber} وإضافة الكميات إلى المخزون`,
-      beforeData: po,
+      summaryAr: `استلام أمر الشراء ${result.purchaseOrder.poNumber} وإضافة الكميات إلى المخزون`,
+      afterData: result,
     });
-
-    res.json({ ok: true });
+    res.json({ ok: true, ...result });
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'PO_NOT_FOUND') return res.status(404).json({ error: 'أمر الشراء غير موجود' });
+    if (message === 'PO_ALREADY_RECEIVED') return res.status(409).json({ error: 'تم استلام أمر الشراء بالفعل' });
+    if (message === 'PO_NOT_RECEIVABLE') return res.status(409).json({ error: 'حالة أمر الشراء لا تسمح بالاستلام' });
+    if (message === 'PO_HAS_NO_ITEMS') return res.status(400).json({ error: 'أمر الشراء لا يحتوي على بنود' });
+    if (message === 'PO_INVALID_QUANTITY') return res.status(400).json({ error: 'يوجد بند بكمية غير صالحة' });
+    if (message === 'PO_MATERIAL_UNAVAILABLE') return res.status(400).json({ error: 'إحدى الخامات غير موجودة أو غير نشطة' });
+    if (message === 'PO_WAREHOUSE_MISMATCH') return res.status(400).json({ error: 'مخزن أمر الشراء لا يطابق المخزن المحدد للخامة؛ لم يتم ترحيل أي كمية' });
     console.error('Receive PO failed:', error);
     res.status(500).json({ error: 'تعذر استلام أمر الشراء' });
   }
