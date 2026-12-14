@@ -3268,11 +3268,14 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const hours = rows.reduce((s, r) => s + Number(r.operatingHours), 0);
       const downtimeMin = rows.reduce((s, r) => s + Number(r.downtimeMinutes), 0);
       const squareMeters = rows.reduce((s, r) => s + Number(r.quantityProduced || 0) * Number(r.squareMetersPerBunt || 0), 0);
+      const targetQuantity = rows.reduce((sum, row) => { const shift = allShifts.find((item) => item.id === row.shiftId); return sum + (shift && Number(shift.durationHours) > 0 ? Number(shift.targetBunt) / Number(shift.durationHours) * Number(row.operatingHours || 0) : 0); }, 0);
       return {
         machineNumber: m.machineNumber,
         status: m.status,
         entriesCount: rows.length,
         totalQuantity: Number(qty.toFixed(2)),
+        targetQuantity: Number(targetQuantity.toFixed(2)),
+        efficiency: targetQuantity > 0 ? Number((qty / targetQuantity * 100).toFixed(1)) : 0,
         totalSquareMeters: Number(squareMeters.toFixed(2)),
         operatingHours: Number(hours.toFixed(1)),
         downtimeMinutes: downtimeMin,
@@ -3285,6 +3288,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const qty = rows.reduce((s, r) => s + Number(r.quantityProduced), 0);
       const squareMeters = rows.reduce((s, r) => s + Number(r.quantityProduced || 0) * Number(r.squareMetersPerBunt || 0), 0);
       const buntTotal = qty;
+      const targetQuantity = rows.reduce((sum, row) => Number(sum) + (Number(sh.durationHours) > 0 ? Number(sh.targetBunt) / Number(sh.durationHours) * Number(row.operatingHours || 0) : 0), 0);
       const avgBuntPerEntry = rows.length > 0 ? buntTotal / rows.length : 0;
       return {
         shiftName: sh.nameAr,
@@ -3292,6 +3296,8 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         targetBunt: sh.targetBunt,
         entriesCount: rows.length,
         totalQuantity: Number(qty.toFixed(2)),
+        targetQuantity: Number(targetQuantity.toFixed(2)),
+        efficiency: targetQuantity > 0 ? Number((buntTotal / targetQuantity * 100).toFixed(1)) : 0,
         totalSquareMeters: Number(squareMeters.toFixed(2)),
         totalBunt: Number(buntTotal.toFixed(2)),
         avgBuntPerShift: Number(avgBuntPerEntry.toFixed(2)),
@@ -3467,9 +3473,12 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     for (const entry of activeProd) {
       const machineNumber = machineNames.get(entry.machineId) ?? '';
       const key = entry.productionDate + '|' + entry.machineId;
-      const current = machineDaily.get(key) ?? { date: entry.productionDate, machineId: entry.machineId, machineNumber, entriesCount: 0, totalQuantity: 0, totalSquareMeters: 0, operatingHours: 0, downtimeMinutes: 0 };
+      const machineShift = allShifts.find((item) => item.id === entry.shiftId);
+      const entryTarget = machineShift && Number(machineShift.durationHours) > 0 ? Number(machineShift.targetBunt) / Number(machineShift.durationHours) * Number(entry.operatingHours || 0) : 0;
+      const current = machineDaily.get(key) ?? { date: entry.productionDate, machineId: entry.machineId, machineNumber, entriesCount: 0, totalQuantity: 0, targetQuantity: 0, totalSquareMeters: 0, operatingHours: 0, downtimeMinutes: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
+      current.targetQuantity += entryTarget;
       current.totalSquareMeters += Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0);
       current.operatingHours += Number(entry.operatingHours || 0);
       current.downtimeMinutes += Number(entry.downtimeMinutes || 0);
@@ -3481,9 +3490,11 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     for (const entry of activeProd) {
       const key = entry.productionDate + '|' + entry.shiftId;
       const shift = allShifts.find((item) => item.id === entry.shiftId);
-      const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftId: entry.shiftId, shiftName: shiftNames.get(entry.shiftId) ?? '', durationHours: Number(shift?.durationHours || 0), targetBunt: Number(shift?.targetBunt || 0), entriesCount: 0, totalQuantity: 0, totalBunt: 0, totalSquareMeters: 0 };
+      const entryTarget = shift && Number(shift.durationHours) > 0 ? Number(shift.targetBunt) / Number(shift.durationHours) * Number(entry.operatingHours || 0) : 0;
+      const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftId: entry.shiftId, shiftName: shiftNames.get(entry.shiftId) ?? '', durationHours: Number(shift?.durationHours || 0), targetBunt: Number(shift?.targetBunt || 0), entriesCount: 0, totalQuantity: 0, targetQuantity: 0, totalBunt: 0, totalSquareMeters: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
+      current.targetQuantity += entryTarget;
       current.totalBunt += Number(entry.quantityProduced || 0);
       current.totalSquareMeters += Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0);
       shiftDaily.set(key, current);
