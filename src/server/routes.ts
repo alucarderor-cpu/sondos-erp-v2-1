@@ -2383,6 +2383,107 @@ apiRouter.post('/inventory/transactions', requireAuth, requirePermission('invent
 });
 
 
+apiRouter.post('/inventory/finished-goods/from-cutting/:id', requireAuth, requirePermission('inventory.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const cuttingId = Number(req.params.id);
+    const body = req.body || {};
+    const result = await db.transaction(async (tx) => {
+      const [cut] = await tx.select().from(cuttingEntries).where(eq(cuttingEntries.id, cuttingId));
+      if (!cut) throw new Error('CUTTING_NOT_FOUND');
+      if (cut.status !== 'completed') throw new Error('CUTTING_NOT_COMPLETED');
+      const [existing] = await tx.select().from(finishedGoodsTransactions).where(eq(finishedGoodsTransactions.sourceCuttingEntryId, cuttingId)).limit(1);
+      if (existing) throw new Error('CUTTING_ALREADY_RECEIVED');
+
+      const quantity = Number(cut.cutQuantity);
+      if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('INVALID_CUT_QUANTITY');
+      const [order] = await tx.select().from(orders).where(eq(orders.id, cut.orderId));
+      const [item] = await tx.select().from(orderItems).where(eq(orderItems.id, cut.orderItemId));
+      if (!order || !item || item.orderId !== order.id) throw new Error('ORDER_ITEM_MISMATCH');
+
+      const productType = /رول|roll/i.test(item.carpetType) ? 'roll' : 'carpet';
+      const unit = String(cut.unit || (productType === 'roll' ? 'رول' : 'قطعة')).trim();
+      if ((productType === 'roll' && !/رول|roll/i.test(unit)) || (productType === 'carpet' && !/قطعة|سجادة|carpet/i.test(unit))) {
+        throw new Error('CUTTING_UNIT_MISMATCH');
+      }
+      const rollLengthM = productType === 'roll' ? Number(body.rollLengthM) : null;
+      if (productType === 'roll' && (!Number.isFinite(rollLengthM) || Number(rollLengthM) <= 0)) throw new Error('ROLL_LENGTH_REQUIRED');
+
+      const linkedDesigns = await tx.select().from(orderDesigns).where(and(
+        eq(orderDesigns.orderId, cut.orderId),
+        eq(orderDesigns.orderItemId, cut.orderItemId),
+      ));
+      let designId = body.designId ? Number(body.designId) : null;
+      if (!designId && linkedDesigns.length === 1) designId = Number(linkedDesigns[0]!.designId);
+      if (!designId && linkedDesigns.length > 1) throw new Error('DESIGN_SELECTION_REQUIRED');
+      if (designId && !linkedDesigns.some((link) => Number(link.designId) === designId)) throw new Error('DESIGN_NOT_LINKED');
+      const [design] = designId ? await tx.select().from(designs).where(eq(designs.id, designId)) : [null];
+      if (designId && (!design || design.status !== 'active')) throw new Error('DESIGN_NOT_ACTIVE');
+      if (design?.linkedCustomerId && design.linkedCustomerId !== order.customerId) throw new Error('DESIGN_CUSTOMER_MISMATCH');
+
+      const warehouseId = body.warehouseId ? Number(body.warehouseId) : null;
+      const [warehouse] = warehouseId
+        ? await tx.select().from(warehouses).where(eq(warehouses.id, warehouseId))
+        : await tx.select().from(warehouses).where(eq(warehouses.code, 'WH-CARPET'));
+      if (!warehouse || !warehouse.isActive) throw new Error('WAREHOUSE_NOT_FOUND');
+
+      const color = String(body.color || item.colors || design?.colors || '').trim();
+      const [lot] = await tx.insert(finishedGoodsLots).values({
+        lotNumber: 'FG-' + new Date().getFullYear() + '-' + Date.now().toString().slice(-7),
+        warehouseId: warehouse.id,
+        designId: designId,
+        customerId: order.customerId,
+        productType,
+        color,
+        widthCm: item.widthCm,
+        lengthCm: productType === 'carpet' ? item.lengthCm : null,
+        rollLengthM,
+        quantity,
+        unit,
+        notes: 'استلام ناتج القص ' + cut.cuttingNumber + ' للطلبية ' + order.orderNumber,
+        createdByUid: req.authContext!.uid,
+      }).returning();
+      const [movement] = await tx.insert(finishedGoodsTransactions).values({
+        txNumber: 'FGTX-' + Date.now() + '-CUT-' + cuttingId,
+        lotId: lot!.id,
+        txType: 'in',
+        quantity,
+        reason: 'استلام منتج تام من عملية القص ' + cut.cuttingNumber,
+        txDate: String(cut.cuttingDate),
+        performedByUid: req.authContext!.uid,
+        sourceCuttingEntryId: cuttingId,
+      }).returning();
+      return { lot: lot!, movement: movement!, cutting: cut.cuttingNumber };
+    });
+    await writeAuditLog({
+      actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole,
+      action: 'FINISHED_GOODS_FROM_CUTTING', tableName: 'finished_goods_transactions',
+      recordId: String(result.movement.id),
+      summaryAr: 'استلام ' + result.lot.quantity + ' ' + result.lot.unit + ' من القص ' + result.cutting,
+      afterData: result,
+    });
+    res.status(201).json(result);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : '';
+    const errors: Record<string, [number, string]> = {
+      CUTTING_NOT_FOUND: [404, 'عملية القص غير موجودة'],
+      CUTTING_NOT_COMPLETED: [400, 'لا يمكن الاستلام إلا بعد اكتمال عملية القص'],
+      CUTTING_ALREADY_RECEIVED: [409, 'تم استلام ناتج عملية القص إلى المخزن من قبل'],
+      INVALID_CUT_QUANTITY: [400, 'كمية القص يجب أن تكون عددًا صحيحًا أكبر من صفر'],
+      ORDER_ITEM_MISMATCH: [400, 'بند القص لا يتبع الطلبية المحددة'],
+      CUTTING_UNIT_MISMATCH: [400, 'وحدة القص لا تتوافق مع نوع المنتج في بند الطلبية'],
+      ROLL_LENGTH_REQUIRED: [400, 'حدد طول الرول بالمتر قبل الاستلام'],
+      DESIGN_SELECTION_REQUIRED: [400, 'البند مرتبط بأكثر من تصميم؛ حدد التصميم المطلوب'],
+      DESIGN_NOT_LINKED: [400, 'التصميم المحدد غير مرتبط ببند الطلبية'],
+      DESIGN_NOT_ACTIVE: [400, 'التصميم المحدد غير نشط'],
+      DESIGN_CUSTOMER_MISMATCH: [400, 'العميل المرتبط بالتصميم لا يطابق عميل الطلبية'],
+      WAREHOUSE_NOT_FOUND: [404, 'مخزن السجاد غير موجود أو غير نشط'],
+    };
+    if (errors[msg]) return res.status(errors[msg]![0]).json({ error: errors[msg]![1] });
+    console.error('Receive finished goods from cutting failed:', error);
+    res.status(500).json({ error: 'تعذر استلام ناتج القص إلى مخزن المنتج التام' });
+  }
+});
+
 apiRouter.get('/inventory/finished-goods', requireAuth, requirePermission('inventory.view'), async (_req: AuthRequest, res: Response) => {
   try {
     const [lots, whs, ds, cs, txs] = await Promise.all([
