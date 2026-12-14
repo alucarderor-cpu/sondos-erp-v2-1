@@ -518,6 +518,9 @@ apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'),
       nextMimeType = String(mimeType);
     }
     const nextCustomerId = linkedCustomerId !== undefined ? (linkedCustomerId ? Number(linkedCustomerId) : null) : existing.linkedCustomerId;
+    if (linkedCustomerId !== undefined && nextCustomerId !== null && (!Number.isInteger(nextCustomerId) || nextCustomerId <= 0)) {
+      return res.status(400).json({ error: 'العميل المحدد للتصميم غير صالح' });
+    }
     const linkedOrderCustomers = await db.select({ customerId: orders.customerId }).from(orderDesigns)
       .innerJoin(orders, eq(orderDesigns.orderId, orders.id)).where(eq(orderDesigns.designId, id));
     if (nextCustomerId) {
