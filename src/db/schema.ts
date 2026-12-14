@@ -4,12 +4,14 @@ import {
   date,
   doublePrecision,
   integer,
+  index,
   jsonb,
   numeric,
   pgTable,
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 // 1. المستخدمون والصلاحيات (Users & RBAC)
@@ -159,7 +161,9 @@ export const attendanceRecords = pgTable('attendance_records', {
   notes: text('notes').default(''),
   createdByUid: text('created_by_uid').default('system'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => ({
+  employeeDateShiftUnique: uniqueIndex('attendance_employee_date_shift_uidx').on(table.employeeId, table.workDate, table.shiftId),
+}));
 
 // 3. العملاء والطلبيات (Customers & Orders)
 export const customers = pgTable('customers', {
@@ -228,7 +232,9 @@ export const designs = pgTable('designs', {
   createdByUid: text('created_by_uid'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
-});
+}, (table) => ({
+  linkedCustomerIdIdx: index('designs_linked_customer_id_idx').on(table.linkedCustomerId),
+}));
 
 export const orderStories = pgTable('order_stories', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
@@ -319,7 +325,9 @@ export const productionEntries = pgTable('production_entries', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   sourceImportRowId: bigint('source_import_row_id', { mode: 'number' }),
   sourceImportPayload: jsonb('source_import_payload'),
-});
+}, (table) => ({
+  reversalOfUnique: uniqueIndex('production_entries_single_reversal_uidx').on(table.reversalOfId),
+}));
 
 export const productionParticipants = pgTable('production_participants', {
   id: serial('id').primaryKey(),
@@ -370,7 +378,9 @@ export const buntCalculations = pgTable('bunt_calculations', {
   approvedByUid: text('approved_by_uid'),
   approvedAt: timestamp('approved_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => ({
+  productionEntryUnique: uniqueIndex('bunt_calculations_single_per_entry_uidx').on(table.productionEntryId),
+}));
 
 export const cuttingEntries = pgTable('cutting_entries', {
   id: serial('id').primaryKey(),
@@ -525,7 +535,9 @@ export const employeeNameAliases = pgTable('employee_name_aliases', {
   employeeId: integer('employee_id').references(() => employees.id).notNull(),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   createdBy: text('created_by').notNull().default(''),
-});
+}, (table) => ({
+  employeeIdIdx: index('employee_name_aliases_employee_id_idx').on(table.employeeId),
+}));
 
 
 export const finishedGoodsLots = pgTable('finished_goods_lots', {
