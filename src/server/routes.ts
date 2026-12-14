@@ -1724,6 +1724,12 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
     if (!itemRow || Number(itemRow.orderId) !== Number(entry.orderId)) return res.status(400).json({ error: 'بند الطلبية غير موجود أو لا يتبع الطلبية المحددة' });
 
     const updated = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from production_entries where id = ${id} for update`);
+      const [lockedEntry] = await tx.select().from(productionEntries).where(eq(productionEntries.id, id));
+      if (!lockedEntry) throw new Error('PRODUCTION_NOT_FOUND');
+      if (lockedEntry.status === 'approved') throw new Error('PRODUCTION_ALREADY_APPROVED');
+      if (lockedEntry.status === 'reversed') throw new Error('PRODUCTION_ALREADY_REVERSED');
+
       const [approved] = await tx
         .update(productionEntries)
         .set({
@@ -1735,31 +1741,31 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
         .where(eq(productionEntries.id, id))
         .returning();
 
-      // Auto-create Bunt calculation draft if not exists
+      // Auto-create exactly one Bunt calculation draft for this production entry.
       const existingBunt = await tx
         .select()
         .from(buntCalculations)
         .where(eq(buntCalculations.productionEntryId, id));
 
       if (existingBunt.length === 0) {
-        const calcBunt = Number(Number(entry.quantityProduced).toFixed(3));
+        const calcBunt = Number(Number(lockedEntry.quantityProduced).toFixed(3));
         await tx.insert(buntCalculations).values({
-          calculationNumber: `BNT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`,
+          calculationNumber: `BNT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
           productionEntryId: id,
           orderItemId: itemRow.id,
           widthCm: itemRow.widthCm,
           lengthCm: itemRow.lengthCm,
           densityPicks: itemRow.densityPicks,
           formulaFactor: 1,
-          quantityProduced: entry.quantityProduced,
+          quantityProduced: lockedEntry.quantityProduced,
           calculatedBunt: calcBunt,
-          calculatedSquareMeters: entry.squareMetersPerBunt ? Number((calcBunt * entry.squareMetersPerBunt).toFixed(3)) : 0,
-          squareMetersPerBunt: entry.squareMetersPerBunt,
-          storyFileName: entry.storyFileName || '',
-          operatingGear: entry.operatingGear,
-          drawingGear: entry.drawingGear,
-          pickRatio: entry.pickRatio,
-          reedSpec: entry.reedSpec || '',
+          calculatedSquareMeters: lockedEntry.squareMetersPerBunt ? Number((calcBunt * lockedEntry.squareMetersPerBunt).toFixed(3)) : 0,
+          squareMetersPerBunt: lockedEntry.squareMetersPerBunt,
+          storyFileName: lockedEntry.storyFileName || '',
+          operatingGear: lockedEntry.operatingGear,
+          drawingGear: lockedEntry.drawingGear,
+          pickRatio: lockedEntry.pickRatio,
+          reedSpec: lockedEntry.reedSpec || '',
           status: 'draft',
           createdByUid: req.authContext!.uid,
         });
