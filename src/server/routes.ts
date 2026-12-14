@@ -3474,7 +3474,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       cuttingDaily.set(cut.cuttingDate, current);
     }
 
-    const machineDaily = new Map<string, { date: string; machineNumber: string; entriesCount: number; totalQuantity: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>();
+    const machineDaily = new Map<string, { date: string; machineId: number; machineNumber: string; entriesCount: number; totalQuantity: number; targetQuantity: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>();
     const machineNames = new Map(allMachines.map((machine) => [machine.id, machine.machineNumber]));
     for (const entry of activeProd) {
       const machineNumber = machineNames.get(entry.machineId) ?? '';
@@ -3491,7 +3491,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       machineDaily.set(key, current);
     }
 
-    const shiftDaily = new Map<string, { date: string; shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>();
+    const shiftDaily = new Map<string, { date: string; shiftId: number; shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; targetQuantity: number; totalBunt: number; totalSquareMeters: number }>();
     const shiftNames = new Map(allShifts.map((shift) => [shift.id, shift.nameAr]));
     for (const entry of activeProd) {
       const key = entry.productionDate + '|' + entry.shiftId;
