@@ -2658,9 +2658,15 @@ apiRouter.post('/inventory/transactions', requireAuth, async (req: AuthRequest, 
     const requestedQty = Number(quantity);
     const whId = Number(warehouseId);
     const matId = Number(materialId);
+    const dateValue = String(txDate || new Date().toISOString().slice(0, 10));
+    const dateParts = dateValue.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+    const validTxDate = Boolean(dateParts && (() => {
+      const parsed = new Date(Date.UTC(Number(dateParts![1]), Number(dateParts![2]) - 1, Number(dateParts![3])));
+      return parsed.getUTCFullYear() === Number(dateParts![1]) && parsed.getUTCMonth() === Number(dateParts![2]) - 1 && parsed.getUTCDate() === Number(dateParts![3]);
+    })());
     if (!['in', 'out', 'return', 'reversal'].includes(type) || !Number.isFinite(requestedQty) || requestedQty <= 0 ||
-      !Number.isInteger(whId) || whId <= 0 || !Number.isInteger(matId) || matId <= 0) {
-      return res.status(400).json({ error: 'نوع الحركة والكمية والمخزن والخامة بيانات مطلوبة وصحيحة' });
+      !Number.isInteger(whId) || whId <= 0 || !Number.isInteger(matId) || matId <= 0 || !validTxDate) {
+      return res.status(400).json({ error: 'نوع الحركة والكمية والمخزن والخامة وتاريخ الحركة بيانات مطلوبة وصحيحة' });
     }
     const requiredPermission = type === 'reversal' ? 'inventory.manage' : 'inventory.create';
     if (!req.authContext!.permissions.includes(requiredPermission)) {
@@ -2703,7 +2709,7 @@ apiRouter.post('/inventory/transactions', requireAuth, async (req: AuthRequest, 
         reversalOfId: originalId,
         reason: String(reason || (originalId ? 'عكس حركة ' + originalId : '')),
         performedByUid: req.authContext!.uid,
-        txDate: String(txDate || new Date().toISOString().slice(0, 10)),
+        txDate: dateValue,
       }).returning();
       await tx.update(rawMaterials).set({
         currentStock: sql`${rawMaterials.currentStock} + ${delta}`,
