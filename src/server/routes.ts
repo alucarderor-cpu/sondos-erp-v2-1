@@ -111,7 +111,7 @@ async function createDesignSignedUrl(storagePath: string): Promise<string> {
       body: JSON.stringify({ expiresIn: 3600 }),
     });
     if (!response.ok) {
-      console.warn('Design preview URL unavailable; stored design remains accessible by its storage path.');
+      console.warn('Design preview URL unavailable; keeping the saved design record available.');
       return '';
     }
     const data = await response.json() as { signedURL?: string };
