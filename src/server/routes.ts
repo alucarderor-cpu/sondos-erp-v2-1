@@ -359,6 +359,8 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
         totalProduced: Number(totalProduced.toFixed(2)),
         totalApprovedBunt: Number(totalApprovedBunt.toFixed(2)),
         activeMachinesCount: activeMachines.length,
+        inactiveMachinesCount: allMachines.filter((machine) => machine.status === 'inactive').length,
+        maintenanceMachinesCount: allMachines.filter((machine) => machine.status === 'maintenance').length,
         totalMachinesCount: allMachines.length,
         pendingApprovalCount,
         approvedProdCount,
