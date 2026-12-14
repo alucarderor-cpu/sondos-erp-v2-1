@@ -294,9 +294,20 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
     const activeMachines = allMachines.filter((m) => m.status === 'active');
     const latestProductionDate = nonReversedProd.reduce((latest, p) => p.productionDate > latest ? p.productionDate : latest, '');
     const latestDayEntries = latestProductionDate ? nonReversedProd.filter((p) => p.productionDate === latestProductionDate) : [];
-    const productionByDate = new Map<string, number>();
-    for (const entry of nonReversedProd) productionByDate.set(entry.productionDate, (productionByDate.get(entry.productionDate) ?? 0) + Number(entry.quantityProduced || 0));
-    const productionTrend = Array.from(productionByDate.entries()).sort((a, b) => a[0].localeCompare(b[0])).slice(-7).map(([date, quantity]) => ({ date, quantity: Number(quantity.toFixed(2)) }));
+    const productionByDate = new Map<string, { date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number }>();
+    for (const entry of nonReversedProd) {
+      const current = productionByDate.get(entry.productionDate) ?? { date: entry.productionDate, entriesCount: 0, totalQuantity: 0, approvedQuantity: 0 };
+      current.entriesCount += 1;
+      current.totalQuantity += Number(entry.quantityProduced || 0);
+      if (entry.status === 'approved') current.approvedQuantity += Number(entry.quantityProduced || 0);
+      productionByDate.set(entry.productionDate, current);
+    }
+    const dailySummary = Array.from(productionByDate.values()).sort((a, b) => a.date.localeCompare(b.date)).map((row) => ({
+      ...row,
+      totalQuantity: Number(row.totalQuantity.toFixed(2)),
+      approvedQuantity: Number(row.approvedQuantity.toFixed(2)),
+    }));
+    const productionTrend = dailySummary.slice(-7).map(({ date, totalQuantity }) => ({ date, quantity: totalQuantity }));
     const customerNames = new Map(allCustomers.map((c) => [c.id, c.nameAr]));
     const latestOrders = allOrders.slice(0, 5).map((o) => ({
       ...o,
@@ -328,6 +339,7 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
       },
       latestOrders,
       productionTrend,
+      dailySummary,
       lowStockMaterials,
       recentAudit: allAudit,
     });
