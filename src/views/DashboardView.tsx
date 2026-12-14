@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../lib/api.ts';
 import { ErrorBanner, KpiTile, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
 
@@ -66,7 +66,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
     approved: sum.approved + row.approvedQuantity,
     entries: sum.entries + row.entriesCount,
   }), { quantity: 0, approved: 0, entries: 0 });
-  const chartRows = useMemo(() => {
+  const chartRows = (() => {
     if (period === 'year') {
       const grouped = new Map<string, number>();
       for (const row of periodRows) {
@@ -76,7 +76,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
       return Array.from(grouped, ([date, quantity]) => ({ date, quantity }));
     }
     return periodRows.slice(-14).map((row) => ({ date: row.date, quantity: row.totalQuantity }));
-  }, [data.dailySummary, period, periodFrom, anchorDate]);
+  })();
   const chartMax = Math.max(1, ...chartRows.map((row) => row.quantity));
   const periodLabel = period === '7d' ? 'آخر 7 أيام' : period === '30d' ? 'آخر 30 يومًا' : period === 'month' ? 'الشهر' : 'السنة';
 
