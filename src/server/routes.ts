@@ -2039,6 +2039,7 @@ apiRouter.post('/bunt/:id/review', requireAuth, requirePermission('bunt.review')
       action: 'REVIEW_BUNT',
       tableName: 'bunt_calculations',
       recordId: id,
+      summaryAr: `مراجعة حساب البنط ${existing.calculationNumber}`,
       beforeData: existing,
       afterData: updated,
     });
