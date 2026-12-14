@@ -9,7 +9,7 @@ import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components
 interface ReportsPayload {
   byMachine: Array<{ machineNumber: string; status: string; entriesCount: number; totalQuantity: number; targetQuantity: number; efficiency: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>;
   byShift: Array<{ shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; targetQuantity: number; efficiency: number; totalSquareMeters: number; totalBunt: number; avgBuntPerShift: number }>;
-  orderItemPerformance: Array<{ orderId: number; orderNumber: string; orderDate: string; itemId: number; productName: string; carpetType: string; size: string; colors: string; designCode: string; designName: string; orderedQuantity: number; targetSquareMeters: number; actualBunt: number; actualSquareMeters: number; remainingSquareMeters: number; completionPercent: number; storyLinked: boolean }>;
+  orderItemPerformance: Array<{ orderId: number; orderNumber: string; orderDate: string; customerId: number; customerName: string; itemId: number; productName: string; carpetType: string; size: string; colors: string; designCode: string; designName: string; drawingGear: string; orderedQuantity: number; targetSquareMeters: number; actualBunt: number; actualSquareMeters: number; remainingSquareMeters: number; completionPercent: number; storyLinked: boolean }>;
   workerPerformance: Array<{
     employeeId: number;
     fullName: string;
@@ -86,6 +86,7 @@ export function ReportsImportView() {
   const [customReportFrom, setCustomReportFrom] = useState(new Date().toLocaleDateString('en-CA'));
   const [customReportTo, setCustomReportTo] = useState(new Date().toLocaleDateString('en-CA'));
   const [workerMachineFilter, setWorkerMachineFilter] = useState('all');
+  const [orderCustomerFilter, setOrderCustomerFilter] = useState('all');
   const [workerShiftFilter, setWorkerShiftFilter] = useState('all');
 
   const load = async () => {
@@ -274,11 +275,12 @@ export function ReportsImportView() {
   const periodMachineSummary = Array.from(periodMachines.reduce((map, row) => { const current = map.get(row.machineNumber) || { machineNumber: row.machineNumber, entriesCount: 0, totalQuantity: 0, targetQuantity: 0, totalSquareMeters: 0, operatingHours: 0, downtimeMinutes: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.targetQuantity += row.targetQuantity; current.totalSquareMeters += row.totalSquareMeters; current.operatingHours += row.operatingHours; current.downtimeMinutes += row.downtimeMinutes; map.set(row.machineNumber, current); return map; }, new Map<string, { machineNumber: string; entriesCount: number; totalQuantity: number; targetQuantity: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>()).values()).map((row) => ({ ...row, efficiency: row.targetQuantity > 0 ? Number((row.totalQuantity / row.targetQuantity * 100).toFixed(1)) : 0 }));
   const periodShiftSummary = Array.from(periodShifts.reduce((map, row) => { const current = map.get(row.shiftName) || { shiftName: row.shiftName, durationHours: row.durationHours, targetBunt: row.targetBunt, entriesCount: 0, totalQuantity: 0, targetQuantity: 0, totalBunt: 0, totalSquareMeters: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.targetQuantity += row.targetQuantity; current.totalBunt += row.totalBunt; current.totalSquareMeters += row.totalSquareMeters; map.set(row.shiftName, current); return map; }, new Map<string, { shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; targetQuantity: number; totalBunt: number; totalSquareMeters: number }>()).values()).map((row) => ({ ...row, efficiency: row.targetQuantity > 0 ? Number((row.totalBunt / row.targetQuantity * 100).toFixed(1)) : 0 }));
   const periodDowntimeSummary = Array.from(periodDowntime.reduce((map, row) => { const current = map.get(row.reasonName) || { reasonName: row.reasonName, minutes: 0, occurrences: 0 }; current.minutes += row.minutes; current.occurrences += row.occurrences; map.set(row.reasonName, current); return map; }, new Map<string, { reasonName: string; minutes: number; occurrences: number }>()).values());
-  const orderItemTotals = (data?.orderItemPerformance || []).reduce((acc, row) => ({ target: acc.target + row.targetSquareMeters, actual: acc.actual + row.actualSquareMeters, remaining: acc.remaining + row.remainingSquareMeters }), { target: 0, actual: 0, remaining: 0 });
+  const filteredOrderItemPerformance = (data?.orderItemPerformance || []).filter((row) => orderCustomerFilter === 'all' || String(row.customerId) === orderCustomerFilter);
+  const orderItemTotals = filteredOrderItemPerformance.reduce((acc, row) => ({ target: acc.target + row.targetSquareMeters, actual: acc.actual + row.actualSquareMeters, remaining: acc.remaining + row.remainingSquareMeters }), { target: 0, actual: 0, remaining: 0 });
   const exportOrderItemWorkbook = () => downloadWorkbook(
     'مقارنة مساحة الطلبيات بالإنتاج', 'مقارنة المطلوب والمنفذ والمتبقي حسب الطلبية والتصميم واللون والمقاس.',
-    [{ name: 'مقارنة البنود', rows: (data?.orderItemPerformance || []).map(row => ({
-      'رقم الطلبية': row.orderNumber, 'التصميم': row.designCode || row.productName, 'اسم التصميم': row.designName,
+    [{ name: 'مقارنة البنود', rows: filteredOrderItemPerformance.map(row => ({
+      'العميل': row.customerName, 'رقم الطلبية': row.orderNumber, 'التصميم': row.designCode || row.productName, 'اسم التصميم': row.designName, 'مسنن الرسم': row.drawingGear,
       'اللون': row.colors, 'المقاس': row.size, 'الكمية المطلوبة': row.orderedQuantity,
       'المساحة المطلوبة م²': row.targetSquareMeters, 'البنط المنتج': row.actualBunt,
       'المساحة المنتجة م²': row.actualSquareMeters, 'المتبقي م²': row.remainingSquareMeters,
@@ -494,6 +496,7 @@ export function ReportsImportView() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><h3 className="text-sm font-semibold">مقارنة مساحة كل بند مطلوب بالإنتاج الفعلي</h3><p className="text-[11px] text-slate-500">المساحة المطلوبة من مقاس وكمية الطلبية، والمساحة المنتجة من البنط عند ربط سجل الإنتاج بملف قصة.</p></div>
+            <select aria-label="تصفية حسب العميل" value={orderCustomerFilter} onChange={(e) => setOrderCustomerFilter(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="all">كل العملاء</option>{Array.from(new Map((data?.orderItemPerformance || []).map((row) => [row.customerId, row.customerName])).entries()).map(([id, name]) => <option key={id} value={String(id)}>{name}</option>)}</select><p className="text-[11px] text-slate-500">المساحة المطلوبة من مقاس وكمية الطلبية، والمساحة المنتجة من البنط عند ربط سجل الإنتاج بملف قصة.</p></div>
             <button type="button" onClick={exportOrderItemWorkbook} className="inline-flex items-center gap-2 px-3 py-2 border rounded-md text-xs"><Download className="w-3.5 h-3.5" />تصدير المقارنة</button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
@@ -503,11 +506,11 @@ export function ReportsImportView() {
           </div>
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="overflow-x-auto"><table className="w-full min-w-[1200px] text-right text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['الطلبية','التصميم','اللون','المقاس','الكمية','المطلوب م²','المنتج م²','المتبقي م²','نسبة الإنجاز','ربط القصة'].map(x => <th key={x} className="p-3 border-b">{x}</th>)}</tr></thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{(data.orderItemPerformance || []).map(row => <tr key={row.itemId}>
-                <td className="p-3 font-mono">{row.orderNumber}</td><td className="p-3">{row.designCode || row.productName}{row.designName ? ' — ' + row.designName : ''}</td><td className="p-3">{row.colors || '—'}</td><td className="p-3">{row.size}</td><td className="p-3">{row.orderedQuantity}</td>
+              <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['العميل','الطلبية','التصميم','مسنن الرسم','اللون','المقاس','الكمية','المطلوب م²','المنتج م²','المتبقي م²','نسبة الإنجاز','ربط القصة'].map(x => <th key={x} className="p-3 border-b">{x}</th>)}</tr></thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{filteredOrderItemPerformance.map(row => <tr key={row.itemId}>
+                <td className="p-3">{row.customerName}</td><td className="p-3 font-mono">{row.orderNumber}</td><td className="p-3">{row.designCode || row.productName}{row.designName ? ' — ' + row.designName : ''}</td><td className="p-3">{row.drawingGear || '—'}</td><td className="p-3">{row.colors || '—'}</td><td className="p-3">{row.size}</td><td className="p-3">{row.orderedQuantity}</td>
                 <td className="p-3 font-mono">{row.targetSquareMeters.toFixed(2)}</td><td className="p-3 font-mono font-semibold text-teal-700">{row.actualSquareMeters.toFixed(2)}</td><td className="p-3 font-mono">{row.remainingSquareMeters.toFixed(2)}</td><td className="p-3">{row.completionPercent.toFixed(1)}%</td><td className="p-3">{row.storyLinked ? <span className="text-emerald-700">مربوط</span> : <span className="text-amber-700">لا توجد قصة</span>}</td>
-              </tr>)}{!data.orderItemPerformance.length && <tr><td colSpan={10} className="p-8 text-center text-slate-500">لا توجد بنود طلبيات للمقارنة.</td></tr>}</tbody>
+              </tr>)}{!filteredOrderItemPerformance.length && <tr><td colSpan={12} className="p-8 text-center text-slate-500">لا توجد بنود طلبيات للمقارنة.</td></tr>}</tbody>
             </table></div>
           </div>
         </div>
