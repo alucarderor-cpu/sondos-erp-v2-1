@@ -312,12 +312,14 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
       list.push(participant);
       participantsByEntry.set(participant.productionEntryId, list);
     }
-    const productionByDate = new Map<string, { date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number; completeCrewCount: number; incompleteCrewCount: number }>();
+    const productionByDate = new Map<string, { date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number; targetQuantity: number; completeCrewCount: number; incompleteCrewCount: number }>();
     for (const entry of reportableProd) {
-      const current = productionByDate.get(entry.productionDate) ?? { date: entry.productionDate, entriesCount: 0, totalQuantity: 0, approvedQuantity: 0, completeCrewCount: 0, incompleteCrewCount: 0 };
+      const current = productionByDate.get(entry.productionDate) ?? { date: entry.productionDate, entriesCount: 0, totalQuantity: 0, approvedQuantity: 0, targetQuantity: 0, completeCrewCount: 0, incompleteCrewCount: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
       if (entry.status === 'approved') current.approvedQuantity += Number(entry.quantityProduced || 0);
+      const entryShift = allShifts.find((shift) => shift.id === entry.shiftId);
+      if (entryShift && Number(entryShift.durationHours) > 0) current.targetQuantity += Number(entryShift.targetBunt) / Number(entryShift.durationHours) * Number(entry.operatingHours || 0);
       const participants = participantsByEntry.get(entry.id) ?? [];
       const employeeIds = new Set<number>();
       let weaverCount = 0;
@@ -342,6 +344,7 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
       ...row,
       totalQuantity: Number(row.totalQuantity.toFixed(2)),
       approvedQuantity: Number(row.approvedQuantity.toFixed(2)),
+      targetQuantity: Number(row.targetQuantity.toFixed(2)),
     }));
     const productionTrend = dailySummary.slice(-7).map(({ date, totalQuantity }) => ({ date, quantity: totalQuantity }));
     const customerNames = new Map(allCustomers.map((c) => [c.id, c.nameAr]));
