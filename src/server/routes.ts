@@ -3386,7 +3386,7 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
           errors.push('صف ' + row.rowIndex + ': التاريخ أو الماكينة أو الوردية أو الكمية غير صالحة');
           continue;
         }
-        const splitNames = (value: string | null) => (value || '').split(/[،,;\n]+/).map((name) => name.trim()).filter(Boolean);
+        const splitNames = (value: string | null) => (value || '').split(/[،,;+\n]+/).map((name) => name.trim()).filter(Boolean);
         const weaverNames = splitNames(row.weaverNames);
         const assistantNames = splitNames(row.assistantNames);
         const weaverIds: number[] = [];
