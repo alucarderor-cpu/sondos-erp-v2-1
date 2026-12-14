@@ -2230,35 +2230,58 @@ apiRouter.get('/inventory', requireAuth, requirePermission('inventory.view'), as
 
 apiRouter.post('/inventory/materials', requireAuth, requirePermission('inventory.manage'), async (req: AuthRequest, res: Response) => {
   try {
-    const { sku, nameAr, category, unit, minStockLevel, currentStock, warehouseId, unitCost } = req.body;
-    if (!nameAr || !warehouseId) return res.status(400).json({ error: 'اسم الخامة والمخزن مطلوبان' });
-    const finalSku = String(sku || `RM-${Date.now().toString().slice(-5)}`);
-    const inserted = await db
-      .insert(rawMaterials)
-      .values({
+    const { sku, nameAr, category, unit, minStockLevel, currentStock, warehouseId, unitCost } = req.body || {};
+    const openingStock = Number(currentStock ?? 0);
+    const min = Number(minStockLevel ?? 50);
+    const cost = Number(unitCost ?? 0);
+    const whId = Number(warehouseId);
+    if (!String(nameAr || '').trim() || !Number.isInteger(whId) || whId <= 0) {
+      return res.status(400).json({ error: 'اسم الخامة والمخزن مطلوبان' });
+    }
+    if (![openingStock, min, cost].every(Number.isFinite) || openingStock < 0 || min < 0 || cost < 0) {
+      return res.status(400).json({ error: 'الرصيد والحد الأدنى والتكلفة يجب أن تكون أرقامًا صحيحة غير سالبة' });
+    }
+    const [warehouse] = await db.select().from(warehouses).where(eq(warehouses.id, whId));
+    if (!warehouse || !warehouse.isActive) return res.status(400).json({ error: 'المخزن المحدد غير موجود أو غير نشط' });
+    const finalSku = String(sku || `RM-${Date.now().toString().slice(-5)}`).trim();
+    const created = await db.transaction(async (tx) => {
+      const [material] = await tx.insert(rawMaterials).values({
         sku: finalSku,
         nameAr: String(nameAr).trim(),
         category: String(category || 'خيوط'),
         unit: String(unit || 'كجم'),
-        minStockLevel: Number(minStockLevel || 50),
-        currentStock: Number(currentStock || 0),
-        warehouseId: Number(warehouseId),
-        unitCost: Number(unitCost || 0),
-      })
-      .returning();
-
+        minStockLevel: min,
+        currentStock: openingStock,
+        warehouseId: whId,
+        unitCost: cost,
+      }).returning();
+      if (openingStock > 0) {
+        await tx.insert(inventoryTransactions).values({
+          txNumber: `TX-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+          warehouseId: whId,
+          materialId: material!.id,
+          txType: 'in',
+          quantity: openingStock,
+          referenceType: 'opening_balance',
+          referenceId: String(material!.id),
+          reason: 'رصيد افتتاحي عند إنشاء الخامة',
+          performedByUid: req.authContext!.uid,
+          txDate: new Date().toISOString().slice(0, 10),
+        });
+      }
+      return material!;
+    });
     await writeAuditLog({
       actorUid: req.authContext!.uid,
       actorEmail: req.authContext!.email,
       actorRole: req.authContext!.actualRole,
       action: 'CREATE',
       tableName: 'raw_materials',
-      recordId: inserted[0]!.id,
-      summaryAr: `إضافة خامة جديدة: ${inserted[0]!.nameAr}`,
-      afterData: inserted[0],
+      recordId: created.id,
+      summaryAr: `إضافة خامة جديدة: ${created.nameAr}`,
+      afterData: created,
     });
-
-    res.status(201).json(inserted[0]);
+    res.status(201).json(created);
   } catch (error) {
     console.error('Create raw material failed:', error);
     res.status(500).json({ error: 'تعذر إضافة الخامة' });
@@ -2329,63 +2352,83 @@ apiRouter.patch('/inventory/materials/:id', requireAuth, requirePermission('inve
 
 apiRouter.post('/inventory/transactions', requireAuth, requirePermission('inventory.create'), async (req: AuthRequest, res: Response) => {
   try {
-    const { warehouseId, materialId, txType, quantity, reason, txDate, reversalOfId } = req.body;
-    const qty = Number(quantity || 0);
-    if (!warehouseId || !materialId || !txType || !(qty > 0)) {
-      return res.status(400).json({ error: 'بيانات حركة المخزون غير مكتملة' });
+    const { warehouseId, materialId, txType, quantity, reason, txDate, reversalOfId } = req.body || {};
+    const type = String(txType || '');
+    const requestedQty = Number(quantity);
+    const whId = Number(warehouseId);
+    const matId = Number(materialId);
+    if (!['in', 'out', 'return', 'reversal'].includes(type) || !Number.isFinite(requestedQty) || requestedQty <= 0 ||
+      !Number.isInteger(whId) || whId <= 0 || !Number.isInteger(matId) || matId <= 0) {
+      return res.status(400).json({ error: 'نوع الحركة والكمية والمخزن والخامة بيانات مطلوبة وصحيحة' });
+    }
+    if (type === 'reversal' && !req.authContext!.permissions.includes('inventory.manage')) {
+      return res.status(403).json({ error: 'عكس حركات المخزون متاح لمن لديه صلاحية إدارة المخزون فقط' });
     }
 
-    const [mat] = await db.select().from(rawMaterials).where(eq(rawMaterials.id, Number(materialId)));
-    if (!mat) return res.status(404).json({ error: 'الخامة غير موجودة' });
-
-    const delta = txType === 'out' ? -qty : qty;
-    if (mat.currentStock + delta < 0) {
-      return res.status(400).json({ error: 'الرصيد الحالي لا يكفي لإتمام حركة الصرف' });
-    }
-
-    const txNumber = `TX-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
     const result = await db.transaction(async (tx) => {
-      const [invTx] = await tx
-        .insert(inventoryTransactions)
-        .values({
-          txNumber,
-          warehouseId: Number(warehouseId),
-          materialId: Number(materialId),
-          txType: String(txType),
-          quantity: qty,
-          referenceType: reversalOfId ? 'reversal' : 'manual',
-          referenceId: reversalOfId ? String(reversalOfId) : '',
-          reversalOfId: reversalOfId ? Number(reversalOfId) : null,
-          reason: String(reason || ''),
-          performedByUid: req.authContext!.uid,
-          txDate: String(txDate || new Date().toISOString().slice(0, 10)),
-        })
-        .returning();
+      await tx.execute(sql`select id from raw_materials where id = ${matId} for update`);
+      const [mat] = await tx.select().from(rawMaterials).where(eq(rawMaterials.id, matId));
+      if (!mat || !mat.isActive) throw new Error('MATERIAL_NOT_FOUND');
+      if (Number(mat.warehouseId) !== whId) throw new Error('WAREHOUSE_MISMATCH');
 
-      await tx
-        .update(rawMaterials)
-        .set({
-          currentStock: sql`${rawMaterials.currentStock} + ${delta}`,
-          updatedAt: new Date(),
-        })
-        .where(eq(rawMaterials.id, Number(materialId)));
+      let qty = requestedQty;
+      let delta = type === 'out' ? -qty : qty;
+      let originalId: number | null = null;
+      if (type === 'reversal') {
+        const originalTxId = Number(reversalOfId);
+        if (!Number.isInteger(originalTxId) || originalTxId <= 0) throw new Error('REVERSAL_REFERENCE_REQUIRED');
+        await tx.execute(sql`select id from inventory_transactions where id = ${originalTxId} for update`);
+        const [original] = await tx.select().from(inventoryTransactions).where(eq(inventoryTransactions.id, originalTxId));
+        if (!original || original.materialId !== matId || original.warehouseId !== whId ||
+          !['in', 'out', 'return'].includes(original.txType)) throw new Error('INVALID_REVERSAL_REFERENCE');
+        const [existingReversal] = await tx.select().from(inventoryTransactions).where(eq(inventoryTransactions.reversalOfId, originalTxId)).limit(1);
+        if (existingReversal) throw new Error('TRANSACTION_ALREADY_REVERSED');
+        qty = Number(original.quantity);
+        delta = original.txType === 'out' ? qty : -qty;
+        originalId = original.id;
+      }
+      if (Number(mat.currentStock) + delta < 0) throw new Error('INSUFFICIENT_STOCK');
 
-      return invTx!;
+      const txNumber = `TX-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+      const [movement] = await tx.insert(inventoryTransactions).values({
+        txNumber,
+        warehouseId: whId,
+        materialId: matId,
+        txType: type,
+        quantity: qty,
+        referenceType: originalId ? 'reversal' : 'manual',
+        referenceId: originalId ? String(originalId) : '',
+        reversalOfId: originalId,
+        reason: String(reason || (originalId ? 'عكس حركة ' + originalId : '')),
+        performedByUid: req.authContext!.uid,
+        txDate: String(txDate || new Date().toISOString().slice(0, 10)),
+      }).returning();
+      await tx.update(rawMaterials).set({
+        currentStock: sql`${rawMaterials.currentStock} + ${delta}`,
+        updatedAt: new Date(),
+      }).where(eq(rawMaterials.id, matId));
+      return { movement: movement!, materialName: mat.nameAr, delta };
     });
 
     await writeAuditLog({
       actorUid: req.authContext!.uid,
       actorEmail: req.authContext!.email,
       actorRole: req.authContext!.actualRole,
-      action: 'INVENTORY_TX',
+      action: type === 'reversal' ? 'INVENTORY_TX_REVERSAL' : 'INVENTORY_TX',
       tableName: 'inventory_transactions',
-      recordId: result.id,
-      summaryAr: `حركة مخزون (${txType}) للخامة ${mat.nameAr} بكمية ${qty}`,
+      recordId: result.movement.id,
+      summaryAr: `${type === 'reversal' ? 'عكس حركة' : 'حركة مخزون'} (${type}) للخامة ${result.materialName} بكمية ${result.movement.quantity}`,
       afterData: result,
     });
-
-    res.status(201).json(result);
+    res.status(201).json(result.movement);
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'MATERIAL_NOT_FOUND') return res.status(404).json({ error: 'الخامة غير موجودة أو غير نشطة' });
+    if (message === 'WAREHOUSE_MISMATCH') return res.status(400).json({ error: 'المخزن المحدد لا يطابق المخزن المسجل للخامة' });
+    if (message === 'INSUFFICIENT_STOCK') return res.status(400).json({ error: 'الرصيد الحالي لا يكفي لإتمام الحركة' });
+    if (message === 'REVERSAL_REFERENCE_REQUIRED') return res.status(400).json({ error: 'اختر حركة أصلية لعكسها' });
+    if (message === 'INVALID_REVERSAL_REFERENCE') return res.status(400).json({ error: 'الحركة الأصلية غير صالحة للعكس أو لا تخص هذه الخامة والمخزن' });
+    if (message === 'TRANSACTION_ALREADY_REVERSED') return res.status(409).json({ error: 'تم عكس هذه الحركة من قبل' });
     console.error('Inventory tx failed:', error);
     res.status(500).json({ error: 'تعذر تسجيل حركة المخزون' });
   }
