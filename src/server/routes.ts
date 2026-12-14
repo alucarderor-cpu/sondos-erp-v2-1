@@ -1879,7 +1879,12 @@ apiRouter.post('/production/:id/reverse', requireAuth, requirePermission('produc
         })
         .returning();
 
-      return { before: currentEntry, original: reversedOrig!, reversal: reversalEntry! };
+      const [reversedBunt] = await tx.update(buntCalculations).set({
+        status: 'reversed',
+        reviewNotes: sql`concat(coalesce(${buntCalculations.reviewNotes}, ''), E'\\n', ${'عكس سجل الإنتاج: ' + String(correctionReason).trim()})`,
+      }).where(eq(buntCalculations.productionEntryId, currentEntry.id)).returning();
+
+      return { before: currentEntry, original: reversedOrig!, reversal: reversalEntry!, reversedBunt: reversedBunt ?? null };
     });
 
     await writeAuditLog({
