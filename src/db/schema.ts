@@ -557,6 +557,7 @@ export const finishedGoodsTransactions = pgTable('finished_goods_transactions', 
   reason: text('reason').notNull().default(''),
   txDate: date('tx_date', { mode: 'string' }).notNull(),
   performedByUid: text('performed_by_uid'),
+  sourceCuttingEntryId: integer('source_cutting_entry_id').references(() => cuttingEntries.id),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
