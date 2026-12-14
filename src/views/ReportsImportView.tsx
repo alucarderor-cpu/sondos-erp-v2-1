@@ -75,8 +75,10 @@ export function ReportsImportView() {
   const [selectedBatchId, setSelectedBatchId] = useState<number | null>(null);
   const [batchRows, setBatchRows] = useState<ImportRowItem[]>([]);
   const [importing, setImporting] = useState(false);
-  const [reportPeriod, setReportPeriod] = useState<'day' | 'week' | 'month' | 'year'>('month');
+  const [reportPeriod, setReportPeriod] = useState<'day' | 'week' | 'month' | 'year' | 'custom'>('month');
   const [reportDate, setReportDate] = useState(new Date().toLocaleDateString('en-CA'));
+  const [customReportFrom, setCustomReportFrom] = useState(new Date().toLocaleDateString('en-CA'));
+  const [customReportTo, setCustomReportTo] = useState(new Date().toLocaleDateString('en-CA'));
   const [workerMachineFilter, setWorkerMachineFilter] = useState('all');
   const [workerShiftFilter, setWorkerShiftFilter] = useState('all');
 
@@ -201,7 +203,7 @@ export function ReportsImportView() {
     else if (reportPeriod === 'month') { start.setDate(1); end.setMonth(anchor.getMonth() + 1, 0); }
     else if (reportPeriod === 'year') { start.setMonth(0, 1); end.setMonth(11, 31); }
     const iso = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    return { from: iso(start), to: iso(end) };
+    return reportPeriod === 'custom' ? { from: customReportFrom, to: customReportTo } : { from: iso(start), to: iso(end) };
   })();
   const previousPeriodBounds = (() => {
     const currentStart = new Date(periodBounds.from + 'T00:00:00');
@@ -211,6 +213,10 @@ export function ReportsImportView() {
     if (reportPeriod === 'week') previousStart.setDate(previousStart.getDate() - 6);
     else if (reportPeriod === 'month') previousStart.setDate(1);
     else if (reportPeriod === 'year') previousStart.setMonth(0, 1);
+    else if (reportPeriod === 'custom') {
+      const rangeDays = Math.max(1, Math.round((new Date(periodBounds.to + 'T00:00:00').getTime() - currentStart.getTime()) / 86400000) + 1);
+      previousStart.setDate(previousEnd.getDate() - rangeDays + 1);
+    }
     const iso = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     return { from: iso(previousStart), to: iso(previousEnd) };
   })();
@@ -219,8 +225,8 @@ export function ReportsImportView() {
   const previousPeriodRows = (data?.dailySummary || []).filter((row) => row.date >= previousPeriodBounds.from && row.date <= previousPeriodBounds.to);
   const previousPeriodTotals = previousPeriodRows.reduce((acc, row) => ({ entries: acc.entries + row.entriesCount, quantity: acc.quantity + row.totalQuantity, squareMeters: acc.squareMeters + row.totalSquareMeters }), { entries: 0, quantity: 0, squareMeters: 0 });
   const productionChangePercent = previousPeriodTotals.quantity > 0 ? Number(((periodTotals.quantity - previousPeriodTotals.quantity) / previousPeriodTotals.quantity * 100).toFixed(1)) : null;
-  const periodName = reportPeriod === 'day' ? 'اليومي' : reportPeriod === 'week' ? 'الأسبوعي' : reportPeriod === 'month' ? 'الشهري' : 'السنوي';
-  const inPeriod = (date: string) => date >= periodBounds.from && date <= periodBounds.to;
+  const periodName = reportPeriod === 'day' ? 'اليومي' : reportPeriod === 'week' ? 'الأسبوعي' : reportPeriod === 'month' ? 'الشهري' : reportPeriod === 'year' ? 'السنوي' : 'الفترة المخصصة';
+  const inPeriod = (date: string) => periodBounds.from <= periodBounds.to && date >= periodBounds.from && date <= periodBounds.to;
   const periodOrders = (data?.orderDailySummary || []).filter((row) => inPeriod(row.date));
   const periodDesigns = (data?.designDailySummary || []).filter((row) => inPeriod(row.date));
   const periodCutting = (data?.cuttingDailySummary || []).filter((row) => inPeriod(row.date));
@@ -345,8 +351,8 @@ export function ReportsImportView() {
 
       {tab !== 'import' && tab !== 'orders' && <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex flex-wrap items-center gap-2">
         <span className="text-xs font-semibold">الفترة:</span>
-        <select value={reportPeriod} onChange={(e) => setReportPeriod(e.target.value as typeof reportPeriod)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="day">يومي</option><option value="week">أسبوعي</option><option value="month">شهري</option><option value="year">سنوي</option></select>
-        <input type="date" value={reportDate} onChange={(e) => setReportDate(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"/>
+        <select value={reportPeriod} onChange={(e) => setReportPeriod(e.target.value as typeof reportPeriod)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="day">يومي</option><option value="week">أسبوعي</option><option value="month">شهري</option><option value="year">سنوي</option><option value="custom">فترة مخصصة</option></select>
+        {reportPeriod === 'custom' ? <><input aria-label="من تاريخ التقرير" type="date" value={customReportFrom} max={customReportTo} onChange={(e) => setCustomReportFrom(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"/><input aria-label="إلى تاريخ التقرير" type="date" value={customReportTo} min={customReportFrom} onChange={(e) => setCustomReportTo(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"/></> : <input type="date" value={reportDate} onChange={(e) => setReportDate(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"/>}
         <span className="text-xs text-slate-500">{periodBounds.from} — {periodBounds.to}</span>
         <button type="button" onClick={exportPeriodWorkbook} className="mr-auto px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير ملخص الفترة Excel</button>
       </div>}
