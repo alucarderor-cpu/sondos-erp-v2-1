@@ -2224,7 +2224,7 @@ apiRouter.get('/cutting', requireAuth, requirePermission('cutting.view'), async 
       db.select().from(cuttingEntries).orderBy(desc(cuttingEntries.id)),
       db.select().from(orders),
       db.select().from(orderItems),
-      db.select({ id: employees.id, fullName: employees.fullName, roleType: employees.roleType }).from(employees),
+      db.select({ id: employees.id, fullName: employees.fullName, roleType: employees.roleType }).from(employees).where(eq(employees.isActive, true)),
       db.select({ sourceCuttingEntryId: finishedGoodsTransactions.sourceCuttingEntryId }).from(finishedGoodsTransactions).where(sql`source_cutting_entry_id is not null`),
       db.select().from(orderDesigns),
       db.select({ id: designs.id, designCode: designs.designCode, nameAr: designs.nameAr, colors: designs.colors, linkedCustomerId: designs.linkedCustomerId, status: designs.status }).from(designs),
