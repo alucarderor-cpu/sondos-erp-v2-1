@@ -2122,12 +2122,14 @@ apiRouter.get('/stories/:id/download', requireAuth, requirePermission('cutting.v
 
 apiRouter.get('/cutting', requireAuth, requirePermission('cutting.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [entries, allOrders, allItems, allEmps] = await Promise.all([
+    const [entries, allOrders, allItems, allEmps, receivedRows] = await Promise.all([
       db.select().from(cuttingEntries).orderBy(desc(cuttingEntries.id)),
       db.select().from(orders),
       db.select().from(orderItems),
       db.select({ id: employees.id, fullName: employees.fullName, roleType: employees.roleType }).from(employees),
+      db.select({ sourceCuttingEntryId: finishedGoodsTransactions.sourceCuttingEntryId }).from(finishedGoodsTransactions).where(sql`source_cutting_entry_id is not null`),
     ]);
+    const receivedCuttingIds = new Set(receivedRows.map(row => Number(row.sourceCuttingEntryId)));
     const orderMap = new Map(allOrders.map((o) => [o.id, o]));
     const itemMap = new Map(allItems.map((i) => [i.id, i]));
     const empMap = new Map(allEmps.map((e) => [e.id, e]));
@@ -2137,6 +2139,7 @@ apiRouter.get('/cutting', requireAuth, requirePermission('cutting.view'), async 
       orderNumber: orderMap.get(c.orderId)?.orderNumber ?? '',
       productName: itemMap.get(c.orderItemId)?.productName ?? '',
       operatorName: c.operatorEmployeeId ? empMap.get(c.operatorEmployeeId)?.fullName ?? '' : '',
+      receivedInFinishedGoods: receivedCuttingIds.has(c.id),
     }));
 
     res.json({
@@ -2388,6 +2391,7 @@ apiRouter.post('/inventory/finished-goods/from-cutting/:id', requireAuth, requir
     const cuttingId = Number(req.params.id);
     const body = req.body || {};
     const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from cutting_entries where id = ${cuttingId} for update`);
       const [cut] = await tx.select().from(cuttingEntries).where(eq(cuttingEntries.id, cuttingId));
       if (!cut) throw new Error('CUTTING_NOT_FOUND');
       if (cut.status !== 'completed') throw new Error('CUTTING_NOT_COMPLETED');
