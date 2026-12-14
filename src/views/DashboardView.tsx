@@ -23,7 +23,7 @@ interface DashboardData {
   recentProduction: Array<{ id: number; entryNumber: string; productionDate: string; quantityProduced: number; unit: string; status: string; isDuplicateCandidate: boolean }>;
   lowStockMaterials: Array<{ id: number; sku: string; nameAr: string; currentStock: number; minStockLevel: number; unit: string }>;
   recentAudit: Array<{ id: number; actorEmail: string; action: string; summaryAr: string; createdAt: string }>;
-  dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number }>;
+  dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number; completeCrewCount: number; incompleteCrewCount: number }>;
   overdueOrders: Array<{ id: number; orderNumber: string; customerName: string; dueDate: string; status: string }>;
 }
 
@@ -74,7 +74,9 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
     quantity: sum.quantity + row.totalQuantity,
     approved: sum.approved + row.approvedQuantity,
     entries: sum.entries + row.entriesCount,
-  }), { quantity: 0, approved: 0, entries: 0 });
+    completeCrews: sum.completeCrews + row.completeCrewCount,
+    incompleteCrews: sum.incompleteCrews + row.incompleteCrewCount,
+  }), { quantity: 0, approved: 0, entries: 0, completeCrews: 0, incompleteCrews: 0 });
   const chartRows = (() => {
     if (period === 'year') {
       const grouped = new Map<string, number>();
@@ -141,15 +143,30 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
           tone={kpis.pendingApprovalCount > 0 || kpis.lowStockCount > 0 ? 'warning' : 'success'}
           onClick={() => onNavigate('production')}
         />
-      </div>
+
+        <KpiTile
+          label="سجلات ورديات بطاقم مكتمل"
+          value={periodTotals.completeCrews.toLocaleString('en-US')}
+          meta="نساج واحد + مساعدان نشطون"
+          tone="success"
+          onClick={() => onNavigate('production')}
+        />
+        <KpiTile
+          label="سجلات ورديات بطاقم ناقص"
+          value={periodTotals.incompleteCrews.toLocaleString('en-US')}
+          meta="تحتاج مراجعة الطاقم أو البيانات التاريخية"
+          tone={periodTotals.incompleteCrews > 0 ? 'warning' : 'success'}
+          onClick={() => onNavigate('production')}
+        />      </div>
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-        <div className="flex items-center justify-between gap-3 mb-3"><div><h2 className="text-sm font-semibold">التنبيهات التي تحتاج متابعة</h2><p className="text-[11px] text-slate-500 mt-1">حالات تشغيلية مستخرجة من سجلات النظام الحالية</p></div><span className="text-xs font-semibold text-amber-700 dark:text-amber-400">{kpis.pendingApprovalCount + kpis.duplicateFlaggedCount + kpis.lowStockCount + kpis.overdueOrdersCount} حالة</span></div>
+        <div className="flex items-center justify-between gap-3 mb-3"><div><h2 className="text-sm font-semibold">التنبيهات التي تحتاج متابعة</h2><p className="text-[11px] text-slate-500 mt-1">حالات تشغيلية مستخرجة من سجلات النظام الحالية</p></div><span className="text-xs font-semibold text-amber-700 dark:text-amber-400">{kpis.pendingApprovalCount + kpis.duplicateFlaggedCount + kpis.lowStockCount + kpis.overdueOrdersCount + periodTotals.incompleteCrews} حالة</span></div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <button type="button" onClick={() => onNavigate('production')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-amber-400"><p className="text-[11px] text-slate-500">إنتاج بانتظار الاعتماد</p><p className="text-xl font-bold mt-1">{kpis.pendingApprovalCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">فتح سجل الإنتاج ←</p></button>
           <button type="button" onClick={() => onNavigate('production')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-amber-400"><p className="text-[11px] text-slate-500">سجلات مرشحة للتكرار</p><p className="text-xl font-bold mt-1">{kpis.duplicateFlaggedCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">مراجعة السجلات ←</p></button>
           <button type="button" onClick={() => onNavigate('inventory')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-red-400"><p className="text-[11px] text-slate-500">خامات عند حد الأمان أو أقل</p><p className="text-xl font-bold mt-1">{kpis.lowStockCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">فتح المخزون ←</p></button>
           <button type="button" onClick={() => onNavigate('orders')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-red-400"><p className="text-[11px] text-slate-500">طلبيات متأخرة</p><p className="text-xl font-bold mt-1">{kpis.overdueOrdersCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">فتح الطلبيات ←</p></button>
+          <button type="button" onClick={() => onNavigate('production')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-amber-400"><p className="text-[11px] text-slate-500">سجلات بطاقم ناقص في الفترة</p><p className="text-xl font-bold mt-1">{periodTotals.incompleteCrews}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">مراجعة سجل الإنتاج ←</p></button>
         </div>
         {data.overdueOrders.length > 0 && <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3"><p className="text-xs font-semibold mb-2">الطلبيات المتأخرة للمتابعة</p><div className="space-y-2">{data.overdueOrders.map((order) => <div key={order.id} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="font-semibold">{order.orderNumber} · {order.customerName}</span><span className="text-red-700 dark:text-red-400">موعد التسليم: {order.dueDate}</span></div>)}</div></div>}
       </section>
