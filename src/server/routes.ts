@@ -2326,32 +2326,47 @@ apiRouter.post('/cutting', requireAuth, requirePermission('cutting.create'), asy
       return res.status(400).json({ error: 'تاريخ القص والطلبية والبند ومسؤول القص والكمية والهالك بيانات مطلوبة وصحيحة' });
     }
 
-    const [orderRow] = await db.select().from(orders).where(eq(orders.id, order));
-    const [itemRow] = await db.select().from(orderItems).where(eq(orderItems.id, itemId));
-    const [operator] = await db.select().from(employees).where(eq(employees.id, operatorId));
-    if (!orderRow || !itemRow || Number(itemRow.orderId) !== order) return res.status(400).json({ error: 'بند القص لا يتبع الطلبية المحددة' });
-    if (!operator || !operator.isActive) return res.status(400).json({ error: 'مسؤول القص غير موجود أو غير نشط' });
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from order_items where id = ${itemId} for update`);
+      const [itemRow] = await tx.select().from(orderItems).where(eq(orderItems.id, itemId));
+      if (!itemRow || Number(itemRow.orderId) !== order) throw new Error('CUTTING_ORDER_ITEM_MISMATCH');
 
-    const expectedUnit = /رول|roll/i.test(String(itemRow.carpetType || '') + ' ' + String(itemRow.unit || '')) ? 'رول' : 'قطعة';
-    const finalUnit = String(unit || expectedUnit).trim();
-    if ((expectedUnit === 'رول' && !/رول|roll/i.test(finalUnit)) || (expectedUnit === 'قطعة' && !/قطعة|سجادة|carpet/i.test(finalUnit))) {
-      return res.status(400).json({ error: 'وحدة القص لا تطابق نوع بند الطلبية' });
-    }
+      await tx.execute(sql`select id from orders where id = ${order} for update`);
+      const [orderRow] = await tx.select().from(orders).where(eq(orders.id, order));
+      if (!orderRow) throw new Error('CUTTING_ORDER_NOT_FOUND');
+      if (['delivered', 'cancelled'].includes(orderRow.status)) throw new Error('CUTTING_ORDER_CLOSED');
 
-    const cuttingNumber = `CUT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
-    const inserted = await db.insert(cuttingEntries).values({
-      cuttingNumber,
-      cuttingDate: dateValue,
-      orderId: order,
-      orderItemId: itemId,
-      operatorEmployeeId: operatorId,
-      cutQuantity: quantity,
-      wasteQuantity: waste,
-      unit: finalUnit,
-      status: 'completed',
-      notes: String(notes || ''),
-      createdByUid: req.authContext!.uid,
-    }).returning();
+      const [operator] = await tx.select().from(employees).where(eq(employees.id, operatorId));
+      if (!operator || !operator.isActive) throw new Error('CUTTING_OPERATOR_UNAVAILABLE');
+
+      const expectedUnit = /رول|roll/i.test(String(itemRow.carpetType || '') + ' ' + String(itemRow.unit || '')) ? 'رول' : 'قطعة';
+      const finalUnit = String(unit || expectedUnit).trim();
+      if ((expectedUnit === 'رول' && !/رول|roll/i.test(finalUnit)) || (expectedUnit === 'قطعة' && !/قطعة|سجادة|carpet/i.test(finalUnit))) {
+        throw new Error('CUTTING_UNIT_MISMATCH');
+      }
+
+      const previousCuts = await tx.select().from(cuttingEntries).where(eq(cuttingEntries.orderItemId, itemId));
+      const alreadyCut = previousCuts.reduce((sum, entry) => sum + Number(entry.cutQuantity), 0);
+      const orderedQuantity = Number(itemRow.orderedQty);
+      if (!Number.isInteger(orderedQuantity) || orderedQuantity <= 0) throw new Error('CUTTING_INVALID_ORDER_QUANTITY');
+      if (alreadyCut + quantity > orderedQuantity) throw new Error('CUTTING_EXCEEDS_ORDER_QUANTITY');
+
+      const cuttingNumber = `CUT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+      const [created] = await tx.insert(cuttingEntries).values({
+        cuttingNumber,
+        cuttingDate: dateValue,
+        orderId: order,
+        orderItemId: itemId,
+        operatorEmployeeId: operatorId,
+        cutQuantity: quantity,
+        wasteQuantity: waste,
+        unit: finalUnit,
+        status: 'completed',
+        notes: String(notes || ''),
+        createdByUid: req.authContext!.uid,
+      }).returning();
+      return { cutting: created!, operatorName: operator.fullName, orderNumber: orderRow.orderNumber, orderedQuantity, alreadyCut };
+    });
 
     await writeAuditLog({
       actorUid: req.authContext!.uid,
@@ -2359,14 +2374,21 @@ apiRouter.post('/cutting', requireAuth, requirePermission('cutting.create'), asy
       actorRole: req.authContext!.actualRole,
       action: 'CREATE',
       tableName: 'cutting_entries',
-      recordId: inserted[0]!.id,
-      summaryAr: `تسجيل عملية قص ${cuttingNumber} بكمية ${quantity} بواسطة ${operator.fullName}`,
-      afterData: inserted[0],
+      recordId: result.cutting.id,
+      summaryAr: `تسجيل عملية قص ${result.cutting.cuttingNumber} بكمية ${quantity} بواسطة ${result.operatorName}`,
+      afterData: result,
     });
 
-    res.status(201).json(inserted[0]);
+    res.status(201).json(result.cutting);
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
+    if (message === 'CUTTING_ORDER_ITEM_MISMATCH') return res.status(400).json({ error: 'بند القص لا يتبع الطلبية المحددة' });
+    if (message === 'CUTTING_ORDER_NOT_FOUND') return res.status(404).json({ error: 'الطلبية غير موجودة' });
+    if (message === 'CUTTING_ORDER_CLOSED') return res.status(409).json({ error: 'لا يمكن تسجيل قص لطلبية تم تسليمها أو إلغاؤها' });
+    if (message === 'CUTTING_OPERATOR_UNAVAILABLE') return res.status(400).json({ error: 'مسؤول القص غير موجود أو غير نشط' });
+    if (message === 'CUTTING_UNIT_MISMATCH') return res.status(400).json({ error: 'وحدة القص لا تطابق نوع بند الطلبية' });
+    if (message === 'CUTTING_INVALID_ORDER_QUANTITY') return res.status(409).json({ error: 'كمية بند الطلبية غير صالحة؛ راجع بيانات الطلبية قبل القص' });
+    if (message === 'CUTTING_EXCEEDS_ORDER_QUANTITY') return res.status(409).json({ error: 'إجمالي الكمية المقصوصة يتجاوز كمية بند الطلبية؛ راجع القص السابق والكمية المطلوبة' });
     if (message.includes('duplicate') || message.includes('unique')) return res.status(409).json({ error: 'رقم عملية القص مسجل بالفعل؛ حاول مرة أخرى' });
     console.error('Create cutting failed:', error);
     res.status(500).json({ error: 'تعذر تسجيل عملية القص' });
