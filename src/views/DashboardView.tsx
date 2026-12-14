@@ -69,15 +69,15 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiTile
-          label="إجمالي الإنتاج المسجل"
+          label="إجمالي الإنتاج المسجل (بنط)"
           value={kpis.totalProduced.toLocaleString('en-US')}
           meta={`${kpis.approvedProdCount} سجل معتمد · ${kpis.activeOrdersCount} طلبيات نشطة`}
           tone="default"
         />
         <KpiTile
-          label="إجمالي البنط المعتمد"
+          label="الإنتاج المعتمد (بنط)"
           value={kpis.totalApprovedBunt.toLocaleString('en-US')}
-          meta="محسوب وفق معادلة كل طلبية"
+          meta="مجموع البنط من سجلات الإنتاج المعتمدة"
           tone="success"
         />
         <KpiTile
@@ -101,7 +101,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
             <span className="rounded-full bg-teal-50 text-teal-800 dark:bg-teal-950 dark:text-teal-200 px-3 py-1 text-xs">تحديث مباشر</span>
           </div>
           <div className="grid grid-cols-3 gap-3 mt-4">
-            <div><p className="text-[11px] text-slate-500">كمية الإنتاج</p><p className="text-xl font-bold tabular-nums">{data.latestProductionDay.totalQuantity.toLocaleString('en-US')}</p></div>
+            <div><p className="text-[11px] text-slate-500">الإنتاج (بنط)</p><p className="text-xl font-bold tabular-nums">{data.latestProductionDay.totalQuantity.toLocaleString('en-US')}</p></div>
             <div><p className="text-[11px] text-slate-500">سجلات</p><p className="text-xl font-bold tabular-nums">{data.latestProductionDay.entriesCount}</p></div>
             <div><p className="text-[11px] text-slate-500">ماكينات</p><p className="text-xl font-bold tabular-nums">{data.latestProductionDay.machineCount}</p></div>
           </div>
@@ -115,7 +115,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
       </div>
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-        <div className="flex items-center justify-between gap-3 mb-4"><div><h2 className="text-sm font-semibold">حركة الإنتاج — آخر 7 أيام مسجلة</h2><p className="text-[11px] text-slate-500 mt-1">الكميات الفعلية المسجلة لكل يوم</p></div><span className="text-[11px] text-slate-500">محدث من سجل الإنتاج</span></div>
+        <div className="flex items-center justify-between gap-3 mb-4"><div><h2 className="text-sm font-semibold">حركة الإنتاج — آخر 7 أيام مسجلة</h2><p className="text-[11px] text-slate-500 mt-1">إجمالي البنط المسجل لكل يوم</p></div><span className="text-[11px] text-slate-500">محدث من سجل الإنتاج</span></div>
         {data.productionTrend.length ? <div className="grid grid-cols-7 gap-2 items-end h-36">
           {data.productionTrend.map((day) => { const max = Math.max(1, ...data.productionTrend.map((item) => item.quantity)); const height = Math.max(5, day.quantity / max * 100); return <div key={day.date} className="h-full flex flex-col justify-end items-center gap-2 min-w-0"><span className="text-[10px] font-semibold tabular-nums">{day.quantity.toLocaleString('en-US')}</span><div className="w-full rounded-t-md bg-teal-600/85" style={{height: height + '%'}}/><span className="text-[9px] text-slate-500">{day.date.slice(5)}</span></div>; })}
         </div> : <p className="text-xs text-slate-500">لا توجد بيانات إنتاج لعرض الرسم البياني.</p>}
