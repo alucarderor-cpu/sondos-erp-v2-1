@@ -2350,7 +2350,7 @@ apiRouter.patch('/inventory/materials/:id', requireAuth, requirePermission('inve
   }
 });
 
-apiRouter.post('/inventory/transactions', requireAuth, requirePermission('inventory.create'), async (req: AuthRequest, res: Response) => {
+apiRouter.post('/inventory/transactions', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { warehouseId, materialId, txType, quantity, reason, txDate, reversalOfId } = req.body || {};
     const type = String(txType || '');
@@ -2361,8 +2361,9 @@ apiRouter.post('/inventory/transactions', requireAuth, requirePermission('invent
       !Number.isInteger(whId) || whId <= 0 || !Number.isInteger(matId) || matId <= 0) {
       return res.status(400).json({ error: 'نوع الحركة والكمية والمخزن والخامة بيانات مطلوبة وصحيحة' });
     }
-    if (type === 'reversal' && !req.authContext!.permissions.includes('inventory.manage')) {
-      return res.status(403).json({ error: 'عكس حركات المخزون متاح لمن لديه صلاحية إدارة المخزون فقط' });
+    const requiredPermission = type === 'reversal' ? 'inventory.manage' : 'inventory.create';
+    if (!req.authContext!.permissions.includes(requiredPermission)) {
+      return res.status(403).json({ error: type === 'reversal' ? 'عكس حركات المخزون متاح لمن لديه صلاحية إدارة المخزون فقط' : 'ليس لديك صلاحية تسجيل حركات المخزون' });
     }
 
     const result = await db.transaction(async (tx) => {
