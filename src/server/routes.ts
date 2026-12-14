@@ -2007,20 +2007,26 @@ apiRouter.post('/bunt', requireAuth, requirePermission('bunt.create'), async (re
 apiRouter.post('/bunt/:id/review', requireAuth, requirePermission('bunt.review'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'رقم حساب البنط غير صالح' });
     const [existing] = await db.select().from(buntCalculations).where(eq(buntCalculations.id, id));
     if (!existing) return res.status(404).json({ error: 'سجل البنط غير موجود' });
-    if (existing.status !== 'draft') return res.status(400).json({ error: 'يمكن مراجعة السجلات في حالة المسودة فقط' });
 
-    const updated = await db
-      .update(buntCalculations)
-      .set({
+    const updated = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from production_entries where id = ${existing.productionEntryId} for update`);
+      const [production] = await tx.select().from(productionEntries).where(eq(productionEntries.id, existing.productionEntryId));
+      await tx.execute(sql`select id from bunt_calculations where id = ${id} for update`);
+      const [lockedBunt] = await tx.select().from(buntCalculations).where(eq(buntCalculations.id, id));
+      if (!production || production.status !== 'approved') throw new Error('BUNT_PRODUCTION_NOT_APPROVED');
+      if (!lockedBunt) throw new Error('BUNT_NOT_FOUND');
+      if (lockedBunt.status !== 'draft') throw new Error('BUNT_NOT_DRAFT');
+      const [reviewed] = await tx.update(buntCalculations).set({
         status: 'reviewed',
-        reviewNotes: req.body.reviewNotes ? String(req.body.reviewNotes) : existing.reviewNotes,
+        reviewNotes: req.body.reviewNotes ? String(req.body.reviewNotes) : lockedBunt.reviewNotes,
         reviewedByUid: req.authContext!.uid,
         reviewedAt: new Date(),
-      })
-      .where(eq(buntCalculations.id, id))
-      .returning();
+      }).where(eq(buntCalculations.id, id)).returning();
+      return reviewed!;
+    });
 
     await writeAuditLog({
       actorUid: req.authContext!.uid,
@@ -2029,13 +2035,15 @@ apiRouter.post('/bunt/:id/review', requireAuth, requirePermission('bunt.review')
       action: 'REVIEW_BUNT',
       tableName: 'bunt_calculations',
       recordId: id,
-      summaryAr: `مراجعة حساب البنط ${existing.calculationNumber}`,
       beforeData: existing,
-      afterData: updated[0],
+      afterData: updated,
     });
-
-    res.json(updated[0]);
+    res.json(updated);
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'BUNT_PRODUCTION_NOT_APPROVED') return res.status(409).json({ error: 'لا يمكن مراجعة حساب بنط لسجل إنتاج غير معتمد أو معكوس' });
+    if (message === 'BUNT_NOT_FOUND') return res.status(404).json({ error: 'سجل البنط غير موجود' });
+    if (message === 'BUNT_NOT_DRAFT') return res.status(409).json({ error: 'يمكن مراجعة حسابات البنط في حالة المسودة فقط' });
     console.error('Review bunt failed:', error);
     res.status(500).json({ error: 'تعذر مراجعة حساب البنط' });
   }
@@ -2044,37 +2052,36 @@ apiRouter.post('/bunt/:id/review', requireAuth, requirePermission('bunt.review')
 apiRouter.post('/bunt/:id/approve', requireAuth, requirePermission('bunt.approve'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'رقم حساب البنط غير صالح' });
     const [existing] = await db.select().from(buntCalculations).where(eq(buntCalculations.id, id));
     if (!existing) return res.status(404).json({ error: 'سجل البنط غير موجود' });
-    if (existing.status !== 'reviewed') return res.status(400).json({ error: 'يجب مراجعة حساب البنط أولًا قبل الاعتماد النهائي' });
 
-    const updated = await db.transaction(async (tx) => {
-      const [approved] = await tx
-        .update(buntCalculations)
-        .set({
-          status: 'approved',
-          approvedByUid: req.authContext!.uid,
-          approvedAt: new Date(),
-        })
-        .where(eq(buntCalculations.id, id))
-        .returning();
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from production_entries where id = ${existing.productionEntryId} for update`);
+      const [production] = await tx.select().from(productionEntries).where(eq(productionEntries.id, existing.productionEntryId));
+      await tx.execute(sql`select id from bunt_calculations where id = ${id} for update`);
+      const [lockedBunt] = await tx.select().from(buntCalculations).where(eq(buntCalculations.id, id));
+      if (!production || production.status !== 'approved') throw new Error('BUNT_PRODUCTION_NOT_APPROVED');
+      if (!lockedBunt) throw new Error('BUNT_NOT_FOUND');
+      if (lockedBunt.status !== 'reviewed') throw new Error('BUNT_NOT_REVIEWED');
 
-      // Distribute calculated bunt equally across participants of the production entry (no double counting)
-      const participants = await tx
-        .select()
-        .from(productionParticipants)
-        .where(eq(productionParticipants.productionEntryId, existing.productionEntryId));
+      const [approved] = await tx.update(buntCalculations).set({
+        status: 'approved',
+        approvedByUid: req.authContext!.uid,
+        approvedAt: new Date(),
+      }).where(eq(buntCalculations.id, id)).returning();
 
+      const participants = await tx.select().from(productionParticipants)
+        .where(eq(productionParticipants.productionEntryId, lockedBunt.productionEntryId));
       if (participants.length > 0) {
-        const sameBuntForEachParticipant = Number(Number(existing.calculatedBunt).toFixed(3));
-        const sameSquareMetersForEachParticipant = Number(Number(existing.calculatedSquareMeters || 0).toFixed(3));
-        await tx
-          .update(productionParticipants)
-          .set({ attributedBunt: sameBuntForEachParticipant, attributedSquareMeters: sameSquareMetersForEachParticipant })
-          .where(eq(productionParticipants.productionEntryId, existing.productionEntryId));
+        const sameBuntForEachParticipant = Number(Number(lockedBunt.calculatedBunt).toFixed(3));
+        const sameSquareMetersForEachParticipant = Number(Number(lockedBunt.calculatedSquareMeters || 0).toFixed(3));
+        await tx.update(productionParticipants).set({
+          attributedBunt: sameBuntForEachParticipant,
+          attributedSquareMeters: sameSquareMetersForEachParticipant,
+        }).where(eq(productionParticipants.productionEntryId, lockedBunt.productionEntryId));
       }
-
-      return approved!;
+      return { before: lockedBunt, after: approved! };
     });
 
     await writeAuditLog({
@@ -2084,13 +2091,16 @@ apiRouter.post('/bunt/:id/approve', requireAuth, requirePermission('bunt.approve
       action: 'APPROVE_BUNT',
       tableName: 'bunt_calculations',
       recordId: id,
-      summaryAr: `اعتماد نهائي لحساب البنط ${existing.calculationNumber} وتسجيل نفس كمية البنط والمساحة لكل فرد من الطاقم`,
-      beforeData: existing,
-      afterData: updated,
+      summaryAr: `اعتماد نهائي لحساب البنط ${result.after.calculationNumber} وتسجيل نفس كمية البنط والمساحة لكل فرد من الطاقم`,
+      beforeData: result.before,
+      afterData: result.after,
     });
-
-    res.json(updated);
+    res.json(result.after);
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'BUNT_PRODUCTION_NOT_APPROVED') return res.status(409).json({ error: 'لا يمكن اعتماد حساب بنط لسجل إنتاج غير معتمد أو معكوس' });
+    if (message === 'BUNT_NOT_FOUND') return res.status(404).json({ error: 'سجل البنط غير موجود' });
+    if (message === 'BUNT_NOT_REVIEWED') return res.status(409).json({ error: 'يجب مراجعة حساب البنط أولًا قبل الاعتماد النهائي' });
     console.error('Approve bunt failed:', error);
     res.status(500).json({ error: 'تعذر اعتماد حساب البنط' });
   }
