@@ -223,6 +223,7 @@ export function InventoryView() {
         </table>
       </div>
 
+      <FinishedGoodsView />
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">سجل حركات المخزون</h2>
