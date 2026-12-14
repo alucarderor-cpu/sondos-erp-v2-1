@@ -200,7 +200,7 @@ export function UsersRolesView() {
         <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
           {data.permissions.map((p) => {
             const granted = activeRolePermIds.has(p.id);
-            const roleToggleDisabled = selectedRole?.code === 'admin' || (selectedRole?.code !== 'admin' && !p.code.endsWith('.view')) || p.code === 'users.manage';
+            const roleToggleDisabled = String(selectedRole?.code) === 'admin' || (String(selectedRole?.code) !== 'admin' && !p.code.endsWith('.view')) || p.code === 'users.manage';
             return (
               <div
                 key={p.id}
