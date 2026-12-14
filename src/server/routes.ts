@@ -290,7 +290,14 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
     const totalApprovedBunt = nonReversedProd
       .filter((entry) => entry.status === 'approved')
       .reduce((sum, entry) => sum + Number(entry.quantityProduced || 0), 0);
-    const lowStockMaterials = allMaterials.filter((m) => Number(m.currentStock) <= Number(m.minStockLevel));
+    const lowStockMaterials = allMaterials.filter((m) => m.isActive && Number(m.currentStock) <= Number(m.minStockLevel));
+    const todayInEgypt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const overdueOrders = allOrders
+      .filter((order) => !['delivered', 'cancelled'].includes(order.status) && Boolean(order.dueDate) && String(order.dueDate) < todayInEgypt)
+      .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))
+      .slice(0, 8)
+      .map((order) => ({ ...order, customerName: allCustomers.find((customer) => customer.id === order.customerId)?.nameAr ?? 'عميل غير معروف' }));
+    const overdueOrdersCount = allOrders.filter((order) => !['delivered', 'cancelled'].includes(order.status) && Boolean(order.dueDate) && String(order.dueDate) < todayInEgypt).length;
     const activeMachines = allMachines.filter((m) => m.status === 'active');
     const latestProductionDate = nonReversedProd.reduce((latest, p) => p.productionDate > latest ? p.productionDate : latest, '');
     const latestDayEntries = latestProductionDate ? nonReversedProd.filter((p) => p.productionDate === latestProductionDate) : [];
@@ -326,6 +333,7 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
         duplicateFlaggedCount,
         activeOrdersCount: allOrders.filter((o) => !['delivered', 'cancelled'].includes(o.status)).length,
         lowStockCount: lowStockMaterials.length,
+        overdueOrdersCount,
       },
       machines: allMachines,
       shifts: allShifts,
@@ -338,6 +346,7 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
         totalDowntimeMinutes: latestDayEntries.reduce((sum, p) => sum + Number(p.downtimeMinutes || 0), 0),
       },
       latestOrders,
+      overdueOrders,
       productionTrend,
       dailySummary,
       lowStockMaterials,
