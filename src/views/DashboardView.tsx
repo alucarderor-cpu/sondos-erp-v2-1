@@ -52,7 +52,8 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
   if (error || !data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
   const { kpis } = data;
-  const anchorDate = data.dailySummary[data.dailySummary.length - 1]?.date || new Date().toLocaleDateString('en-CA');
+  const today = new Date();
+  const anchorDate = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
   const anchor = new Date(anchorDate + 'T00:00:00');
   const periodStart = new Date(anchor);
   if (period === '7d') periodStart.setDate(anchor.getDate() - 6);
