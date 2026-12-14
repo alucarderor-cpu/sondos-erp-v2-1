@@ -1788,6 +1788,11 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
 
     res.json(updated);
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'PRODUCTION_NOT_FOUND') return res.status(404).json({ error: 'سجل الإنتاج غير موجود' });
+    if (message === 'PRODUCTION_ALREADY_APPROVED') return res.status(409).json({ error: 'تم اعتماد سجل الإنتاج بالفعل' });
+    if (message === 'PRODUCTION_ALREADY_REVERSED') return res.status(409).json({ error: 'لا يمكن اعتماد سجل معكوس' });
+    if (message.includes('duplicate') || message.includes('unique')) return res.status(409).json({ error: 'يوجد حساب بنط مسجل بالفعل لسجل الإنتاج' });
     console.error('Approve production failed:', error);
     res.status(500).json({ error: 'تعذر اعتماد سجل الإنتاج' });
   }
