@@ -2284,7 +2284,7 @@ apiRouter.post('/cutting', requireAuth, requirePermission('cutting.create'), asy
     if (!orderRow || !itemRow || Number(itemRow.orderId) !== order) return res.status(400).json({ error: 'بند القص لا يتبع الطلبية المحددة' });
     if (!operator || !operator.isActive) return res.status(400).json({ error: 'مسؤول القص غير موجود أو غير نشط' });
 
-    const expectedUnit = /رول|roll/i.test(itemRow.carpetType || itemRow.unit || '') ? 'رول' : 'قطعة';
+    const expectedUnit = /رول|roll/i.test(String(itemRow.carpetType || '') + ' ' + String(itemRow.unit || '')) ? 'رول' : 'قطعة';
     const finalUnit = String(unit || expectedUnit).trim();
     if ((expectedUnit === 'رول' && !/رول|roll/i.test(finalUnit)) || (expectedUnit === 'قطعة' && !/قطعة|سجادة|carpet/i.test(finalUnit))) {
       return res.status(400).json({ error: 'وحدة القص لا تطابق نوع بند الطلبية' });
@@ -2638,7 +2638,7 @@ apiRouter.post('/inventory/finished-goods/from-cutting/:id', requireAuth, requir
       const [item] = await tx.select().from(orderItems).where(eq(orderItems.id, cut.orderItemId));
       if (!order || !item || item.orderId !== order.id) throw new Error('ORDER_ITEM_MISMATCH');
 
-      const productType = /رول|roll/i.test(item.carpetType) ? 'roll' : 'carpet';
+      const productType = /رول|roll/i.test(String(item.carpetType || '') + ' ' + String(item.unit || '')) ? 'roll' : 'carpet';
       const unit = String(cut.unit || (productType === 'roll' ? 'رول' : 'قطعة')).trim();
       if ((productType === 'roll' && !/رول|roll/i.test(unit)) || (productType === 'carpet' && !/قطعة|سجادة|carpet/i.test(unit))) {
         throw new Error('CUTTING_UNIT_MISMATCH');
