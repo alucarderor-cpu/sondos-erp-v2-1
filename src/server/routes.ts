@@ -802,22 +802,36 @@ apiRouter.delete('/orders/:id', requireAuth, requirePermission('orders.manage'),
 apiRouter.patch('/orders/:id', requireAuth, requirePermission('orders.update'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
-    const existing = await db.select().from(orders).where(eq(orders.id, id));
-    if (!existing[0]) return res.status(404).json({ error: 'الطلبية غير موجودة' });
-    if (['delivered', 'cancelled'].includes(existing[0].status)) {
-      return res.status(409).json({ error: 'لا يمكن تعديل طلبية تم تسليمها أو إلغاؤها' });
-    }
-    const { customerId, orderDate, dueDate, notes } = req.body;
-    if (customerId !== undefined && !Number.isInteger(Number(customerId))) {
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'رقم الطلبية غير صالح' });
+    const { customerId, orderDate, dueDate, notes } = req.body || {};
+    if (customerId !== undefined && (!Number.isInteger(Number(customerId)) || Number(customerId) <= 0)) {
       return res.status(400).json({ error: 'العميل المحدد غير صالح' });
     }
-    const updated = await db.update(orders).set({
-      customerId: customerId !== undefined ? Number(customerId) : existing[0].customerId,
-      orderDate: orderDate !== undefined ? String(orderDate) : existing[0].orderDate,
-      dueDate: dueDate !== undefined ? String(dueDate) : existing[0].dueDate,
-      notes: notes !== undefined ? String(notes) : existing[0].notes,
-      updatedAt: new Date(),
-    }).where(eq(orders.id, id)).returning();
+
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from orders where id = ${id} for update`);
+      const [existing] = await tx.select().from(orders).where(eq(orders.id, id));
+      if (!existing) throw new Error('ORDER_NOT_FOUND');
+      if (['delivered', 'cancelled'].includes(existing.status)) throw new Error('ORDER_NOT_EDITABLE');
+
+      const nextCustomerId = customerId !== undefined ? Number(customerId) : Number(existing.customerId);
+      if (customerId !== undefined && nextCustomerId !== Number(existing.customerId)) {
+        const [customer] = await tx.select({ id: customers.id }).from(customers).where(eq(customers.id, nextCustomerId));
+        if (!customer) throw new Error('CUSTOMER_NOT_FOUND');
+        const links = await tx.select({ designId: orderDesigns.designId }).from(orderDesigns).where(eq(orderDesigns.orderId, id));
+        for (const link of links) await assertDesignCustomer(tx, Number(link.designId), nextCustomerId);
+      }
+
+      const [updated] = await tx.update(orders).set({
+        customerId: nextCustomerId,
+        orderDate: orderDate !== undefined ? String(orderDate) : existing.orderDate,
+        dueDate: dueDate !== undefined ? String(dueDate) : existing.dueDate,
+        notes: notes !== undefined ? String(notes) : existing.notes,
+        updatedAt: new Date(),
+      }).where(eq(orders.id, id)).returning();
+      return { before: existing, after: updated! };
+    });
+
     await writeAuditLog({
       actorUid: req.authContext!.uid,
       actorEmail: req.authContext!.email,
@@ -825,12 +839,17 @@ apiRouter.patch('/orders/:id', requireAuth, requirePermission('orders.update'), 
       action: 'UPDATE',
       tableName: 'orders',
       recordId: id,
-      summaryAr: `تعديل بيانات الطلبية ${existing[0].orderNumber}`,
-      beforeData: existing[0],
-      afterData: updated[0],
+      summaryAr: `تعديل بيانات الطلبية ${result.before.orderNumber}`,
+      beforeData: result.before,
+      afterData: result.after,
     });
-    res.json(updated[0]);
+    res.json(result.after);
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'ORDER_NOT_FOUND') return res.status(404).json({ error: 'الطلبية غير موجودة' });
+    if (message === 'ORDER_NOT_EDITABLE') return res.status(409).json({ error: 'لا يمكن تعديل طلبية تم تسليمها أو إلغاؤها' });
+    if (message === 'CUSTOMER_NOT_FOUND') return res.status(400).json({ error: 'العميل المحدد غير موجود' });
+    if (message.includes('التصميم')) return res.status(409).json({ error: message });
     console.error('Update order failed:', error);
     res.status(500).json({ error: 'تعذر تعديل بيانات الطلبية' });
   }
