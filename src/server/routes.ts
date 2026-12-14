@@ -1911,36 +1911,45 @@ apiRouter.get('/bunt', requireAuth, requirePermission('bunt.view'), async (_req:
 
 apiRouter.post('/bunt', requireAuth, requirePermission('bunt.create'), async (req: AuthRequest, res: Response) => {
   try {
-    const { productionEntryId, orderItemId, reviewNotes } = req.body;
-    const [prod] = await db.select().from(productionEntries).where(eq(productionEntries.id, Number(productionEntryId)));
-    const [item] = await db.select().from(orderItems).where(eq(orderItems.id, Number(orderItemId)));
-    if (!prod || !item) return res.status(400).json({ error: 'سجل الإنتاج أو بند الطلبية غير موجود' });
+    const productionEntryId = Number(req.body?.productionEntryId);
+    const orderItemId = Number(req.body?.orderItemId);
+    const { reviewNotes } = req.body || {};
+    if (!Number.isInteger(productionEntryId) || productionEntryId <= 0 || !Number.isInteger(orderItemId) || orderItemId <= 0) {
+      return res.status(400).json({ error: 'سجل الإنتاج وبند الطلبية بيانات مطلوبة وصحيحة' });
+    }
+    const [prod] = await db.select().from(productionEntries).where(eq(productionEntries.id, productionEntryId));
+    const [item] = await db.select().from(orderItems).where(eq(orderItems.id, orderItemId));
+    if (!prod || !item) return res.status(404).json({ error: 'سجل الإنتاج أو بند الطلبية غير موجود' });
+    if (prod.status !== 'approved') return res.status(409).json({ error: 'لا يمكن حساب البنط إلا لسجل إنتاج معتمد' });
+    if (Number(prod.orderItemId) !== item.id || Number(prod.orderId) !== Number(item.orderId)) {
+      return res.status(400).json({ error: 'بند الطلبية لا يطابق البند المرتبط بسجل الإنتاج' });
+    }
+    const [existing] = await db.select({ id: buntCalculations.id }).from(buntCalculations)
+      .where(eq(buntCalculations.productionEntryId, prod.id));
+    if (existing) return res.status(409).json({ error: 'يوجد حساب بنط بالفعل لسجل الإنتاج هذا' });
 
     const calculatedBunt = Number(Number(prod.quantityProduced).toFixed(3));
-    const inserted = await db
-      .insert(buntCalculations)
-      .values({
-        calculationNumber: `BNT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`,
-        productionEntryId: prod.id,
-        orderItemId: item.id,
-        widthCm: item.widthCm,
-        lengthCm: item.lengthCm,
-        densityPicks: item.densityPicks,
-        formulaFactor: 1,
-        quantityProduced: prod.quantityProduced,
-        calculatedBunt,
-        calculatedSquareMeters: prod.squareMetersPerBunt ? Number((calculatedBunt * prod.squareMetersPerBunt).toFixed(3)) : 0,
-        squareMetersPerBunt: prod.squareMetersPerBunt,
-        storyFileName: prod.storyFileName || '',
-        operatingGear: prod.operatingGear,
-        drawingGear: prod.drawingGear,
-        pickRatio: prod.pickRatio,
-        reedSpec: prod.reedSpec || '',
-        status: 'draft',
-        reviewNotes: String(reviewNotes || ''),
-        createdByUid: req.authContext!.uid,
-      })
-      .returning();
+    const inserted = await db.insert(buntCalculations).values({
+      calculationNumber: `BNT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+      productionEntryId: prod.id,
+      orderItemId: item.id,
+      widthCm: item.widthCm,
+      lengthCm: item.lengthCm,
+      densityPicks: item.densityPicks,
+      formulaFactor: 1,
+      quantityProduced: prod.quantityProduced,
+      calculatedBunt,
+      calculatedSquareMeters: prod.squareMetersPerBunt ? Number((calculatedBunt * prod.squareMetersPerBunt).toFixed(3)) : 0,
+      squareMetersPerBunt: prod.squareMetersPerBunt,
+      storyFileName: prod.storyFileName || '',
+      operatingGear: prod.operatingGear,
+      drawingGear: prod.drawingGear,
+      pickRatio: prod.pickRatio,
+      reedSpec: prod.reedSpec || '',
+      status: 'draft',
+      reviewNotes: String(reviewNotes || ''),
+      createdByUid: req.authContext!.uid,
+    }).returning();
 
     await writeAuditLog({
       actorUid: req.authContext!.uid,
@@ -1955,6 +1964,8 @@ apiRouter.post('/bunt', requireAuth, requirePermission('bunt.create'), async (re
 
     res.status(201).json(inserted[0]);
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('duplicate') || message.includes('unique')) return res.status(409).json({ error: 'يوجد حساب بنط بالفعل لسجل الإنتاج هذا' });
     console.error('Create bunt failed:', error);
     res.status(500).json({ error: 'تعذر إنشاء حساب البنط' });
   }
