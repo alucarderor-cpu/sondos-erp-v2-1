@@ -3231,7 +3231,7 @@ apiRouter.post('/purchases/orders/:id/receive', requireAuth, requirePermission('
 // 11. Reports & Analytics + Excel Import
 apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBatches, allOrders, allOrderItems, allDesigns, allOrderDesigns, allStories, allCutting, allHolidays, allInventoryTransactions, allPurchaseOrders, allPurchaseOrderItems, allSuppliers, allRawMaterials, allAttendanceRecords] = await Promise.all([
+    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBatches, allOrders, allCustomers, allOrderItems, allDesigns, allOrderDesigns, allStories, allCutting, allHolidays, allInventoryTransactions, allPurchaseOrders, allPurchaseOrderItems, allSuppliers, allRawMaterials, allAttendanceRecords] = await Promise.all([
       db.select().from(productionEntries),
       db.select().from(productionParticipants),
       db.select().from(employees),
@@ -3240,6 +3240,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       db.select().from(downtimeReasons),
       db.select().from(importBatches).orderBy(desc(importBatches.id)),
       db.select().from(orders),
+      db.select().from(customers),
       db.select().from(orderItems),
       db.select().from(designs),
       db.select().from(orderDesigns),
@@ -3260,6 +3261,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     const empMap = new Map(allEmps.map((e) => [e.id, e]));
     const reasonMap = new Map(allReasons.map((r) => [r.id, r]));
     const orderMap = new Map(allOrders.map((order) => [order.id, order]));
+    const customerNames = new Map(allCustomers.map((customer) => [customer.id, customer.nameAr]));
 
     // By Machine
     const byMachine = allMachines.map((m) => {
@@ -3413,7 +3415,8 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const order = orderMap.get(item.orderId);
       const link = allOrderDesigns.find((row) => row.orderItemId === item.id) || allOrderDesigns.find((row) => row.orderId === item.orderId && !row.orderItemId);
       const design = link ? designMap.get(link.designId) : undefined;
-      const linkedStoryNames = new Set(allStories.filter((story) => story.orderItemId === item.id).map((story) => story.fileName));
+      const linkedStoryRows = allStories.filter((story) => story.orderItemId === item.id);
+      const linkedStoryNames = new Set(linkedStoryRows.map((story) => story.fileName));
       const productionRows = activeProd.filter((entry) => entry.orderItemId === item.id || (!entry.orderItemId && Boolean(entry.storyFileName) && linkedStoryNames.has(entry.storyFileName)));
       const actualBunt = productionRows.reduce((sum, entry) => sum + Number(entry.quantityProduced || 0), 0);
       const actualSquareMeters = productionRows.reduce((sum, entry) => sum + Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0), 0);
@@ -3424,6 +3427,8 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         orderId: item.orderId,
         orderNumber: order?.orderNumber ?? '',
         orderDate: order?.orderDate ?? '',
+        customerId: order?.customerId ?? 0,
+        customerName: order ? customerNames.get(order.customerId) ?? 'عميل غير معروف' : 'عميل غير معروف',
         itemId: item.id,
         productName: item.productName,
         carpetType: item.carpetType,
@@ -3431,6 +3436,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         colors: item.colors || '',
         designCode: design?.designCode ?? storyDesignCodes.join('، '),
         designName: design?.nameAr ?? '',
+        drawingGear: design?.drawingGear || linkedStoryRows.map((story) => story.drawingGear).find(Boolean) || '',
         orderedQuantity: Number(item.orderedQty || 0),
         targetSquareMeters: Number(targetSquareMeters.toFixed(2)),
         actualBunt: Number(actualBunt.toFixed(2)),
