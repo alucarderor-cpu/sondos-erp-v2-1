@@ -118,24 +118,28 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
           value={periodTotals.quantity.toLocaleString('en-US')}
           meta={'الإجمالي التاريخي ' + kpis.totalProduced.toLocaleString('en-US') + ' · ' + periodTotals.entries + ' سجل بالفترة'}
           tone="default"
+          onClick={() => onNavigate('reports')}
         />
         <KpiTile
           label="الإنتاج المعتمد في الفترة (بنط)"
           value={periodTotals.approved.toLocaleString('en-US')}
           meta={'إجمالي المعتمد تاريخيًا ' + kpis.totalApprovedBunt.toLocaleString('en-US')}
           tone="success"
+          onClick={() => onNavigate('production')}
         />
         <KpiTile
           label="الماكينات النشطة"
           value={`${kpis.activeMachinesCount} / ${kpis.totalMachinesCount}`}
           meta="الحالة حسب بيانات تعريف الماكينات"
           tone="default"
+          onClick={() => onNavigate('machines')}
         />
         <KpiTile
           label="سجلات بانتظار الاعتماد والمراجعة"
           value={kpis.pendingApprovalCount}
           meta={`${kpis.duplicateFlaggedCount} تنبيه تكرار · ${kpis.lowStockCount} خامات منخفضة`}
           tone={kpis.pendingApprovalCount > 0 || kpis.lowStockCount > 0 ? 'warning' : 'success'}
+          onClick={() => onNavigate('production')}
         />
       </div>
 
