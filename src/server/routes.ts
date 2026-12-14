@@ -1851,7 +1851,7 @@ apiRouter.post('/production/:id/reverse', requireAuth, requirePermission('produc
         })
         .returning();
 
-      return { original: reversedOrig!, reversal: reversalEntry! };
+      return { before: currentEntry, original: reversedOrig!, reversal: reversalEntry! };
     });
 
     await writeAuditLog({
@@ -1862,8 +1862,8 @@ apiRouter.post('/production/:id/reverse', requireAuth, requirePermission('produc
       tableName: 'production_entries',
       recordId: id,
       summaryAr: `عكس سجل الإنتاج ${result.original.entryNumber} — السبب: ${correctionReason}`,
-      beforeData: entry,
-      afterData: result,
+      beforeData: result.before,
+      afterData: { original: result.original, reversal: result.reversal },
     });
 
     res.json(result);
