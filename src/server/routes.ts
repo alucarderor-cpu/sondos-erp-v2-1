@@ -1363,26 +1363,66 @@ apiRouter.patch('/holidays/:id', requireAuth, requirePermission('attendance.mana
 
 apiRouter.post('/attendance', requireAuth, requirePermission('attendance.manage'), async (req: AuthRequest, res: Response) => {
   try {
-    const { employeeId, workDate, shiftId, machineId, transferredFromMachineId, status, regularHours, overtimeHours, downtimeMinutes, notes } = req.body;
-    if (!employeeId || !workDate || !shiftId) {
-      return res.status(400).json({ error: 'الموظف والتاريخ والوردية حقول مطلوبة' });
+    const { employeeId, workDate, shiftId, machineId, transferredFromMachineId, status, regularHours, overtimeHours, downtimeMinutes, notes } = req.body || {};
+    const empId = Number(employeeId);
+    const shId = Number(shiftId);
+    const regular = Number(regularHours ?? 8);
+    const overtime = Number(overtimeHours ?? 0);
+    const downtime = Number(downtimeMinutes ?? 0);
+    const dateValue = String(workDate || '');
+    const dateParts = dateValue.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const validDate = Boolean(dateParts && (() => {
+      const parsed = new Date(Date.UTC(Number(dateParts![1]), Number(dateParts![2]) - 1, Number(dateParts![3])));
+      return parsed.getUTCFullYear() === Number(dateParts![1]) && parsed.getUTCMonth() === Number(dateParts![2]) - 1 && parsed.getUTCDate() === Number(dateParts![3]);
+    })());
+    if (!Number.isInteger(empId) || empId <= 0 || !Number.isInteger(shId) || shId <= 0 || !validDate) {
+      return res.status(400).json({ error: 'الموظف والتاريخ والوردية بيانات مطلوبة وصحيحة' });
     }
-    const inserted = await db
-      .insert(attendanceRecords)
-      .values({
-        employeeId: Number(employeeId),
-        workDate: String(workDate),
-        shiftId: Number(shiftId),
-        machineId: machineId ? Number(machineId) : null,
-        transferredFromMachineId: transferredFromMachineId ? Number(transferredFromMachineId) : null,
-        status: String(status || 'present'),
-        regularHours: Number(regularHours ?? 8),
-        overtimeHours: Number(overtimeHours ?? 0),
-        downtimeMinutes: Number(downtimeMinutes ?? 0),
-        notes: String(notes || ''),
-        createdByUid: req.authContext!.uid,
-      })
-      .returning();
+    if (![regular, overtime, downtime].every(Number.isFinite) || regular < 0 || overtime < 0 || !Number.isInteger(downtime) || downtime < 0) {
+      return res.status(400).json({ error: 'ساعات العمل والإضافي ووقت التوقف يجب أن تكون أرقامًا غير سالبة' });
+    }
+    const normalizedStatus = String(status || 'present');
+    if (!['present', 'absent', 'late', 'leave', 'off'].includes(normalizedStatus)) {
+      return res.status(400).json({ error: 'حالة الحضور غير معروفة' });
+    }
+    const machine = machineId ? Number(machineId) : null;
+    const fromMachine = transferredFromMachineId ? Number(transferredFromMachineId) : null;
+    if ((machine !== null && (!Number.isInteger(machine) || machine <= 0)) ||
+      (fromMachine !== null && (!Number.isInteger(fromMachine) || fromMachine <= 0)) ||
+      (machine !== null && fromMachine !== null && machine === fromMachine)) {
+      return res.status(400).json({ error: 'بيانات الماكينة أو التنقل غير صحيحة' });
+    }
+
+    const [employee] = await db.select().from(employees).where(eq(employees.id, empId));
+    if (!employee || !employee.isActive) return res.status(400).json({ error: 'الموظف غير موجود أو غير نشط' });
+    const [shift] = await db.select().from(shifts).where(eq(shifts.id, shId));
+    if (!shift || !shift.isActive) return res.status(400).json({ error: 'الوردية غير موجودة أو غير نشطة' });
+    if (machine !== null) {
+      const [currentMachine] = await db.select().from(machines).where(eq(machines.id, machine));
+      if (!currentMachine || currentMachine.status !== 'active') return res.status(400).json({ error: 'الماكينة الحالية غير موجودة أو غير نشطة' });
+    }
+    if (fromMachine !== null) {
+      const [previousMachine] = await db.select().from(machines).where(eq(machines.id, fromMachine));
+      if (!previousMachine || previousMachine.status !== 'active') return res.status(400).json({ error: 'ماكينة النقل السابقة غير موجودة أو غير نشطة' });
+    }
+
+    const [existing] = await db.select({ id: attendanceRecords.id }).from(attendanceRecords)
+      .where(and(eq(attendanceRecords.employeeId, empId), eq(attendanceRecords.workDate, dateValue), eq(attendanceRecords.shiftId, shId)));
+    if (existing) return res.status(409).json({ error: 'تم تسجيل حضور هذا الموظف في نفس التاريخ والوردية بالفعل' });
+
+    const inserted = await db.insert(attendanceRecords).values({
+      employeeId: empId,
+      workDate: dateValue,
+      shiftId: shId,
+      machineId: machine,
+      transferredFromMachineId: fromMachine,
+      status: normalizedStatus,
+      regularHours: regular,
+      overtimeHours: overtime,
+      downtimeMinutes: downtime,
+      notes: String(notes || ''),
+      createdByUid: req.authContext!.uid,
+    }).returning();
 
     await writeAuditLog({
       actorUid: req.authContext!.uid,
@@ -1391,12 +1431,16 @@ apiRouter.post('/attendance', requireAuth, requirePermission('attendance.manage'
       action: 'CREATE',
       tableName: 'attendance_records',
       recordId: inserted[0]!.id,
-      summaryAr: `تسجيل حضور وردية بتاريخ ${workDate}`,
+      summaryAr: `تسجيل حضور وردية بتاريخ ${dateValue} للموظف ${employee.fullName}`,
       afterData: inserted[0],
     });
 
     res.status(201).json(inserted[0]);
   } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('duplicate') || message.includes('unique')) {
+      return res.status(409).json({ error: 'تم تسجيل حضور هذا الموظف في نفس التاريخ والوردية بالفعل' });
+    }
     console.error('Create attendance failed:', error);
     res.status(500).json({ error: 'تعذر تسجيل الحضور' });
   }
