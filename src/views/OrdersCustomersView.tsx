@@ -339,7 +339,7 @@ export function OrdersView() {
     if(!customerId||!sheetLineItems.length){setError('اختر العميل وأدخل كميات في جدول الطلبية.');return;}
     if(sheetLines.some(l=>Object.values(l.quantities).some(q=>Number(q)>0)&&(!l.color||!l.designId))){setError('اربط كل صف به تصميم ولون.');return;}
     if(sheetLines.some(line=>{const design=designs.find(row=>String(row.id)===line.designId);const allowed=(design?.sizeOptions||'').split('||').filter(Boolean);return allowed.length>0&&Object.entries(line.quantities).some(([key,value])=>Number(value)>0&&!allowed.includes(key));})){setError('يوجد مقاس غير مسموح به للتصميم المختار. راجع المقاسات المحددة في مكتبة التصميمات.');return;}
-    if(sheetLineItems.some(i=>!Number.isInteger(i.orderedQty)||i.orderedQty<2||i.orderedQty%2!==0)){setError('كمية كل مقاس ولون يجب أن تكون زوجية.');return;}
+    if(sheetLineItems.some(i=>!Number.isInteger(i.orderedQty)||i.orderedQty<=0||(!/رول|roll/i.test(String(i.carpetType||'')+' '+String(i.unit||''))&&i.orderedQty%2!==0))){setError('كمية السجاد يجب أن تكون زوجية، أما الرول فيقبل أي عدد صحيح موجب.');return;}
     try{setSaving(true);await apiFetch('/api/orders',{method:'POST',body:JSON.stringify({customerId:Number(customerId),orderDate,dueDate,notes:[notes,productName?'الفكرة / الفئة: '+productName:'',importFileName?'استيراد من ملف: '+importFileName:''].filter(Boolean).join(' | '),items:sheetLineItems})});setShowCreate(false);setSheetLines([{id:'line-'+Date.now(),designId:'',color:'',quantities:{}}]);setImportMessage('');setImportFileName('');await load();}
     catch(err){setError(err instanceof Error?err.message:'تعذر إنشاء الطلبية');}finally{setSaving(false);}
   };
