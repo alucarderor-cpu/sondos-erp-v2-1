@@ -258,6 +258,21 @@ export function ReportsImportView() {
   })();
   const periodWeavers = periodWorkerPerformance.filter((w) => w.roleType === 'weaver');
   const periodAssistants = periodWorkerPerformance.filter((w) => w.roleType === 'assistant');
+  const previousWorkerStats = (() => {
+    const grouped = new Map<number, { employeeId: number; fullName: string; roleType: string; bunt: number; target: number }>();
+    for (const row of (data?.workerDailyPerformance || []).filter((item) => item.date >= previousPeriodBounds.from && item.date <= previousPeriodBounds.to && (workerMachineFilter === 'all' || String(item.machineId) === workerMachineFilter) && (workerShiftFilter === 'all' || String(item.shiftId) === workerShiftFilter))) {
+      const current = grouped.get(row.employeeId) || { employeeId: row.employeeId, fullName: row.fullName, roleType: row.roleType, bunt: 0, target: 0 };
+      current.bunt += row.bunt;
+      current.target += row.targetQuantity;
+      grouped.set(row.employeeId, current);
+    }
+    return grouped;
+  })();
+  const decliningWorkers = periodWorkerPerformance.map((worker) => {
+    const previous = previousWorkerStats.get(worker.employeeId);
+    const previousEfficiency = previous && previous.target > 0 ? Number((previous.bunt / previous.target * 100).toFixed(1)) : null;
+    return { ...worker, previousEfficiency, change: previousEfficiency === null ? null : Number((worker.efficiency - previousEfficiency).toFixed(1)) };
+  }).filter((worker) => worker.change !== null && worker.change < 0).sort((a, b) => (a.change ?? 0) - (b.change ?? 0)).slice(0, 10);
   const top10Weavers = periodWeavers.filter((w) => w.totalHours > 0 && w.targetQuantity > 0).slice(0, 10);
   const top10Assistants = periodAssistants.filter((w) => w.totalHours > 0 && w.targetQuantity > 0).slice(0, 10);
   const exportWorkerWorkbook = (title: string, rows: typeof periodWorkerPerformance, suffix: string) => downloadWorkbook(
@@ -404,6 +419,10 @@ export function ReportsImportView() {
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold">تقرير المساعدين — {periodName}</h3><p className="text-[11px] text-slate-500 mt-1">قائمة مستقلة للمساعدين، دون خلطها بترتيب النساجين.</p></div><button type="button" onClick={() => exportWorkerWorkbook('تقرير المساعدين ' + periodName, periodAssistants, 'assistants')} className="inline-flex items-center gap-1 px-3 py-2 border border-slate-300 rounded-md text-xs"><Download className="w-3 h-3"/>تصدير Excel للمساعدين</button></div>
             <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-right text-sm border-collapse"><thead><tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500"><th className="px-4 py-3 whitespace-nowrap">المساعد</th><th className="px-4 py-3 whitespace-nowrap">السجلات</th><th className="px-4 py-3 whitespace-nowrap">الإنتاج المنسوب</th><th className="px-4 py-3 whitespace-nowrap">المستهدف</th><th className="px-4 py-3 whitespace-nowrap">ساعات العمل</th><th className="px-4 py-3 whitespace-nowrap">الكفاءة</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">{periodAssistants.map(w=><tr key={w.employeeId}><td className="py-2.5 px-4 font-semibold">{w.fullName}</td><td className="py-2.5 px-4 font-mono">{w.entriesCount}</td><td className="py-2.5 px-4 font-mono">{w.attributedQuantity}</td><td className="py-2.5 px-4 font-mono">{w.targetQuantity}<div className="text-[9px] text-slate-500">{w.targetSource}</div></td><td className="py-2.5 px-4 font-mono">{w.totalHours}</td><td className="py-2.5 px-4 font-mono">{w.efficiency}%</td></tr>)}{periodAssistants.length===0&&<tr><td colSpan={6} className="p-4 text-center text-slate-500">لا توجد سجلات للمساعدين في الفترة المحددة.</td></tr>}</tbody></table></div>
+          </section>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800"><h3 className="text-sm font-semibold">الأفراد الذين انخفضت كفاءتهم مقارنة بالفترة السابقة</h3><p className="text-[11px] text-slate-500 mt-1">مقارنة نسبة البنط الفعلي إلى المستهدف المحسوب لكل عامل في فترتين متتاليتين، مع تطبيق فلاتر الماكينة والوردية الحالية.</p></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">العامل</th><th className="p-3">الفئة</th><th className="p-3">كفاءة الفترة الحالية</th><th className="p-3">كفاءة الفترة السابقة</th><th className="p-3">التغير</th></tr></thead><tbody className="divide-y">{decliningWorkers.map(worker=><tr key={worker.employeeId}><td className="p-3 font-semibold">{worker.fullName}</td><td className="p-3">{worker.roleType==='weaver'?'نساج':'مساعد'}</td><td className="p-3 font-mono">{worker.efficiency}%</td><td className="p-3 font-mono">{worker.previousEfficiency}%</td><td className="p-3 font-mono font-bold text-red-700 dark:text-red-400">{worker.change}%</td></tr>)}{decliningWorkers.length===0&&<tr><td colSpan={5} className="p-5 text-center text-slate-500">لا توجد حالات انخفاض قابلة للمقارنة في الفترتين المحددتين.</td></tr>}</tbody></table></div>
           </section>
         </div>
       )}
