@@ -28,8 +28,8 @@ interface ReportsPayload {
     quantityPerHour: number;
   }>;
   workerDailyPerformance: Array<{ date: string; employeeId: number; machineId: number; shiftId: number; fullName: string; roleType: string; hours: number; overtimeHours: number; quantity: number; targetQuantity: number; targetSource: string; bunt: number; squareMeters: number }>;
-  machineDailySummary: Array<{ date: string; machineNumber: string; entriesCount: number; totalQuantity: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>;
-  shiftDailySummary: Array<{ date: string; shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>;
+  machineDailySummary: Array<{ date: string; machineId: number; machineNumber: string; entriesCount: number; totalQuantity: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>;
+  shiftDailySummary: Array<{ date: string; shiftId: number; shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>;
   downtimeDailySummary: Array<{ date: string; reasonName: string; minutes: number; occurrences: number }>;
   orderDailySummary: Array<{ date: string; ordersCount: number; itemCount: number; orderedQuantity: number }>;
   designDailySummary: Array<{ date: string; designsCount: number }>;
@@ -76,7 +76,9 @@ export function ReportsImportView() {
   const [batchRows, setBatchRows] = useState<ImportRowItem[]>([]);
   const [importing, setImporting] = useState(false);
   const [reportPeriod, setReportPeriod] = useState<'day' | 'week' | 'month' | 'year'>('month');
-  const [reportDate, setReportDate] = useState(new Date().toISOString().slice(0, 10));
+  const [reportDate, setReportDate] = useState(new Date().toLocaleDateString('en-CA'));
+  const [workerMachineFilter, setWorkerMachineFilter] = useState('all');
+  const [workerShiftFilter, setWorkerShiftFilter] = useState('all');
 
   const load = async () => {
     try {
@@ -229,7 +231,7 @@ export function ReportsImportView() {
   const periodHolidayCount = (data?.holidayDates || []).filter(inPeriod).length;
   const periodWorkerPerformance = (() => {
     const grouped = new Map<number, { employeeId: number; fullName: string; roleType: string; entriesCount: number; machineIds: Set<number>; totalHours: number; overtimeHours: number; quantity: number; targetQuantity: number; targetSources: Set<string>; bunt: number; squareMeters: number }>();
-    for (const row of (data?.workerDailyPerformance || []).filter((item) => inPeriod(item.date))) {
+    for (const row of (data?.workerDailyPerformance || []).filter((item) => inPeriod(item.date) && (workerMachineFilter === 'all' || String(item.machineId) === workerMachineFilter) && (workerShiftFilter === 'all' || String(item.shiftId) === workerShiftFilter))) {
       const current = grouped.get(row.employeeId) || { employeeId: row.employeeId, fullName: row.fullName, roleType: row.roleType, entriesCount: 0, machineIds: new Set<number>(), totalHours: 0, overtimeHours: 0, quantity: 0, targetQuantity: 0, targetSources: new Set<string>(), bunt: 0, squareMeters: 0 };
       current.entriesCount += 1; current.machineIds.add(row.machineId); current.totalHours += row.hours; current.overtimeHours += row.overtimeHours; current.quantity += row.quantity; current.targetQuantity += row.targetQuantity; current.targetSources.add(row.targetSource); current.bunt += row.bunt; current.squareMeters += row.squareMeters; grouped.set(row.employeeId, current);
     }
@@ -351,6 +353,13 @@ export function ReportsImportView() {
 
       {tab === 'workers' && (
         <div className="space-y-5">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold">تصفية أداء العمالة:</span>
+            <select aria-label="تصفية حسب الماكينة" value={workerMachineFilter} onChange={(e) => setWorkerMachineFilter(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="all">كل الماكينات</option>{Array.from(new Map((data?.machineDailySummary || []).map((row) => [row.machineId, row.machineNumber])).entries()).map(([id, number]) => <option key={id} value={String(id)}>ماكينة {number}</option>)}</select>
+            <select aria-label="تصفية حسب الوردية" value={workerShiftFilter} onChange={(e) => setWorkerShiftFilter(e.target.value)} className="px-3 py-2 border rounded-md bg-transparent text-xs"><option value="all">كل الورديات</option>{Array.from(new Map((data?.shiftDailySummary || []).map((row) => [row.shiftId, row.shiftName])).entries()).map(([id, name]) => <option key={id} value={String(id)}>{name}</option>)}</select>
+            {(workerMachineFilter !== 'all' || workerShiftFilter !== 'all') && <button type="button" onClick={() => { setWorkerMachineFilter('all'); setWorkerShiftFilter('all'); }} className="text-xs text-teal-700 dark:text-teal-400 hover:underline">مسح الفلاتر</button>}
+            <span className="text-[11px] text-slate-500 mr-auto">تؤثر الفلاتر على ترتيب وتقارير النساجين والمساعدين فقط.</span>
+          </div>
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div><h3 className="text-sm font-semibold">أفضل 10 نساجين حسب الكفاءة — {periodName}</h3><p className="text-[11px] text-slate-500 mt-1">الترتيب بنسبة البنط الفعلي إلى المستهدف المحسوب على ساعات العامل الفعلية والإضافي. كل فرد في طاقم الوردية يُنسب إليه كامل إنتاج الماكينة، ولا يُخصم التوقف مرتين. لا يدخل الترتيب من لا يملك ساعات ومستهدفًا صالحًا.</p></div>
