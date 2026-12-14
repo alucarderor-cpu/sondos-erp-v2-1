@@ -1579,14 +1579,23 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
       participants,
     } = req.body;
 
-    if (!productionDate || !machineId || !shiftId) {
-      return res.status(400).json({ error: 'التاريخ والماكينة والوردية حقول أساسية مطلوبة' });
+    const dateValue = String(productionDate || '');
+    const dateParts = dateValue.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const validProductionDate = Boolean(dateParts && (() => {
+      const parsed = new Date(Date.UTC(Number(dateParts![1]), Number(dateParts![2]) - 1, Number(dateParts![3])));
+      return parsed.getUTCFullYear() === Number(dateParts![1]) && parsed.getUTCMonth() === Number(dateParts![2]) - 1 && parsed.getUTCDate() === Number(dateParts![3]);
+    })());
+    if (!validProductionDate || !machineId || !shiftId) {
+      return res.status(400).json({ error: 'التاريخ والماكينة والوردية حقول أساسية مطلوبة ويجب أن يكون التاريخ صحيحًا' });
     }
 
     const [machineRow] = await db.select().from(machines).where(eq(machines.id, Number(machineId)));
     const [shiftRow] = await db.select().from(shifts).where(eq(shifts.id, Number(shiftId)));
     if (!machineRow || !shiftRow) {
       return res.status(400).json({ error: 'الماكينة أو الوردية المحددة غير موجودة' });
+    }
+    if (!machineRow.isActive || !shiftRow.isActive) {
+      return res.status(400).json({ error: 'لا يمكن تسجيل إنتاج على ماكينة أو وردية غير نشطة' });
     }
     let selectedStory = null as (typeof orderStories.$inferSelect) | null;
     if (storyFileName) {
@@ -1616,15 +1625,23 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
     const activeSameGroup = existingSameGroup.filter((r) => r.status !== 'reversed');
     const isDuplicateCandidate = activeSameGroup.length > 0;
 
-    const qty = Number(quantityProduced || 0);
-    const opHours = Number(operatingHours || 0);
-    const crewList: Array<{ employeeId: number; participantRole: string; hoursWorked: number; overtimeHours: number }> =
+    const qty = Number(quantityProduced ?? 0);
+    const opHours = Number(operatingHours ?? 0);
+    const downtime = Number(downtimeMinutes ?? 0);
+    const crewList: Array<{ employeeId: number; participantRole: string; hoursWorked?: number; overtimeHours?: number }> =
       Array.isArray(participants) ? participants : [];
 
     const unit = 'بنط';
 
-    if (crewList.some((person) => !Number.isInteger(Number(person.employeeId)) || Number(person.employeeId) <= 0 || !['weaver', 'assistant'].includes(String(person.participantRole)))) {
-      return res.status(400).json({ error: 'راجع أسماء وأدوار أفراد الطاقم قبل الحفظ' });
+    if (!Number.isFinite(qty) || qty < 0 || !Number.isFinite(opHours) || opHours < 0 ||
+      !Number.isInteger(downtime) || downtime < 0) {
+      return res.status(400).json({ error: 'كمية الإنتاج وساعات التشغيل ووقت التوقف يجب أن تكون أرقامًا غير سالبة، ووقت التوقف بالدقائق' });
+    }
+    if (crewList.some((person) => !Number.isInteger(Number(person.employeeId)) || Number(person.employeeId) <= 0 ||
+      !['weaver', 'assistant'].includes(String(person.participantRole)) ||
+      (person.hoursWorked !== undefined && (!Number.isFinite(Number(person.hoursWorked)) || Number(person.hoursWorked) < 0)) ||
+      (person.overtimeHours !== undefined && (!Number.isFinite(Number(person.overtimeHours)) || Number(person.overtimeHours) < 0)))) {
+      return res.status(400).json({ error: 'راجع أسماء وأدوار أفراد الطاقم وساعات العمل والإضافي قبل الحفظ' });
     }
     const crewEmployeeIds = crewList.map((person) => Number(person.employeeId));
     if (new Set(crewEmployeeIds).size !== crewEmployeeIds.length) {
@@ -1681,7 +1698,7 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
           squareMetersPerBunt,
           reedSpec: machineRow.reedSpec || '',
           operatingHours: opHours,
-          downtimeMinutes: Number(downtimeMinutes || 0),
+          downtimeMinutes: downtime,
           downtimeReasonId: downtimeReasonId ? Number(downtimeReasonId) : null,
           status,
           isDuplicateCandidate,
@@ -1698,8 +1715,8 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
           productionEntryId: entry!.id,
           employeeId: Number(p.employeeId),
           participantRole: String(p.participantRole || 'weaver'),
-          hoursWorked: Number(p.hoursWorked || opHours || shiftRow.durationHours),
-          overtimeHours: Number(p.overtimeHours || 0),
+          hoursWorked: Number(p.hoursWorked ?? (opHours > 0 ? opHours : shiftRow.durationHours)),
+          overtimeHours: Number(p.overtimeHours ?? 0),
           shareRatio,
           attributedQuantity: Number(qty.toFixed(3)),
           attributedBunt: Number(totalBunt.toFixed(3)),
