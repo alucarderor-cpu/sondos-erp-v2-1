@@ -3231,7 +3231,7 @@ apiRouter.post('/purchases/orders/:id/receive', requireAuth, requirePermission('
 // 11. Reports & Analytics + Excel Import
 apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBatches, allOrders, allOrderItems, allDesigns, allOrderDesigns, allStories, allCutting, allHolidays] = await Promise.all([
+    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBatches, allOrders, allOrderItems, allDesigns, allOrderDesigns, allStories, allCutting, allHolidays, allInventoryTransactions, allPurchaseOrders, allPurchaseOrderItems, allSuppliers, allRawMaterials, allAttendanceRecords] = await Promise.all([
       db.select().from(productionEntries),
       db.select().from(productionParticipants),
       db.select().from(employees),
@@ -3246,6 +3246,12 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       db.select().from(orderStories),
       db.select().from(cuttingEntries),
       db.select().from(holidays),
+      db.select().from(inventoryTransactions),
+      db.select().from(purchaseOrders),
+      db.select().from(purchaseOrderItems),
+      db.select().from(suppliers),
+      db.select().from(rawMaterials),
+      db.select().from(attendanceRecords),
     ]);
 
     // Only approved production contributes to actual performance. Preserve imported historical rows, including rows without a full crew, but never include reversed entries.
@@ -3528,6 +3534,79 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       buntDaily.set(entry.productionDate, current);
     }
 
+    const inventoryDaily = new Map<string, { date: string; transactionsCount: number; inboundQuantity: number; outboundQuantity: number; returnQuantity: number; reversalQuantity: number; inboundCount: number; outboundCount: number; returnCount: number; reversalCount: number }>();
+    for (const tx of allInventoryTransactions) {
+      const current = inventoryDaily.get(tx.txDate) ?? { date: tx.txDate, transactionsCount: 0, inboundQuantity: 0, outboundQuantity: 0, returnQuantity: 0, reversalQuantity: 0, inboundCount: 0, outboundCount: 0, returnCount: 0, reversalCount: 0 };
+      current.transactionsCount += 1;
+      if (tx.txType === 'in') { current.inboundQuantity += Number(tx.quantity || 0); current.inboundCount += 1; }
+      else if (tx.txType === 'out') { current.outboundQuantity += Number(tx.quantity || 0); current.outboundCount += 1; }
+      else if (tx.txType === 'return') { current.returnQuantity += Number(tx.quantity || 0); current.returnCount += 1; }
+      else if (tx.txType === 'reversal') { current.reversalQuantity += Number(tx.quantity || 0); current.reversalCount += 1; }
+      inventoryDaily.set(tx.txDate, current);
+    }
+
+    const materialBalances = allRawMaterials.map((material) => ({
+      id: material.id, sku: material.sku, nameAr: material.nameAr, category: material.category, unit: material.unit,
+      currentStock: Number(material.currentStock || 0), minStockLevel: Number(material.minStockLevel || 0),
+      isLowStock: material.isActive && Number(material.currentStock || 0) <= Number(material.minStockLevel || 0),
+      isActive: material.isActive,
+    })).sort((a, b) => Number(b.isLowStock) - Number(a.isLowStock) || a.nameAr.localeCompare(b.nameAr, 'ar'));
+
+    const purchaseDaily = new Map<string, { date: string; ordersCount: number; totalAmount: number; quantityOrdered: number; quantityReceived: number; pendingOrdersCount: number }>();
+    const supplierNames = new Map(allSuppliers.map((supplier) => [supplier.id, supplier.nameAr]));
+    const purchaseSupplierAgg = new Map<number, { supplierId: number; supplierName: string; ordersCount: number; totalAmount: number; pendingOrdersCount: number }>();
+    for (const po of allPurchaseOrders.filter((row) => row.status !== 'cancelled')) {
+      const current = purchaseDaily.get(po.orderDate) ?? { date: po.orderDate, ordersCount: 0, totalAmount: 0, quantityOrdered: 0, quantityReceived: 0, pendingOrdersCount: 0 };
+      current.ordersCount += 1;
+      current.totalAmount += Number(po.totalAmount || 0);
+      if (!['received', 'cancelled'].includes(po.status)) current.pendingOrdersCount += 1;
+      purchaseDaily.set(po.orderDate, current);
+      const supplier = purchaseSupplierAgg.get(po.supplierId) ?? { supplierId: po.supplierId, supplierName: supplierNames.get(po.supplierId) ?? 'مورد غير معروف', ordersCount: 0, totalAmount: 0, pendingOrdersCount: 0 };
+      supplier.ordersCount += 1;
+      supplier.totalAmount += Number(po.totalAmount || 0);
+      if (!['received', 'cancelled'].includes(po.status)) supplier.pendingOrdersCount += 1;
+      purchaseSupplierAgg.set(po.supplierId, supplier);
+    }
+    const purchaseOrderIds = new Set(allPurchaseOrders.filter((row) => row.status !== 'cancelled').map((row) => row.id));
+    const purchaseItemsByOrder = new Map<number, typeof allPurchaseOrderItems>();
+    for (const item of allPurchaseOrderItems) {
+      if (!purchaseOrderIds.has(item.purchaseOrderId)) continue;
+      const list = purchaseItemsByOrder.get(item.purchaseOrderId) ?? [];
+      list.push(item);
+      purchaseItemsByOrder.set(item.purchaseOrderId, list);
+    }
+    for (const po of allPurchaseOrders.filter((row) => row.status !== 'cancelled')) {
+      const current = purchaseDaily.get(po.orderDate);
+      if (!current) continue;
+      const items = purchaseItemsByOrder.get(po.id) ?? [];
+      current.quantityOrdered += items.reduce((sum, item) => sum + Number(item.quantityOrdered || 0), 0);
+      current.quantityReceived += items.reduce((sum, item) => sum + Number(item.quantityReceived || 0), 0);
+    }
+    const purchaseSupplierSummary = Array.from(purchaseSupplierAgg.values()).map((row) => ({ ...row, totalAmount: Number(row.totalAmount.toFixed(2)) })).sort((a, b) => b.totalAmount - a.totalAmount);
+
+    const hrDaily = new Map<string, { date: string; recordsCount: number; presentCount: number; absentCount: number; lateCount: number; leaveCount: number; regularHours: number; overtimeHours: number; employeesCount: number }>();
+    for (const record of allAttendanceRecords) {
+      const current = hrDaily.get(record.workDate) ?? { date: record.workDate, recordsCount: 0, presentCount: 0, absentCount: 0, lateCount: 0, leaveCount: 0, regularHours: 0, overtimeHours: 0, employeesCount: 0 };
+      current.recordsCount += 1;
+      if (record.status === 'present') current.presentCount += 1;
+      else if (record.status === 'absent') current.absentCount += 1;
+      else if (record.status === 'late') current.lateCount += 1;
+      else if (record.status === 'leave') current.leaveCount += 1;
+      if (['present', 'late'].includes(record.status)) {
+        current.regularHours += Number(record.regularHours || 0);
+        current.overtimeHours += Number(record.overtimeHours || 0);
+      }
+      current.employeesCount += 1;
+      hrDaily.set(record.workDate, current);
+    }
+    const employeeStatusAgg = new Map<string, { roleType: string; activeCount: number; inactiveCount: number }>();
+    for (const employee of allEmps) {
+      const current = employeeStatusAgg.get(employee.roleType) ?? { roleType: employee.roleType, activeCount: 0, inactiveCount: 0 };
+      if (employee.isActive) current.activeCount += 1;
+      else current.inactiveCount += 1;
+      employeeStatusAgg.set(employee.roleType, current);
+    }
+
     res.json({
       byMachine,
       byShift,
@@ -3542,6 +3621,12 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       orderDailySummary: Array.from(orderDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
       designDailySummary: Array.from(designDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
       cuttingDailySummary: Array.from(cuttingDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
+      inventoryDailySummary: Array.from(inventoryDaily.values()).map((row) => ({ ...row, inboundQuantity: Number(row.inboundQuantity.toFixed(2)), outboundQuantity: Number(row.outboundQuantity.toFixed(2)), returnQuantity: Number(row.returnQuantity.toFixed(2)), reversalQuantity: Number(row.reversalQuantity.toFixed(2)) })).sort((a, b) => b.date.localeCompare(a.date)),
+      materialBalances,
+      purchaseDailySummary: Array.from(purchaseDaily.values()).map((row) => ({ ...row, totalAmount: Number(row.totalAmount.toFixed(2)), quantityOrdered: Number(row.quantityOrdered.toFixed(2)), quantityReceived: Number(row.quantityReceived.toFixed(2)) })).sort((a, b) => b.date.localeCompare(a.date)),
+      purchaseSupplierSummary,
+      hrDailySummary: Array.from(hrDaily.values()).map((row) => ({ ...row, regularHours: Number(row.regularHours.toFixed(2)), overtimeHours: Number(row.overtimeHours.toFixed(2)) })).sort((a, b) => b.date.localeCompare(a.date)),
+      employeeStatusSummary: Array.from(employeeStatusAgg.values()),
       buntDailySummary: Array.from(buntDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
       holidayDates: allHolidays.filter((holiday) => holiday.isActive).map((holiday) => holiday.holidayDate),
       importBatches: allBatches,
