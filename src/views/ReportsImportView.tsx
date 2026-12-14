@@ -280,7 +280,7 @@ export function ReportsImportView() {
         { 'المؤشر': 'الهالك', 'القيمة': periodCutTotals.waste },
         { 'المؤشر': 'أيام العطلات الرسمية', 'القيمة': periodHolidayCount }
       ]},
-      { name: 'الإنتاج اليومي', rows: periodRows.map(row => ({ 'التاريخ': row.date, 'عدد السجلات': row.entriesCount, 'الإنتاج': row.totalQuantity, 'البنط': row.totalBunt, 'المساحة م²': row.totalSquareMeters })) }
+      { name: 'الإنتاج اليومي', rows: periodRows.map(row => ({ 'التاريخ': row.date, 'عدد السجلات': row.entriesCount, 'إجمالي الإنتاج (بنط)': row.totalBunt, 'المساحة م²': row.totalSquareMeters })) }
     ],
     'production-' + reportPeriod + '-' + reportDate
   );
@@ -469,8 +469,7 @@ export function ReportsImportView() {
               <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500">
                 <th className="px-4 py-3 whitespace-nowrap">التاريخ</th>
                 <th className="px-4 py-3 whitespace-nowrap">عدد السجلات</th>
-                <th className="px-4 py-3 whitespace-nowrap">إجمالي الإنتاج</th>
-                <th className="px-4 py-3 whitespace-nowrap">إجمالي البنط</th>
+                <th className="px-4 py-3 whitespace-nowrap">إجمالي الإنتاج (بنط)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
@@ -478,8 +477,7 @@ export function ReportsImportView() {
                 <tr key={d.date}>
                   <td className="py-2.5 px-4 font-mono tabular-nums font-medium">{d.date}</td>
                   <td className="py-2.5 px-4 font-mono tabular-nums">{d.entriesCount}</td>
-                  <td className="py-2.5 px-4 font-mono tabular-nums font-bold">{d.totalQuantity}</td>
-                  <td className="py-2.5 px-4 font-mono tabular-nums text-teal-700 dark:text-teal-400">{d.totalBunt.toFixed(2)}</td>
+                  <td className="py-2.5 px-4 font-mono tabular-nums font-bold text-teal-700 dark:text-teal-400">{d.totalBunt.toFixed(2)}</td>
                 </tr>
               ))}
             </tbody>
