@@ -263,11 +263,10 @@ apiRouter.get('/me', requireAuth, async (req: AuthRequest, res: Response) => {
 // 2. Dashboard Overview
 apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allMachines, allShifts, allProd, allBunt, allOrders, allOrderItems, allCustomers, allMaterials, allAudit] = await Promise.all([
+    const [allMachines, allShifts, allProd, allOrders, allOrderItems, allCustomers, allMaterials, allAudit] = await Promise.all([
       db.select().from(machines).orderBy(machines.machineNumber),
       db.select().from(shifts).orderBy(shifts.code),
       db.select().from(productionEntries).orderBy(desc(productionEntries.id)),
-      db.select().from(buntCalculations).orderBy(desc(buntCalculations.id)),
       db.select().from(orders).orderBy(desc(orders.id)),
       db.select().from(orderItems),
       db.select().from(customers),
@@ -280,9 +279,9 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
     const approvedProdCount = nonReversedProd.filter((p) => p.status === 'approved').length;
     const pendingApprovalCount = nonReversedProd.filter((p) => p.status === 'ready_for_approval').length;
     const duplicateFlaggedCount = nonReversedProd.filter((p) => p.isDuplicateCandidate).length;
-    const totalApprovedBunt = allBunt
-      .filter((b) => b.status === 'approved')
-      .reduce((sum, b) => sum + Number(b.calculatedBunt || 0), 0);
+    const totalApprovedBunt = nonReversedProd
+      .filter((entry) => entry.status === 'approved')
+      .reduce((sum, entry) => sum + Number(entry.quantityProduced || 0), 0);
     const lowStockMaterials = allMaterials.filter((m) => Number(m.currentStock) <= Number(m.minStockLevel));
     const activeMachines = allMachines.filter((m) => m.status === 'active');
     const latestProductionDate = nonReversedProd.reduce((latest, p) => p.productionDate > latest ? p.productionDate : latest, '');
@@ -2824,14 +2823,13 @@ apiRouter.post('/purchases/orders/:id/receive', requireAuth, requirePermission('
 // 11. Reports & Analytics + Excel Import
 apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBunt, allBatches, allOrders, allOrderItems, allDesigns, allOrderDesigns, allStories, allCutting, allHolidays] = await Promise.all([
+    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBatches, allOrders, allOrderItems, allDesigns, allOrderDesigns, allStories, allCutting, allHolidays] = await Promise.all([
       db.select().from(productionEntries),
       db.select().from(productionParticipants),
       db.select().from(employees),
       db.select().from(machines).orderBy(machines.machineNumber),
       db.select().from(shifts).orderBy(shifts.code),
       db.select().from(downtimeReasons),
-      db.select().from(buntCalculations),
       db.select().from(importBatches).orderBy(desc(importBatches.id)),
       db.select().from(orders),
       db.select().from(orderItems),
@@ -2872,10 +2870,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const rows = activeProd.filter((p) => p.shiftId === sh.id);
       const qty = rows.reduce((s, r) => s + Number(r.quantityProduced), 0);
       const squareMeters = rows.reduce((s, r) => s + Number(r.quantityProduced || 0) * Number(r.squareMetersPerBunt || 0), 0);
-      const rowIds = new Set(rows.map((r) => r.id));
-      const buntTotal = allBunt
-        .filter((b) => rowIds.has(b.productionEntryId) && b.status !== 'reversed')
-        .reduce((s, b) => s + Number(b.calculatedBunt), 0);
+      const buntTotal = qty;
       const avgBuntPerEntry = rows.length > 0 ? buntTotal / rows.length : 0;
       return {
         shiftName: sh.nameAr,
@@ -2988,10 +2983,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const cur = dailyAgg.get(entry.productionDate) ?? { date: entry.productionDate, entriesCount: 0, totalQuantity: 0, totalBunt: 0, totalSquareMeters: 0 };
       cur.entriesCount += 1;
       cur.totalQuantity += Number(entry.quantityProduced);
-      const bSum = allBunt
-        .filter((b) => b.productionEntryId === entry.id && b.status !== 'reversed')
-        .reduce((s, b) => s + Number(b.calculatedBunt), 0);
-      cur.totalBunt += bSum;
+      cur.totalBunt += Number(entry.quantityProduced || 0);
       cur.totalSquareMeters += Number(entry.squareMetersPerBunt || 0) * Number(entry.quantityProduced || 0);
       dailyAgg.set(entry.productionDate, cur);
     }
@@ -3077,7 +3069,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftName: shiftNames.get(entry.shiftId) ?? '', durationHours: Number(shift?.durationHours || 0), targetBunt: Number(shift?.targetBunt || 0), entriesCount: 0, totalQuantity: 0, totalBunt: 0, totalSquareMeters: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
-      current.totalBunt += allBunt.filter((calc) => calc.productionEntryId === entry.id && calc.status !== 'reversed').reduce((sum, calc) => sum + Number(calc.calculatedBunt || 0), 0);
+      current.totalBunt += Number(entry.quantityProduced || 0);
       current.totalSquareMeters += Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0);
       shiftDaily.set(key, current);
     }
@@ -3121,11 +3113,9 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     });
 
     const buntDaily = new Map<string, { date: string; totalBunt: number }>();
-    for (const calc of allBunt.filter((row) => row.status !== 'reversed')) {
-      const entry = prodMap.get(calc.productionEntryId);
-      if (!entry) continue;
+    for (const entry of activeProd) {
       const current = buntDaily.get(entry.productionDate) ?? { date: entry.productionDate, totalBunt: 0 };
-      current.totalBunt += Number(calc.calculatedBunt || 0);
+      current.totalBunt += Number(entry.quantityProduced || 0);
       buntDaily.set(entry.productionDate, current);
     }
 
