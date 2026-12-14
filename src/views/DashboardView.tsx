@@ -23,7 +23,7 @@ interface DashboardData {
   recentProduction: Array<{ id: number; entryNumber: string; productionDate: string; quantityProduced: number; unit: string; status: string; isDuplicateCandidate: boolean }>;
   lowStockMaterials: Array<{ id: number; sku: string; nameAr: string; currentStock: number; minStockLevel: number; unit: string }>;
   recentAudit: Array<{ id: number; actorEmail: string; action: string; summaryAr: string; createdAt: string }>;
-  dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number; completeCrewCount: number; incompleteCrewCount: number }>;
+  dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number; targetQuantity: number; completeCrewCount: number; incompleteCrewCount: number }>;
   overdueOrders: Array<{ id: number; orderNumber: string; customerName: string; dueDate: string; status: string }>;
 }
 
@@ -73,22 +73,27 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
   const periodTotals = periodRows.reduce((sum, row) => ({
     quantity: sum.quantity + row.totalQuantity,
     approved: sum.approved + row.approvedQuantity,
+    target: sum.target + row.targetQuantity,
     entries: sum.entries + row.entriesCount,
     completeCrews: sum.completeCrews + row.completeCrewCount,
     incompleteCrews: sum.incompleteCrews + row.incompleteCrewCount,
-  }), { quantity: 0, approved: 0, entries: 0, completeCrews: 0, incompleteCrews: 0 });
+  }), { quantity: 0, approved: 0, target: 0, entries: 0, completeCrews: 0, incompleteCrews: 0 });
   const chartRows = (() => {
     if (period === 'year') {
-      const grouped = new Map<string, number>();
+      const grouped = new Map<string, { quantity: number; targetQuantity: number }>();
       for (const row of periodRows) {
         const month = row.date.slice(0, 7);
-        grouped.set(month, (grouped.get(month) || 0) + row.totalQuantity);
+        const current = grouped.get(month) || { quantity: 0, targetQuantity: 0 };
+        current.quantity += row.totalQuantity;
+        current.targetQuantity += row.targetQuantity;
+        grouped.set(month, current);
       }
-      return Array.from(grouped, ([date, quantity]) => ({ date, quantity }));
+      return Array.from(grouped, ([date, values]) => ({ date, quantity: values.quantity, targetQuantity: values.targetQuantity }));
     }
-    return periodRows.slice(-31).map((row) => ({ date: row.date, quantity: row.totalQuantity }));
+    return periodRows.slice(-31).map((row) => ({ date: row.date, quantity: row.totalQuantity, targetQuantity: row.targetQuantity }));
   })();
-  const chartMax = Math.max(1, ...chartRows.map((row) => row.quantity));
+  const chartMax = Math.max(1, ...chartRows.flatMap((row) => [row.quantity, row.targetQuantity]));
+  const targetAchievement = periodTotals.target > 0 ? Number((periodTotals.quantity / periodTotals.target * 100).toFixed(1)) : null;
   const periodLabel = period === 'day' ? 'اليوم' : period === 'yesterday' ? 'أمس' : period === '7d' ? 'آخر 7 أيام' : period === '30d' ? 'آخر 30 يومًا' : period === 'month' ? 'هذا الشهر' : period === 'year' ? 'هذه السنة' : 'فترة مخصصة';
 
   return (
@@ -145,6 +150,13 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
         />
 
         <KpiTile
+          label="تحقيق مستهدف الفترة"
+          value={targetAchievement === null ? '—' : targetAchievement + '%'}
+          meta={'الإنتاج ' + periodTotals.quantity.toLocaleString('en-US') + ' من مستهدف ' + periodTotals.target.toLocaleString('en-US') + ' بنط'}
+          tone={targetAchievement === null ? 'default' : targetAchievement >= 100 ? 'success' : targetAchievement >= 80 ? 'warning' : 'danger'}
+          onClick={() => onNavigate('reports')}
+        />
+        <KpiTile
           label="سجلات ورديات بطاقم مكتمل"
           value={periodTotals.completeCrews.toLocaleString('en-US')}
           meta="نساج واحد + مساعدان نشطون"
@@ -192,8 +204,9 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
         <div className="flex items-center justify-between gap-3 mb-4"><div><h2 className="text-sm font-semibold">حركة الإنتاج — {periodLabel}</h2><p className="text-[11px] text-slate-500 mt-1">إجمالي الإنتاج المسجل خلال الفترة المحددة</p></div><span className="text-[11px] text-slate-500">محدث من سجل الإنتاج</span></div>
+        <div className="flex items-center gap-4 text-[10px] text-slate-500 mb-2"><span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-teal-600"/>الإنتاج الفعلي</span><span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-slate-400"/>المستهدف</span></div>
         {chartRows.length ? <div className="grid gap-2 items-end h-36" style={{gridTemplateColumns: 'repeat(' + chartRows.length + ', minmax(0, 1fr))'}}>
-          {chartRows.map((day) => { const height = Math.max(5, day.quantity / chartMax * 100); return <div key={day.date} title={day.date + ': ' + day.quantity.toLocaleString('en-US') + ' بنط'} className="h-full flex flex-col justify-end items-center gap-2 min-w-0"><span className="text-[10px] font-semibold tabular-nums">{day.quantity.toLocaleString('en-US')}</span><div className="w-full rounded-t-md bg-teal-600/85" style={{height: height + '%'}}/><span className="text-[9px] text-slate-500">{day.date.slice(5)}</span></div>; })}
+          {chartRows.map((day) => { const actualHeight = Math.max(day.quantity > 0 ? 3 : 0, day.quantity / chartMax * 100); const targetHeight = Math.max(day.targetQuantity > 0 ? 3 : 0, day.targetQuantity / chartMax * 100); return <div key={day.date} title={day.date + ': فعلي ' + day.quantity.toLocaleString('en-US') + ' · مستهدف ' + day.targetQuantity.toLocaleString('en-US')} className="h-full flex flex-col justify-end items-center gap-2 min-w-0"><span className="text-[10px] font-semibold tabular-nums">{day.quantity.toLocaleString('en-US')}</span><div className="w-full flex items-end gap-0.5 h-full"><div className="w-1/2 rounded-t-sm bg-teal-600/85" style={{height: actualHeight + '%'}}/><div className="w-1/2 rounded-t-sm bg-slate-400/80" style={{height: targetHeight + '%'}}/></div><span className="text-[9px] text-slate-500">{day.date.slice(5)}</span></div>; })}
         </div> : <p className="text-xs text-slate-500">لا توجد بيانات إنتاج لعرض الرسم البياني في هذه الفترة.</p>}
       </section>
 
