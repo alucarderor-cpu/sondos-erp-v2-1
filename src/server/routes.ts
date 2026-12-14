@@ -1547,9 +1547,12 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
       return res.status(400).json({ error: 'لا يمكن إضافة العامل نفسه أكثر من مرة في طاقم الوردية' });
     }
     if (crewEmployeeIds.length > 0) {
-      const crewEmployees = await db.select({ id: employees.id, roleType: employees.roleType }).from(employees).where(inArray(employees.id, crewEmployeeIds));
-      if (crewEmployees.length !== crewEmployeeIds.length || crewList.some((person) => crewEmployees.find((employee) => employee.id === Number(person.employeeId))?.roleType !== person.participantRole)) {
-        return res.status(400).json({ error: 'وظيفة العامل المحدد لا تطابق دوره في طاقم الوردية' });
+      const crewEmployees = await db.select({ id: employees.id, roleType: employees.roleType, isActive: employees.isActive }).from(employees).where(inArray(employees.id, crewEmployeeIds));
+      if (crewEmployees.length !== crewEmployeeIds.length || crewList.some((person) => {
+        const employee = crewEmployees.find((candidate) => candidate.id === Number(person.employeeId));
+        return !employee || !employee.isActive || employee.roleType !== person.participantRole;
+      })) {
+        return res.status(400).json({ error: 'تأكد أن كل أفراد الطاقم نشطون وأن وظيفة كل عامل تطابق دوره' });
       }
     }
     if (orderItemId && !orderId) return res.status(400).json({ error: 'يجب تحديد الطلبية قبل تحديد بندها' });
