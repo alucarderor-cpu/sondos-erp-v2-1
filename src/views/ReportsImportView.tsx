@@ -367,7 +367,8 @@ export function ReportsImportView() {
     [
       { name: 'الماكينات', rows: periodMachineSummary.map(m => ({ 'الماكينة': m.machineNumber, 'عدد السجلات': m.entriesCount, 'الإنتاج': m.totalQuantity, 'المستهدف المحسوب': m.targetQuantity, 'الكفاءة %': m.efficiency, 'المساحة م²': m.totalSquareMeters, 'ساعات التشغيل': m.operatingHours, 'التوقف بالدقائق': m.downtimeMinutes })) },
       { name: 'الورديات', rows: periodShiftSummary.map(s => ({ 'الوردية': s.shiftName, 'مدة الوردية': s.durationHours, 'المستهدف المرجعي للوردية': s.targetBunt, 'المستهدف حسب ساعات التشغيل': s.targetQuantity, 'الكفاءة %': s.efficiency, 'عدد السجلات': s.entriesCount, 'متوسط البنط': s.entriesCount ? s.totalBunt / s.entriesCount : 0, 'إجمالي البنط': s.totalBunt, 'المساحة م²': s.totalSquareMeters })) },
-      { name: 'أسباب التوقف', rows: periodDowntimeSummary.map(d => ({ 'سبب التوقف': d.reasonName, 'الدقائق': d.minutes, 'عدد مرات التكرار': d.occurrences })) }
+      { name: 'أسباب التوقف', rows: periodDowntimeSummary.map(d => ({ 'سبب التوقف': d.reasonName, 'الدقائق': d.minutes, 'عدد مرات التكرار': d.occurrences })) },
+      { name: 'التصميم والمسنن واللون', rows: machineDesignPerformance.map(row => ({ 'الماكينة': row.machineNumber, 'التصميم': row.designCode, 'مسنن الرسم': row.drawingGear, 'اللون': row.colors, 'عدد سجلات الإنتاج': row.entriesCount, 'عدد بنود الطلبيات': row.orderItemsCount, 'إجمالي البنط': row.totalBunt })) }
     ],
     'machines-' + reportPeriod + '-' + reportDate
   );
