@@ -465,7 +465,12 @@ export function OrdersView() {
         action={
           hasPermission('orders.create') && (
             <div className="flex flex-wrap gap-2">
-              <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold border border-teal-700 text-teal-700 rounded-lg cursor-pointer"><span>استيراد طلبية Excel</span><input type="file" accept=".xlsx,.xlsm,.xls" className="hidden" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void parseOrderWorkbook(file);e.currentTarget.value='';}} /></label>
+              <label
+                onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
+                onDrop={e => { e.preventDefault(); const dropped = e.dataTransfer.files?.[0]; if (dropped) void parseOrderWorkbook(dropped); }}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold border border-dashed border-teal-600 text-teal-700 dark:text-teal-300 dark:border-teal-700 rounded-lg cursor-pointer hover:bg-teal-50 dark:hover:bg-teal-950/30"
+                title="اسحب ملف Excel وأفلته هنا أو اضغط للاختيار"
+              ><span>اسحب ملف الطلبية هنا أو اضغط للاستيراد</span><input type="file" accept=".xlsx,.xlsm,.xls" className="hidden" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void parseOrderWorkbook(file);e.currentTarget.value='';}} /></label>
               <button type="button" onClick={()=>{setShowCreate(!showCreate);setImportMessage('');setImportFileName('');}} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-teal-700 text-white rounded-lg"><Plus className="w-4 h-4"/><span>طلبية جديدة</span></button>
             </div>
           )
