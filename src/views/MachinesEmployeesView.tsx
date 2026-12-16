@@ -114,10 +114,33 @@ export function MachinesShiftsView() {
     } catch(err) { setMaintenanceError(err instanceof Error ? err.message : 'تعذر حفظ خطة الصيانة'); }
   };
 
+  const updateMaintenanceSchedule = async (id:number, patch:Record<string,unknown>) => {
+    try {
+      setMaintenanceError(null);
+      await apiFetch('/api/machine-maintenance-schedules/'+id,{method:'PATCH',body:JSON.stringify(patch)});
+      await loadMaintenanceSchedules();
+    } catch(err) { setMaintenanceError(err instanceof Error ? err.message : 'تعذر تحديث خطة الصيانة'); }
+  };
+
+  const editMaintenanceSchedule = async (row: typeof maintenanceSchedules[number]) => {
+    const title = window.prompt('اسم مهمة الصيانة', row.title);
+    if (title === null) return;
+    const interval = window.prompt('تكرار الصيانة بالأيام', String(row.intervalDays));
+    if (interval === null) return;
+    const due = window.prompt('موعد الاستحقاق القادم (YYYY-MM-DD)', new Date(row.nextDueAt).toISOString().slice(0,10));
+    if (due === null) return;
+    const intervalDays = Number(interval);
+    if (!title.trim() || !Number.isInteger(intervalDays) || intervalDays < 1 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(due) || Number.isNaN(new Date(due+'T09:00:00').getTime())) {
+      setMaintenanceError('راجع اسم الخطة والتكرار والتاريخ المدخل.');
+      return;
+    }
+    await updateMaintenanceSchedule(row.id,{title:title.trim(),intervalDays,nextDueAt:new Date(due+'T09:00:00').toISOString()});
+  };
+
   const completeMaintenanceSchedule = async (id:number) => {
     try {
       setMaintenanceError(null);
-      await apiFetch('/api/machine-maintenance-schedules/'+id+'/complete',{method:'POST',body:JSON.stringify({})});
+      await apiFetch('/api/machine-maintenance-schedules/'+id+'/complete',{method:'POST',body:JSON.stringify({downtimeMinutes:0})});
       await Promise.all([loadMaintenanceSchedules(),loadMaintenance()]);
     } catch(err) { setMaintenanceError(err instanceof Error ? err.message : 'تعذر تسجيل تنفيذ الصيانة'); }
   };
@@ -416,7 +439,7 @@ export function MachinesShiftsView() {
             <input value={scheduleDraft.notes} onChange={e=>setScheduleDraft(v=>({...v,notes:e.target.value}))} placeholder="ملاحظات (اختياري)" className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"/>
             <div className="md:col-span-3 flex justify-end"><button type="submit" className="px-4 py-2 rounded-lg bg-teal-700 text-white font-semibold">إضافة خطة صيانة</button></div>
           </form>}
-          <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-right text-xs"><thead><tr className="border-b dark:border-slate-800 text-slate-500"><th className="p-2">الماكينة</th><th className="p-2">مهمة الصيانة</th><th className="p-2">التصنيف</th><th className="p-2">كل (يوم)</th><th className="p-2">آخر تنفيذ</th><th className="p-2">الموعد القادم</th><th className="p-2">الحالة</th><th className="p-2">الإجراء</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{maintenanceSchedules.map(row=>{const due=new Date(row.nextDueAt);const overdue=row.isActive&&due.getTime()<Date.now();const soon=row.isActive&&!overdue&&due.getTime()<Date.now()+7*86400000;return <tr key={row.id}><td className="p-2 font-semibold">{row.machineNumber}</td><td className="p-2">{row.title}</td><td className="p-2">{({mechanical:'ميكانيكي',electrical:'كهربائي',operational:'تشغيلي',other:'أخرى'} as Record<string,string>)[row.category]||row.category}</td><td className="p-2">{row.intervalDays}</td><td className="p-2">{row.lastCompletedAt?new Date(row.lastCompletedAt).toLocaleDateString('ar-EG'):'لم تنفذ بعد'}</td><td className="p-2">{due.toLocaleDateString('ar-EG')}</td><td className="p-2">{!row.isActive?'متوقفة':overdue?<span className="text-rose-600 font-bold">متأخرة</span>:soon?<span className="text-amber-600 font-semibold">قريبة</span>:'في الموعد'}</td><td className="p-2">{hasPermission('machines.manage')&&row.isActive?<button type="button" onClick={()=>completeMaintenanceSchedule(row.id)} className="px-2 py-1 rounded bg-teal-700 text-white">تم التنفيذ</button>:'—'}</td></tr>})}{!maintenanceSchedules.length&&<tr><td colSpan={8} className="p-4 text-center text-slate-500">لا توجد خطط وقائية بعد.</td></tr>}</tbody></table></div>
+          <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-right text-xs"><thead><tr className="border-b dark:border-slate-800 text-slate-500"><th className="p-2">الماكينة</th><th className="p-2">مهمة الصيانة</th><th className="p-2">التصنيف</th><th className="p-2">كل (يوم)</th><th className="p-2">آخر تنفيذ</th><th className="p-2">الموعد القادم</th><th className="p-2">الحالة</th><th className="p-2">الإجراء</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{maintenanceSchedules.map(row=>{const due=new Date(row.nextDueAt);const overdue=row.isActive&&due.getTime()<Date.now();const soon=row.isActive&&!overdue&&due.getTime()<Date.now()+7*86400000;return <tr key={row.id}><td className="p-2 font-semibold">{row.machineNumber}</td><td className="p-2">{row.title}</td><td className="p-2">{({mechanical:'ميكانيكي',electrical:'كهربائي',operational:'تشغيلي',other:'أخرى'} as Record<string,string>)[row.category]||row.category}</td><td className="p-2">{row.intervalDays}</td><td className="p-2">{row.lastCompletedAt?new Date(row.lastCompletedAt).toLocaleDateString('ar-EG'):'لم تنفذ بعد'}</td><td className="p-2">{due.toLocaleDateString('ar-EG')}</td><td className="p-2">{!row.isActive?'متوقفة':overdue?<span className="text-rose-600 font-bold">متأخرة</span>:soon?<span className="text-amber-600 font-semibold">قريبة</span>:'في الموعد'}</td><td className="p-2"><div className="flex flex-wrap gap-1">{hasPermission('machines.manage')&&<><button type="button" onClick={()=>editMaintenanceSchedule(row)} className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700">تعديل</button><button type="button" onClick={()=>updateMaintenanceSchedule(row.id,{isActive:!row.isActive})} className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700">{row.isActive?'إيقاف':'تفعيل'}</button>{row.isActive&&<button type="button" onClick={()=>completeMaintenanceSchedule(row.id)} className="px-2 py-1 rounded bg-teal-700 text-white">تم التنفيذ</button>}</>}</div></td></tr>})}{!maintenanceSchedules.length&&<tr><td colSpan={8} className="p-4 text-center text-slate-500">لا توجد خطط وقائية بعد.</td></tr>}</tbody></table></div>
         </div>
 
                 {maintenanceError && <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-950/30 p-3 text-xs text-rose-700 dark:text-rose-300">{maintenanceError}</div>}
