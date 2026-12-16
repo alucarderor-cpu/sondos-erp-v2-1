@@ -3475,6 +3475,15 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         storiesByOrder.set(story.orderId, list);
       }
     }
+    const storyOwnersByMachineFile = new Map<string, Set<string>>();
+    for (const story of allStories) {
+      const key = story.machineId + '|' + story.fileName.trim().toLocaleLowerCase();
+      const owner = story.orderItemId ? 'item:' + story.orderItemId : story.orderId ? 'order:' + story.orderId : 'unassigned:' + story.id;
+      const owners = storyOwnersByMachineFile.get(key) ?? new Set<string>();
+      owners.add(owner);
+      storyOwnersByMachineFile.set(key, owners);
+    }
+    const ambiguousStoryKeys = new Set(Array.from(storyOwnersByMachineFile.entries()).filter(([, owners]) => owners.size > 1).map(([key]) => key));
     const productionByOrderItem = new Map<number, typeof activeProd>();
     const productionByStoryMachine = new Map<string, typeof activeProd>();
     for (const entry of activeProd) {
@@ -3518,7 +3527,9 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         // Never attribute an explicitly linked production entry to a different order or item.
         if (entry.orderItemId && entry.orderItemId !== item.id) continue;
         if (entry.orderId && entry.orderId !== item.orderId) continue;
-        if (!entry.orderItemId && entry.storyFileName && !linkedStoryKeys.has(entry.machineId + '|' + entry.storyFileName.trim().toLocaleLowerCase())) continue;
+        const storyKey = entry.machineId + '|' + entry.storyFileName.trim().toLocaleLowerCase();
+        if (!entry.orderItemId && entry.storyFileName && !linkedStoryKeys.has(storyKey)) continue;
+        if (!entry.orderItemId && !entry.orderId && entry.storyFileName && ambiguousStoryKeys.has(storyKey)) continue;
         productionRowsById.set(entry.id, entry);
       }
       const productionRows = Array.from(productionRowsById.values());
