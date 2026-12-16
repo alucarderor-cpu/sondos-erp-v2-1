@@ -51,6 +51,7 @@ interface ReportsPayload {
     machineSummary: Array<{ machineId:number; machineNumber:string; breakdownCount:number; openCount:number; resolvedCount:number; downtimeMinutes:number; averageRepairMinutes:number; averageOperatingHoursBetweenBreakdowns:number|null }>;
     categorySummary: Array<{ category:string; count:number; downtimeMinutes:number }>;
     records: Array<{ id:number; machineId:number; machineNumber:string; recordType:string; category:string; status:string; reportedAt:string; startedAt:string|null; completedAt:string|null; description:string; actionTaken:string; spareParts:string; downtimeMinutes:number; repairElapsedMinutes:number|null }>;
+    preventiveSchedules: { active:number; overdue:number; dueWithinSevenDays:number };
   };
 
   dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>;
@@ -514,12 +515,15 @@ export function ReportsImportView() {
 
       {tab === 'maintenance' && (
         <section className="space-y-5">
-          <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 xl:grid-cols-8 gap-3">
             <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">إجمالي الأعطال</p><strong className="text-2xl">{periodMaintenanceBreakdowns.length}</strong></div>
             <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">أعطال مفتوحة</p><strong className="text-2xl">{maintenanceOpenCount}</strong></div>
             <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">متأخرة أكثر من 24 ساعة</p><strong className="text-2xl text-rose-600">{maintenanceOverdueCount}</strong></div>
             <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">تم إصلاحها</p><strong className="text-2xl text-emerald-600">{maintenanceResolvedRows.length}</strong></div>
             <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">متوسط زمن الإصلاح (MTTR)</p><strong className="text-2xl">{maintenanceAvgRepair.toFixed(0)} <span className="text-sm">دقيقة</span></strong></div>
+            <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">خطط وقائية نشطة</p><strong className="text-2xl">{data?.maintenanceReport.preventiveSchedules.active ?? 0}</strong></div>
+            <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">خطط وقائية متأخرة</p><strong className="text-2xl text-rose-600">{data?.maintenanceReport.preventiveSchedules.overdue ?? 0}</strong></div>
+            <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">مستحقة خلال 7 أيام</p><strong className="text-2xl text-amber-600">{data?.maintenanceReport.preventiveSchedules.dueWithinSevenDays ?? 0}</strong></div>
           </div>
           <div className="flex justify-end"><button type="button" onClick={exportMaintenanceWorkbook} className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white"><Download className="h-4 w-4"/>تصدير تقرير الصيانة Excel</button></div>
           <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 overflow-hidden">
