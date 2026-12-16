@@ -3562,6 +3562,41 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       };
     });
 
+    // Keep production that cannot be safely attributed to a specific order item visible for reconciliation.
+    // Never guess an item from an order-level link or an ambiguous story filename.
+    const linkedProductionIds = new Set<number>();
+    for (const item of orderItemPerformance) {
+      for (const entry of item.productionEntries) linkedProductionIds.add(entry.id);
+    }
+    const unlinkedProductionEntries = activeProd
+      .filter((entry) => !linkedProductionIds.has(entry.id))
+      .map((entry) => {
+        const linkedOrder = entry.orderId ? orderMap.get(entry.orderId) : undefined;
+        const reason = entry.orderItemId
+          ? 'رقم بند الطلبية غير موجود أو لا يمكن التحقق من ارتباطه'
+          : entry.orderId
+            ? 'مرتبط بطلبية، لكن لا يوجد ربط مؤكد ببند محدد'
+            : entry.storyFileName
+              ? (ambiguousStoryKeys.has(entry.machineId + '|' + entry.storyFileName.trim().toLocaleLowerCase())
+                ? 'ملف القصة مكرر ومرتبط بأكثر من بند'
+                : 'ملف القصة غير مربوط ببند طلبية بشكل مؤكد')
+              : 'لا يوجد ربط بطلبية أو بند أو ملف قصة';
+        return {
+          id: entry.id,
+          entryNumber: entry.entryNumber,
+          productionDate: entry.productionDate,
+          machineNumber: machineNumberById.get(entry.machineId) ?? String(entry.machineId),
+          shiftName: shiftNameById.get(entry.shiftId) ?? '',
+          quantityProduced: Number(entry.quantityProduced || 0),
+          storyFileName: entry.storyFileName || '',
+          orderId: entry.orderId ?? null,
+          orderNumber: linkedOrder?.orderNumber ?? '',
+          orderItemId: entry.orderItemId ?? null,
+          status: entry.status,
+          reason,
+        };
+      });
+
     const orderDaily = new Map<string, { date: string; ordersCount: number; itemCount: number; orderedQuantity: number }>();
     for (const order of allOrders) {
       const current = orderDaily.get(order.orderDate) ?? { date: order.orderDate, ordersCount: 0, itemCount: 0, orderedQuantity: 0 };
@@ -3743,6 +3778,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       byMachine,
       byShift,
       orderItemPerformance,
+      unlinkedProductionEntries,
       workerPerformance,
       workerDailyPerformance,
       machineDailySummary: Array.from(machineDaily.values()),
