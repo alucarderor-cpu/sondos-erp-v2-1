@@ -305,6 +305,7 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
     const activeMachines = allMachines.filter((m) => m.status === 'active');
     const latestProductionDate = reportableProd.reduce((latest, p) => p.productionDate > latest ? p.productionDate : latest, '');
     const latestDayEntries = latestProductionDate ? reportableProd.filter((p) => p.productionDate === latestProductionDate) : [];
+    const machineById = new Map(allMachines.map((machine) => [machine.id, machine]));
     const employeeById = new Map(allEmployees.map((employee) => [employee.id, employee]));
     const participantsByEntry = new Map<number, typeof allParticipants>();
     for (const participant of allParticipants) {
@@ -319,7 +320,11 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
       current.totalQuantity += Number(entry.quantityProduced || 0);
       if (entry.status === 'approved') current.approvedQuantity += Number(entry.quantityProduced || 0);
       const entryShift = allShifts.find((shift) => shift.id === entry.shiftId);
-      if (entryShift && Number(entryShift.durationHours) > 0) current.targetQuantity += Number(entryShift.targetBunt) / Number(entryShift.durationHours) * Number(entry.operatingHours || 0);
+      const entryMachine = machineById.get(entry.machineId);
+      const machineRate = Number(entryMachine?.targetBuntPerHour || 0);
+      const fallbackShiftRate = entryShift && Number(entryShift.durationHours) > 0 ? Number(entryShift.targetBunt) / Number(entryShift.durationHours) : 0;
+      // A configured machine target rate takes precedence; legacy machines fall back to the configured shift target.
+      current.targetQuantity += (machineRate > 0 ? machineRate : fallbackShiftRate) * Number(entry.operatingHours || 0);
       const participants = participantsByEntry.get(entry.id) ?? [];
       const employeeIds = new Set<number>();
       let weaverCount = 0;
@@ -1562,6 +1567,14 @@ apiRouter.get('/production', requireAuth, requirePermission('production.view'), 
     const orderMap = new Map(allOrders.map((o) => [o.id, o]));
     const itemMap = new Map(allItems.map((i) => [i.id, i]));
     const reasonMap = new Map(allReasons.map((r) => [r.id, r]));
+    const machineMap = new Map(allMachines.map((machine) => [machine.id, machine]));
+    const shiftMap = new Map(allShifts.map((shift) => [shift.id, shift]));
+    const getEntryTargetRate = (entry: typeof activeProd[number]) => {
+      const configuredMachineRate = Number(machineMap.get(entry.machineId)?.targetBuntPerHour || 0);
+      if (configuredMachineRate > 0) return configuredMachineRate;
+      const shift = shiftMap.get(entry.shiftId);
+      return shift && Number(shift.durationHours) > 0 ? Number(shift.targetBunt) / Number(shift.durationHours) : 0;
+    };
 
     const enriched = entries.map((e) => {
       const entryParticipants = participants
@@ -3302,7 +3315,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const hours = rows.reduce((s, r) => s + Number(r.operatingHours), 0);
       const downtimeMin = rows.reduce((s, r) => s + Number(r.downtimeMinutes), 0);
       const squareMeters = rows.reduce((s, r) => s + Number(r.quantityProduced || 0) * Number(r.squareMetersPerBunt || 0), 0);
-      const targetQuantity = rows.reduce((sum, row) => { const shift = allShifts.find((item) => item.id === row.shiftId); return sum + (shift && Number(shift.durationHours) > 0 ? Number(shift.targetBunt) / Number(shift.durationHours) * Number(row.operatingHours || 0) : 0); }, 0);
+      const targetQuantity = rows.reduce((sum, row) => sum + getEntryTargetRate(row) * Number(row.operatingHours || 0), 0);
       return {
         machineNumber: m.machineNumber,
         status: m.status,
@@ -3322,7 +3335,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const qty = rows.reduce((s, r) => s + Number(r.quantityProduced), 0);
       const squareMeters = rows.reduce((s, r) => s + Number(r.quantityProduced || 0) * Number(r.squareMetersPerBunt || 0), 0);
       const buntTotal = qty;
-      const targetQuantity = rows.reduce((sum, row) => Number(sum) + (Number(sh.durationHours) > 0 ? Number(sh.targetBunt) / Number(sh.durationHours) * Number(row.operatingHours || 0) : 0), 0);
+      const targetQuantity = rows.reduce((sum, row) => sum + getEntryTargetRate(row) * Number(row.operatingHours || 0), 0);
       const avgBuntPerEntry = rows.length > 0 ? buntTotal / rows.length : 0;
       return {
         shiftName: sh.nameAr,
@@ -3380,13 +3393,8 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       // Downtime is retained as a separate KPI and must not be subtracted from these hours again.
       const netHours = Math.max(0, Number(part.hoursWorked ?? entry.operatingHours ?? 0) + Number(part.overtimeHours || 0));
       existing.totalHours += netHours;
-      const shift = allShifts.find((item) => item.id === entry.shiftId);
-      const shiftTarget = Number(shift?.targetBunt || 0);
-      // Rank workers against the configured shift target rate, prorated by their actual hours plus overtime.
-      // Optional machine-level target rates must not override the factory's agreed 36/32/41 shift standards.
-      const targetForEntry = shift && Number(shift.durationHours) > 0
-        ? (shiftTarget / Number(shift.durationHours)) * netHours
-        : 0;
+      // Machine-specific target rates take precedence; legacy machines use the shift target rate.
+      const targetForEntry = getEntryTargetRate(entry) * netHours;
       existing.targetQuantity += targetForEntry;
       existing.overtimeHours += Number(part.overtimeHours || 0);
       // Each crew member is credited with the full loom output for this entry.
@@ -3629,8 +3637,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     for (const entry of activeProd) {
       const machineNumber = machineNames.get(entry.machineId) ?? '';
       const key = entry.productionDate + '|' + entry.machineId;
-      const machineShift = allShifts.find((item) => item.id === entry.shiftId);
-      const entryTarget = machineShift && Number(machineShift.durationHours) > 0 ? Number(machineShift.targetBunt) / Number(machineShift.durationHours) * Number(entry.operatingHours || 0) : 0;
+      const entryTarget = getEntryTargetRate(entry) * Number(entry.operatingHours || 0);
       const current = machineDaily.get(key) ?? { date: entry.productionDate, machineId: entry.machineId, machineNumber, entriesCount: 0, totalQuantity: 0, targetQuantity: 0, totalSquareMeters: 0, operatingHours: 0, downtimeMinutes: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
@@ -3645,8 +3652,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     const shiftNames = new Map(allShifts.map((shift) => [shift.id, shift.nameAr]));
     for (const entry of activeProd) {
       const key = entry.productionDate + '|' + entry.shiftId;
-      const shift = allShifts.find((item) => item.id === entry.shiftId);
-      const entryTarget = shift && Number(shift.durationHours) > 0 ? Number(shift.targetBunt) / Number(shift.durationHours) * Number(entry.operatingHours || 0) : 0;
+      const entryTarget = getEntryTargetRate(entry) * Number(entry.operatingHours || 0);
       const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftId: entry.shiftId, shiftName: shiftNames.get(entry.shiftId) ?? '', durationHours: Number(shift?.durationHours || 0), targetBunt: Number(shift?.targetBunt || 0), entriesCount: 0, totalQuantity: 0, targetQuantity: 0, totalBunt: 0, totalSquareMeters: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
@@ -3671,11 +3677,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const employee = empMap.get(part.employeeId);
       if (!entry || !employee) return [];
       const hours = Math.max(0, Number(part.hoursWorked ?? entry.operatingHours ?? 0) + Number(part.overtimeHours || 0));
-      const shift = allShifts.find((item) => item.id === entry.shiftId);
-      const shiftTarget = Number(shift?.targetBunt || 0);
-      const targetQuantity = shift && Number(shift.durationHours) > 0
-        ? (shiftTarget / Number(shift.durationHours)) * hours
-        : 0;
+      const targetQuantity = getEntryTargetRate(entry) * hours;
       return [{
         date: entry.productionDate,
         employeeId: employee.id,
