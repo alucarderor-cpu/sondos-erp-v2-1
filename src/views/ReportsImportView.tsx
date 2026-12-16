@@ -9,7 +9,7 @@ import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components
 interface ReportsPayload {
   byMachine: Array<{ machineNumber: string; status: string; entriesCount: number; totalQuantity: number; targetQuantity: number; efficiency: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>;
   byShift: Array<{ shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; targetQuantity: number; efficiency: number; totalSquareMeters: number; totalBunt: number; avgBuntPerShift: number }>;
-  orderItemPerformance: Array<{ orderId: number; orderNumber: string; orderDate: string; customerId: number; customerName: string; itemId: number; productName: string; carpetType: string; size: string; colors: string; designCode: string; designName: string; drawingGear: string; orderedQuantity: number; targetSquareMeters: number; actualBunt: number; actualSquareMeters: number; remainingSquareMeters: number; completionPercent: number; storyLinked: boolean }>;
+  orderItemPerformance: Array<{ orderId: number; orderNumber: string; orderDate: string; customerId: number; customerName: string; itemId: number; productName: string; carpetType: string; size: string; colors: string; designCode: string; designName: string; drawingGear: string; orderedQuantity: number; targetSquareMeters: number; actualBunt: number; actualSquareMeters: number; remainingSquareMeters: number; completionPercent: number; storyLinked: boolean; productionEntries: Array<{ id: number; entryNumber: string; productionDate: string; machineNumber: string; shiftName: string; quantityProduced: number; storyFileName: string; status: string }> }>;
   workerPerformance: Array<{
     employeeId: number;
     fullName: string;
@@ -88,6 +88,7 @@ export function ReportsImportView() {
   const [workerMachineFilter, setWorkerMachineFilter] = useState('all');
   const [orderCustomerFilter, setOrderCustomerFilter] = useState('all');
   const [workerShiftFilter, setWorkerShiftFilter] = useState('all');
+  const [expandedOrderItemId, setExpandedOrderItemId] = useState<number | null>(null);
 
   const load = async () => {
     try {
@@ -525,10 +526,13 @@ export function ReportsImportView() {
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="overflow-x-auto"><table className="w-full min-w-[1600px] text-right text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['العميل','الطلبية','التصميم','مسنن الرسم','اللون','المقاس','الكمية','المطلوب م²','المنتج م²','المتبقي م²','نسبة الإنجاز','ربط القصة'].map(x => <th key={x} className="p-3 border-b">{x}</th>)}</tr></thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{filteredOrderItemPerformance.map(row => <tr key={row.itemId}>
-                <td className="p-3">{row.customerName}</td><td className="p-3 font-mono">{row.orderNumber}</td><td className="p-3">{row.designCode || row.productName}{row.designName ? ' — ' + row.designName : ''}</td><td className="p-3">{row.drawingGear || '—'}</td><td className="p-3">{row.colors || '—'}</td><td className="p-3">{row.size}</td><td className="p-3">{row.orderedQuantity}</td>
-                <td className="p-3 font-mono">{row.targetSquareMeters.toFixed(2)}</td><td className="p-3 font-mono font-semibold text-teal-700">{row.actualSquareMeters.toFixed(2)}</td><td className="p-3 font-mono">{row.remainingSquareMeters.toFixed(2)}</td><td className="p-3">{row.completionPercent.toFixed(1)}%</td><td className="p-3">{row.storyLinked ? <span className="text-emerald-700">مربوط</span> : <span className="text-amber-700">لا توجد قصة</span>}</td>
-              </tr>)}{!filteredOrderItemPerformance.length && <tr><td colSpan={12} className="p-8 text-center text-slate-500">لا توجد بنود طلبيات للمقارنة.</td></tr>}</tbody>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{filteredOrderItemPerformance.map(row => <React.Fragment key={row.itemId}>
+                <tr className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60" onClick={() => setExpandedOrderItemId(current => current === row.itemId ? null : row.itemId)}>
+                  <td className="p-3">{row.customerName}</td><td className="p-3 font-mono">{row.orderNumber}</td><td className="p-3">{row.designCode || row.productName}{row.designName ? ' — ' + row.designName : ''}</td><td className="p-3">{row.drawingGear || '—'}</td><td className="p-3">{row.colors || '—'}</td><td className="p-3">{row.size}</td><td className="p-3">{row.orderedQuantity}</td>
+                  <td className="p-3 font-mono">{row.targetSquareMeters.toFixed(2)}</td><td className="p-3 font-mono font-semibold text-teal-700">{row.actualSquareMeters.toFixed(2)}</td><td className="p-3 font-mono">{row.remainingSquareMeters.toFixed(2)}</td><td className="p-3">{row.completionPercent.toFixed(1)}%</td><td className="p-3"><span className={row.storyLinked ? 'text-emerald-700' : 'text-amber-700'}>{row.storyLinked ? 'مربوط' : 'لا توجد قصة'}</span><span className="block text-[10px] text-slate-500 mt-1">{row.productionEntries.length} سجل إنتاج · اضغط للتفاصيل</span></td>
+                </tr>
+                {expandedOrderItemId === row.itemId && <tr><td colSpan={12} className="p-0 bg-slate-50/80 dark:bg-slate-950/50"><div className="p-4 space-y-2"><div className="text-xs font-semibold">سجلات الإنتاج التي دخلت في حساب هذا البند</div>{row.productionEntries.length ? <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-[11px]"><thead><tr className="text-slate-500 border-b dark:border-slate-800"><th className="p-2">رقم السجل</th><th className="p-2">التاريخ</th><th className="p-2">الماكينة</th><th className="p-2">الوردية</th><th className="p-2">البنط</th><th className="p-2">القصة</th><th className="p-2">الحالة</th></tr></thead><tbody>{row.productionEntries.map(entry=><tr key={entry.id} className="border-b last:border-0 dark:border-slate-800"><td className="p-2 font-mono">{entry.entryNumber}</td><td className="p-2 font-mono">{entry.productionDate}</td><td className="p-2">{entry.machineNumber}</td><td className="p-2">{entry.shiftName || '—'}</td><td className="p-2 font-mono font-semibold">{entry.quantityProduced.toLocaleString('en-US')}</td><td className="p-2">{entry.storyFileName || '—'}</td><td className="p-2">{entry.status === 'approved' ? 'معتمد' : 'مستورد تاريخي'}</td></tr>)}</tbody></table></div> : <p className="text-xs text-slate-500">لا توجد سجلات إنتاج مرتبطة بهذا البند حتى الآن.</p>}</div></td></tr>}
+              </React.Fragment>)}{!filteredOrderItemPerformance.length && <tr><td colSpan={12} className="p-8 text-center text-slate-500">لا توجد بنود طلبيات للمقارنة.</td></tr>}</tbody>
             </table></div>
           </div>
         </div>
