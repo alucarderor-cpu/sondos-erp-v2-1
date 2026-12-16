@@ -23,6 +23,7 @@ import {
   lookupDefinitions,
   machines,
   machineMaintenanceRecords,
+  machineMaintenanceSchedules,
   orderDesigns,
   orderStories,
   orderItems,
@@ -1228,6 +1229,100 @@ apiRouter.post('/downtime-reasons', requireAuth, requirePermission('machines.man
 });
 
 // 5. Employees & Attendance
+apiRouter.get('/machine-maintenance-schedules', requireAuth, requirePermission('machines.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const rows = await db.select({
+      id: machineMaintenanceSchedules.id, machineId: machineMaintenanceSchedules.machineId,
+      machineNumber: machines.machineNumber, title: machineMaintenanceSchedules.title,
+      category: machineMaintenanceSchedules.category, intervalDays: machineMaintenanceSchedules.intervalDays,
+      lastCompletedAt: machineMaintenanceSchedules.lastCompletedAt, nextDueAt: machineMaintenanceSchedules.nextDueAt,
+      technicianEmployeeId: machineMaintenanceSchedules.technicianEmployeeId, technicianName: employees.fullName,
+      notes: machineMaintenanceSchedules.notes, isActive: machineMaintenanceSchedules.isActive,
+    }).from(machineMaintenanceSchedules)
+      .innerJoin(machines, eq(machineMaintenanceSchedules.machineId, machines.id))
+      .leftJoin(employees, eq(machineMaintenanceSchedules.technicianEmployeeId, employees.id))
+      .orderBy(machineMaintenanceSchedules.nextDueAt).limit(1000);
+    res.json({ schedules: rows });
+  } catch (error) {
+    console.error('Fetch maintenance schedules failed:', error);
+    res.status(500).json({ error: 'تعذر تحميل جدول الصيانة الوقائية' });
+  }
+});
+
+apiRouter.post('/machine-maintenance-schedules', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const body = req.body || {};
+    const machineId = Number(body.machineId), intervalDays = Number(body.intervalDays);
+    const title = String(body.title || '').trim();
+    const nextDueAt = new Date(String(body.nextDueAt || ''));
+    if (!Number.isInteger(machineId) || machineId <= 0 || !title || !Number.isInteger(intervalDays) || intervalDays < 1 || Number.isNaN(nextDueAt.getTime())) {
+      return res.status(400).json({ error: 'الماكينة واسم المهمة والفترة بالأيام وموعد الاستحقاق بيانات مطلوبة وصحيحة' });
+    }
+    if (!['mechanical','electrical','operational','other'].includes(String(body.category || 'mechanical'))) return res.status(400).json({ error: 'تصنيف الصيانة غير صالح' });
+    const [machine] = await db.select({ id: machines.id }).from(machines).where(eq(machines.id, machineId));
+    if (!machine) return res.status(404).json({ error: 'الماكينة غير موجودة' });
+    const technicianEmployeeId = body.technicianEmployeeId ? Number(body.technicianEmployeeId) : null;
+    if (technicianEmployeeId !== null && !Number.isInteger(technicianEmployeeId)) return res.status(400).json({ error: 'الفني المسؤول غير صالح' });
+    const [created] = await db.insert(machineMaintenanceSchedules).values({
+      machineId, title, category: String(body.category || 'mechanical'), intervalDays, nextDueAt,
+      technicianEmployeeId, notes: String(body.notes || ''), createdByUid: req.authContext!.uid,
+    }).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'CREATE', tableName: 'machine_maintenance_schedules', recordId: created.id, summaryAr: 'إضافة خطة صيانة وقائية للماكينة ' + machineId, afterData: created });
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('Create maintenance schedule failed:', error);
+    res.status(500).json({ error: 'تعذر إنشاء خطة الصيانة الوقائية' });
+  }
+});
+
+apiRouter.patch('/machine-maintenance-schedules/:id', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(machineMaintenanceSchedules).where(eq(machineMaintenanceSchedules.id, id));
+    if (!existing) return res.status(404).json({ error: 'خطة الصيانة غير موجودة' });
+    const body = req.body || {};
+    const intervalDays = body.intervalDays === undefined ? existing.intervalDays : Number(body.intervalDays);
+    const nextDueAt = body.nextDueAt === undefined ? existing.nextDueAt : new Date(String(body.nextDueAt));
+    if (!Number.isInteger(intervalDays) || intervalDays < 1 || Number.isNaN(nextDueAt.getTime())) return res.status(400).json({ error: 'الفترة أو موعد الاستحقاق غير صالح' });
+    const [updated] = await db.update(machineMaintenanceSchedules).set({
+      title: body.title === undefined ? existing.title : String(body.title).trim(),
+      category: body.category === undefined ? existing.category : String(body.category),
+      intervalDays, nextDueAt, notes: body.notes === undefined ? existing.notes : String(body.notes),
+      technicianEmployeeId: body.technicianEmployeeId === undefined ? existing.technicianEmployeeId : body.technicianEmployeeId ? Number(body.technicianEmployeeId) : null,
+      isActive: body.isActive === undefined ? existing.isActive : Boolean(body.isActive), updatedAt: new Date(),
+    }).where(eq(machineMaintenanceSchedules.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'machine_maintenance_schedules', recordId: id, summaryAr: 'تحديث خطة الصيانة الوقائية رقم ' + id, beforeData: existing, afterData: updated });
+    res.json(updated);
+  } catch (error) {
+    console.error('Update maintenance schedule failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث خطة الصيانة الوقائية' });
+  }
+});
+
+apiRouter.post('/machine-maintenance-schedules/:id/complete', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [schedule] = await db.select().from(machineMaintenanceSchedules).where(eq(machineMaintenanceSchedules.id, id));
+    if (!schedule || !schedule.isActive) return res.status(404).json({ error: 'خطة الصيانة غير موجودة أو غير نشطة' });
+    const completedAt = new Date();
+    const nextDueAt = new Date(completedAt.getTime() + schedule.intervalDays * 86400000);
+    const description = String(req.body?.description || schedule.title).trim();
+    const actionTaken = String(req.body?.actionTaken || 'تم تنفيذ الصيانة الوقائية المجدولة').trim();
+    const [record] = await db.insert(machineMaintenanceRecords).values({
+      machineId: schedule.machineId, recordType: 'preventive', category: schedule.category, status: 'resolved',
+      reportedAt: completedAt, startedAt: completedAt, completedAt, technicianEmployeeId: schedule.technicianEmployeeId,
+      description, actionTaken, spareParts: String(req.body?.spareParts || ''), downtimeMinutes: Number(req.body?.downtimeMinutes || 0),
+      createdByUid: req.authContext!.uid,
+    }).returning();
+    const [updated] = await db.update(machineMaintenanceSchedules).set({ lastCompletedAt: completedAt, nextDueAt, updatedAt: completedAt }).where(eq(machineMaintenanceSchedules.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'machine_maintenance_schedules', recordId: id, summaryAr: 'تنفيذ الصيانة الوقائية وتجديد موعدها للماكينة ' + schedule.machineId, beforeData: schedule, afterData: updated });
+    res.json({ schedule: updated, maintenanceRecord: record });
+  } catch (error) {
+    console.error('Complete maintenance schedule failed:', error);
+    res.status(500).json({ error: 'تعذر تسجيل تنفيذ الصيانة الوقائية' });
+  }
+});
+
 apiRouter.get('/machine-maintenance', requireAuth, requirePermission('machines.view'), async (_req: AuthRequest, res: Response) => {
   try {
     const rows = await db.select({
