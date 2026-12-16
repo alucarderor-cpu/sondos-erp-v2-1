@@ -1567,15 +1567,6 @@ apiRouter.get('/production', requireAuth, requirePermission('production.view'), 
     const orderMap = new Map(allOrders.map((o) => [o.id, o]));
     const itemMap = new Map(allItems.map((i) => [i.id, i]));
     const reasonMap = new Map(allReasons.map((r) => [r.id, r]));
-    const machineMap = new Map(allMachines.map((machine) => [machine.id, machine]));
-    const shiftMap = new Map(allShifts.map((shift) => [shift.id, shift]));
-    const getEntryTargetRate = (entry: typeof activeProd[number]) => {
-      const configuredMachineRate = Number(machineMap.get(entry.machineId)?.targetBuntPerHour || 0);
-      if (configuredMachineRate > 0) return configuredMachineRate;
-      const shift = shiftMap.get(entry.shiftId);
-      return shift && Number(shift.durationHours) > 0 ? Number(shift.targetBunt) / Number(shift.durationHours) : 0;
-    };
-
     const enriched = entries.map((e) => {
       const entryParticipants = participants
         .filter((p) => p.productionEntryId === e.id)
@@ -3305,6 +3296,15 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     const prodMap = new Map(activeProd.map((p) => [p.id, p]));
     const empMap = new Map(allEmps.map((e) => [e.id, e]));
     const reasonMap = new Map(allReasons.map((r) => [r.id, r]));
+    const machineMap = new Map(allMachines.map((machine) => [machine.id, machine]));
+    const shiftMap = new Map(allShifts.map((shift) => [shift.id, shift]));
+    const getEntryTargetRate = (entry: typeof activeProd[number]) => {
+      const configuredMachineRate = Number(machineMap.get(entry.machineId)?.targetBuntPerHour || 0);
+      if (configuredMachineRate > 0) return configuredMachineRate;
+      const shift = shiftMap.get(entry.shiftId);
+      return shift && Number(shift.durationHours) > 0 ? Number(shift.targetBunt) / Number(shift.durationHours) : 0;
+    };
+    const getEntryTargetSource = (entry: typeof activeProd[number]) => Number(machineMap.get(entry.machineId)?.targetBuntPerHour || 0) > 0 ? 'مستهدف الماكينة بنط/ساعة' : (Number(shiftMap.get(entry.shiftId)?.durationHours || 0) > 0 ? 'مستهدف الوردية حسب ساعات العامل' : 'لا يوجد مستهدف');
     const orderMap = new Map(allOrders.map((order) => [order.id, order]));
     const customerNames = new Map(allCustomers.map((customer) => [customer.id, customer.nameAr]));
 
@@ -3653,6 +3653,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     for (const entry of activeProd) {
       const key = entry.productionDate + '|' + entry.shiftId;
       const entryTarget = getEntryTargetRate(entry) * Number(entry.operatingHours || 0);
+      const shift = shiftMap.get(entry.shiftId);
       const current = shiftDaily.get(key) ?? { date: entry.productionDate, shiftId: entry.shiftId, shiftName: shiftNames.get(entry.shiftId) ?? '', durationHours: Number(shift?.durationHours || 0), targetBunt: Number(shift?.targetBunt || 0), entriesCount: 0, totalQuantity: 0, targetQuantity: 0, totalBunt: 0, totalSquareMeters: 0 };
       current.entriesCount += 1;
       current.totalQuantity += Number(entry.quantityProduced || 0);
@@ -3690,7 +3691,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         // One full entry output is credited to every listed crew member.
         quantity: Number(entry.quantityProduced || 0),
         targetQuantity: Number(targetQuantity.toFixed(2)),
-        targetSource: shiftTarget > 0 && Number(shift?.durationHours || 0) > 0 ? 'مستهدف الوردية حسب ساعات العامل' : 'لا يوجد مستهدف',
+        targetSource: getEntryTargetSource(entry),
         bunt: Number(entry.quantityProduced || 0),
         squareMeters: Number((Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0)).toFixed(3)),
       }];
