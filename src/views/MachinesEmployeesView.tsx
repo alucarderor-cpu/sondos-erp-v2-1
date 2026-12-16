@@ -43,6 +43,11 @@ export function MachinesShiftsView() {
   const [newShift, setNewShift] = useState({ code: '', nameAr: '', durationHours: '8', targetBunt: '36', startTime: '08:00', endTime: '16:00' });
   const [shiftDrafts, setShiftDrafts] = useState<Record<number, { code: string; nameAr: string; durationHours: number; targetBunt: number; startTime: string; endTime: string; isActive: boolean }>>({});
   const [reasonDrafts, setReasonDrafts] = useState<Record<number, { nameAr: string; category: string; isActive: boolean }>>({});
+  const [maintenanceRecords, setMaintenanceRecords] = useState<Array<{ id:number; machineId:number; machineNumber:string; recordType:string; category:string; status:string; reportedAt:string; startedAt:string|null; completedAt:string|null; description:string; actionTaken:string; spareParts:string; downtimeMinutes:number }>>([]);
+  const [maintenanceDraft, setMaintenanceDraft] = useState({ machineId:'', recordType:'breakdown', category:'mechanical', description:'', downtimeMinutes:'0', actionTaken:'', spareParts:'' });
+  const [maintenanceLoading, setMaintenanceLoading] = useState(false);
+  const [maintenanceError, setMaintenanceError] = useState<string|null>(null);
+
 
   const load = async () => {
     try {
@@ -76,6 +81,35 @@ export function MachinesShiftsView() {
   useEffect(() => {
     load();
   }, []);
+  const loadMaintenance = async () => {
+    try {
+      setMaintenanceLoading(true);
+      const result = await apiFetch<{ records: typeof maintenanceRecords }>('/api/machine-maintenance');
+      setMaintenanceRecords(result.records || []);
+    } catch (err) {
+      setMaintenanceError(err instanceof Error ? err.message : 'تعذر تحميل سجل الصيانة');
+    } finally { setMaintenanceLoading(false); }
+  };
+
+  useEffect(() => { loadMaintenance(); }, []);
+
+  const createMaintenanceRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setMaintenanceError(null);
+      await apiFetch('/api/machine-maintenance', { method:'POST', body:JSON.stringify({ ...maintenanceDraft, machineId:Number(maintenanceDraft.machineId), downtimeMinutes:Number(maintenanceDraft.downtimeMinutes) }) });
+      setMaintenanceDraft({ machineId:'', recordType:'breakdown', category:'mechanical', description:'', downtimeMinutes:'0', actionTaken:'', spareParts:'' });
+      await loadMaintenance();
+    } catch (err) { setMaintenanceError(err instanceof Error ? err.message : 'تعذر تسجيل العطل'); }
+  };
+
+  const updateMaintenanceStatus = async (id:number, status:string) => {
+    try {
+      await apiFetch('/api/machine-maintenance/'+id, { method:'PATCH', body:JSON.stringify({ status, ...(status === 'in_progress' ? { startedAt:new Date().toISOString() } : {}), ...(status === 'resolved' ? { completedAt:new Date().toISOString() } : {}) }) });
+      await loadMaintenance();
+    } catch (err) { setMaintenanceError(err instanceof Error ? err.message : 'تعذر تحديث حالة العطل'); }
+  };
+
 
   const addMachine = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -335,6 +369,28 @@ export function MachinesShiftsView() {
             ))}
           </div>
         </div>
+      <section className="space-y-4 border-t border-slate-200 dark:border-slate-800 pt-6">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div><h2 className="text-base font-bold">سجل الأعطال والصيانة</h2><p className="text-xs text-slate-500 mt-1">تسجيل الأعطال والصيانة الوقائية ومتابعة حالة الإصلاح لكل ماكينة.</p></div>
+          <span className="text-xs rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1">{maintenanceRecords.filter(r=>r.status==='open'||r.status==='in_progress').length} بلاغ مفتوح</span>
+        </div>
+        {maintenanceError && <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-950/30 p-3 text-xs text-rose-700 dark:text-rose-300">{maintenanceError}</div>}
+        {hasPermission('machines.manage') && <form onSubmit={createMaintenanceRecord} className="grid grid-cols-1 md:grid-cols-3 gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs">
+          <select required value={maintenanceDraft.machineId} onChange={e=>setMaintenanceDraft(v=>({...v,machineId:e.target.value}))} className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"><option value="">اختر الماكينة</option>{data.machines.map(m=><option key={m.id} value={m.id}>{m.machineNumber} · {m.nameAr}</option>)}</select>
+          <select value={maintenanceDraft.recordType} onChange={e=>setMaintenanceDraft(v=>({...v,recordType:e.target.value}))} className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"><option value="breakdown">بلاغ عطل</option><option value="preventive">صيانة وقائية</option><option value="inspection">فحص دوري</option></select>
+          <select value={maintenanceDraft.category} onChange={e=>setMaintenanceDraft(v=>({...v,category:e.target.value}))} className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"><option value="mechanical">ميكانيكي</option><option value="electrical">كهربائي</option><option value="operational">تشغيلي</option><option value="other">أخرى</option></select>
+          <textarea required value={maintenanceDraft.description} onChange={e=>setMaintenanceDraft(v=>({...v,description:e.target.value}))} placeholder="وصف العطل أو أعمال الصيانة" className="md:col-span-3 min-h-20 p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"/>
+          <input type="number" min="0" step="1" value={maintenanceDraft.downtimeMinutes} onChange={e=>setMaintenanceDraft(v=>({...v,downtimeMinutes:e.target.value}))} placeholder="مدة التوقف بالدقائق" className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"/>
+          <input value={maintenanceDraft.actionTaken} onChange={e=>setMaintenanceDraft(v=>({...v,actionTaken:e.target.value}))} placeholder="الإجراء المتخذ (اختياري)" className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"/>
+          <input value={maintenanceDraft.spareParts} onChange={e=>setMaintenanceDraft(v=>({...v,spareParts:e.target.value}))} placeholder="قطع الغيار المستخدمة (اختياري)" className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"/>
+          <div className="md:col-span-3 flex justify-end"><button type="submit" className="px-4 py-2 rounded-lg bg-teal-700 text-white font-semibold">حفظ سجل العطل / الصيانة</button></div>
+        </form>}
+        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <table className="w-full min-w-[900px] text-right text-xs"><thead><tr className="border-b dark:border-slate-800 text-slate-500"><th className="p-3">التاريخ</th><th className="p-3">الماكينة</th><th className="p-3">النوع والتصنيف</th><th className="p-3">الوصف</th><th className="p-3">التوقف</th><th className="p-3">الإجراء وقطع الغيار</th><th className="p-3">الحالة</th><th className="p-3">تحديث</th></tr></thead>
+            <tbody className="divide-y dark:divide-slate-800">{maintenanceRecords.map(r=><tr key={r.id} className="align-top"><td className="p-3 whitespace-nowrap">{new Date(r.reportedAt).toLocaleString('ar-EG')}</td><td className="p-3 font-semibold">{r.machineNumber}</td><td className="p-3">{r.recordType==='breakdown'?'عطل':r.recordType==='preventive'?'وقائية':'فحص'} · {({mechanical:'ميكانيكي',electrical:'كهربائي',operational:'تشغيلي',other:'أخرى'} as Record<string,string>)[r.category]||r.category}</td><td className="p-3 whitespace-normal min-w-[180px]">{r.description}</td><td className="p-3">{r.downtimeMinutes} دقيقة</td><td className="p-3 whitespace-normal min-w-[180px]">{r.actionTaken||'—'}<div className="text-slate-500 mt-1">{r.spareParts||''}</div></td><td className="p-3">{({open:'جديد',in_progress:'قيد الإصلاح',resolved:'تم الإصلاح',cancelled:'ملغي'} as Record<string,string>)[r.status]||r.status}</td><td className="p-3">{hasPermission('machines.manage') && r.status!=='resolved' && r.status!=='cancelled' ? <select value={r.status} onChange={e=>updateMaintenanceStatus(r.id,e.target.value)} className="p-1.5 rounded border bg-transparent border-slate-300 dark:border-slate-700"><option value="open">جديد</option><option value="in_progress">قيد الإصلاح</option><option value="resolved">تم الإصلاح</option><option value="cancelled">إلغاء</option></select> : '—'}</td></tr>)}{!maintenanceLoading&&!maintenanceRecords.length&&<tr><td colSpan={8} className="p-6 text-center text-slate-500">لا توجد بلاغات أو سجلات صيانة حتى الآن.</td></tr>}</tbody>
+          </table>
+        </div>
+      </section>
       </div>
     </div>
   );
