@@ -455,6 +455,7 @@ export function ReportsImportView() {
       )}
 
       {tab === 'machines' && (
+        <>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800">
@@ -540,6 +541,7 @@ export function ReportsImportView() {
           <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800"><h3 className="text-sm font-semibold">أداء الماكينات حسب التصميم والمسنن واللون</h3><p className="mt-1 text-[11px] text-slate-500">التجميع مبني على سجلات الإنتاج المرتبطة ببنود الطلبيات داخل الفترة المحددة فقط.</p></div>
           <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-right text-xs"><thead className="bg-slate-50 dark:bg-slate-800"><tr><th className="p-3">الماكينة</th><th className="p-3">التصميم</th><th className="p-3">مسنن الرسم</th><th className="p-3">اللون</th><th className="p-3">سجلات الإنتاج</th><th className="p-3">عدد البنود</th><th className="p-3">إجمالي البنط</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{machineDesignPerformance.map((row)=><tr key={row.machineNumber+'|'+row.designCode+'|'+row.drawingGear+'|'+row.colors}><td className="p-3 font-mono font-semibold">{row.machineNumber}</td><td className="p-3">{row.designCode}</td><td className="p-3">{row.drawingGear}</td><td className="p-3">{row.colors}</td><td className="p-3">{row.entriesCount}</td><td className="p-3">{row.orderItemsCount}</td><td className="p-3 font-mono font-semibold text-teal-700">{row.totalBunt.toLocaleString('en-US')}</td></tr>)}{machineDesignPerformance.length===0&&<tr><td colSpan={7} className="p-6 text-center text-slate-500">لا توجد سجلات إنتاج مرتبطة بتصميمات وطلبيات في الفترة المحددة.</td></tr>}</tbody></table></div>
         </section>
+        </>
       )}
 
       {tab === 'orders' && (
