@@ -333,3 +333,34 @@ export function downloadWorkbook(title: string, subtitle: string, sheets: Workbo
   }
   XLSX.writeFile(workbook, (fileName.toLowerCase().endsWith('.xlsx') ? fileName : fileName + '.xlsx'), { compression: true });
 }
+
+
+function escapeReportHtml(value: unknown): string {
+  return String(value ?? '—').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] || char);
+}
+
+/** Opens a branded, print-ready RTL report. The browser print dialog can save it as PDF. */
+export function printWorkbookReport(title: string, subtitle: string, sheets: WorkbookSheet[]): void {
+  const printWindow = window.open('', '_blank', 'noopener,noreferrer,width=1200,height=900');
+  if (!printWindow) {
+    window.alert('المتصفح منع فتح نافذة التقرير. اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة.');
+    return;
+  }
+  const safeSheets = sheets.length ? sheets : [{ name: 'التقرير', rows: [] }];
+  const sections = safeSheets.map((sheet, index) => {
+    const rows = sheet.rows || [];
+    const headers = Array.from(new Set(rows.flatMap(row => Object.keys(row))));
+    const table = rows.length
+      ? '<table><thead><tr>' + headers.map(header => '<th>' + escapeReportHtml(header) + '</th>').join('') + '</tr></thead><tbody>' +
+        rows.map(row => '<tr>' + headers.map(header => '<td>' + escapeReportHtml(row[header]) + '</td>').join('') + '</tr>').join('') +
+        '</tbody></table>'
+      : '<p class="empty">لا توجد بيانات في هذا القسم خلال الفترة المحددة.</p>';
+    return '<section class="report-section"><h2>' + (index + 1) + '. ' + escapeReportHtml(sheet.name) + '</h2>' + table + '</section>';
+  }).join('');
+  const generatedAt = new Date().toLocaleString('ar-EG');
+  printWindow.document.open();
+  printWindow.document.write('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escapeReportHtml(title) + '</title><style>' +
+    '@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font-family:Tahoma,Arial,sans-serif;color:#172033;margin:0;background:#fff;font-size:11px}.brand{display:flex;align-items:center;justify-content:space-between;border-bottom:5px solid #24477d;padding:0 0 12px;margin-bottom:14px}.brand img{max-width:150px;max-height:75px;object-fit:contain}.brand-copy{text-align:right}.brand-copy h1{font-size:23px;margin:0 0 6px;color:#24477d}.brand-copy p{margin:0;color:#596579;font-size:12px}.meta{display:flex;justify-content:space-between;gap:12px;background:#f1f5f9;padding:9px 12px;margin-bottom:16px;border:1px solid #dbe3ed}.report-section{margin:0 0 18px;break-inside:auto}.report-section h2{font-size:15px;background:#24477d;color:#fff;padding:8px 10px;margin:0 0 7px;break-after:avoid}table{width:100%;border-collapse:collapse;table-layout:auto}thead{display:table-header-group}tr{break-inside:avoid}th,td{border:1px solid #cbd5e1;padding:6px 7px;text-align:right;vertical-align:top;overflow-wrap:anywhere}th{background:#e8edf4;color:#1e3558;font-weight:bold}tbody tr:nth-child(even){background:#f8fafc}.empty{padding:14px;background:#f8fafc;border:1px solid #e2e8f0}.footer{border-top:1px solid #cbd5e1;padding-top:8px;margin-top:18px;color:#64748b;display:flex;justify-content:space-between;font-size:10px}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}.report-section{break-inside:auto}button{display:none}}' +
+    '</style></head><body><header class="brand"><div class="brand-copy"><h1>مصنع السندس للسجاد والموكيت</h1><p>Al Sondos Rugs &amp; Carpets · SonDos ERP</p></div><img src="/assets/aistudio/Sondos_Logo_b2222ebc.png" alt="شعار مصنع السندس" onerror="this.style.display=\'none\'"></header><div class="meta"><strong>' + escapeReportHtml(title) + '</strong><span>' + escapeReportHtml(subtitle) + '</span><span>تاريخ الطباعة: ' + escapeReportHtml(generatedAt) + '</span></div>' + sections + '<footer class="footer"><span>مصنع السندس للسجاد والموكيت</span><span>تم إنشاء التقرير بواسطة SonDos ERP</span></footer><script>window.addEventListener("load",function(){setTimeout(function(){window.print()},350)})</script></body></html>');
+  printWindow.document.close();
+}
