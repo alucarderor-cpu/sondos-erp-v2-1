@@ -110,6 +110,27 @@ export const machines = pgTable('machines', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const downtimeReasons = pgTable('downtime_reasons', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  category: text('category').notNull().default('mechanical'),
+  isActive: boolean('is_active').notNull().default(true),
+});
+
+export const employees = pgTable('employees', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  fullName: text('full_name').notNull().unique(), // الأسماء مطابقة حرفيًا لملف Excel بدون دمج
+  roleId: integer('role_id').references(() => employeeRoles.id),
+  roleType: text('role_type').notNull().default('weaver'), // weaver | assistant | supervisor | cutter | technician
+  phone: text('phone').default(''),
+  defaultShiftId: integer('default_shift_id').references(() => shifts.id),
+  isActive: boolean('is_active').notNull().default(true),
+  notes: text('notes').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const machineMaintenanceRecords = pgTable('machine_maintenance_records', {
   id: serial('id').primaryKey(),
   machineId: integer('machine_id').references(() => machines.id).notNull(),
@@ -131,27 +152,6 @@ export const machineMaintenanceRecords = pgTable('machine_maintenance_records', 
   machineReportedIdx: index('machine_maintenance_records_machine_reported_idx').on(table.machineId, table.reportedAt),
   statusIdx: index('machine_maintenance_records_status_idx').on(table.status),
 }));
-
-export const downtimeReasons = pgTable('downtime_reasons', {
-  id: serial('id').primaryKey(),
-  code: text('code').notNull().unique(),
-  nameAr: text('name_ar').notNull(),
-  category: text('category').notNull().default('mechanical'),
-  isActive: boolean('is_active').notNull().default(true),
-});
-
-export const employees = pgTable('employees', {
-  id: serial('id').primaryKey(),
-  code: text('code').notNull().unique(),
-  fullName: text('full_name').notNull().unique(), // الأسماء مطابقة حرفيًا لملف Excel بدون دمج
-  roleId: integer('role_id').references(() => employeeRoles.id),
-  roleType: text('role_type').notNull().default('weaver'), // weaver | assistant | supervisor | cutter | technician
-  phone: text('phone').default(''),
-  defaultShiftId: integer('default_shift_id').references(() => shifts.id),
-  isActive: boolean('is_active').notNull().default(true),
-  notes: text('notes').default(''),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
 
 export const holidays = pgTable('holidays', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
