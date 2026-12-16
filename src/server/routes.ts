@@ -1283,13 +1283,21 @@ apiRouter.patch('/machine-maintenance-schedules/:id', requireAuth, requirePermis
     const body = req.body || {};
     const intervalDays = body.intervalDays === undefined ? existing.intervalDays : Number(body.intervalDays);
     const nextDueAt = body.nextDueAt === undefined ? existing.nextDueAt : new Date(String(body.nextDueAt));
-    if (!Number.isInteger(intervalDays) || intervalDays < 1 || Number.isNaN(nextDueAt.getTime())) return res.status(400).json({ error: 'الفترة أو موعد الاستحقاق غير صالح' });
+    const title = body.title === undefined ? existing.title : String(body.title).trim();
+    const category = body.category === undefined ? existing.category : String(body.category);
+    const technicianEmployeeId = body.technicianEmployeeId === undefined ? existing.technicianEmployeeId : (body.technicianEmployeeId ? Number(body.technicianEmployeeId) : null);
+    if (!Number.isInteger(intervalDays) || intervalDays < 1 || Number.isNaN(nextDueAt.getTime()) || !title) return res.status(400).json({ error: 'اسم الخطة والفترة وموعد الاستحقاق بيانات مطلوبة وصحيحة' });
+    if (!['mechanical','electrical','operational','other'].includes(category)) return res.status(400).json({ error: 'تصنيف الصيانة غير صالح' });
+    if (technicianEmployeeId !== null && !Number.isInteger(technicianEmployeeId)) return res.status(400).json({ error: 'الفني المسؤول غير صالح' });
+    if (technicianEmployeeId !== null) {
+      const [technician] = await db.select({ id: employees.id }).from(employees).where(eq(employees.id, technicianEmployeeId));
+      if (!technician) return res.status(400).json({ error: 'الفني المسؤول غير موجود' });
+    }
+    if (body.isActive !== undefined && typeof body.isActive !== 'boolean') return res.status(400).json({ error: 'حالة الخطة غير صالحة' });
     const [updated] = await db.update(machineMaintenanceSchedules).set({
-      title: body.title === undefined ? existing.title : String(body.title).trim(),
-      category: body.category === undefined ? existing.category : String(body.category),
-      intervalDays, nextDueAt, notes: body.notes === undefined ? existing.notes : String(body.notes),
-      technicianEmployeeId: body.technicianEmployeeId === undefined ? existing.technicianEmployeeId : body.technicianEmployeeId ? Number(body.technicianEmployeeId) : null,
-      isActive: body.isActive === undefined ? existing.isActive : Boolean(body.isActive), updatedAt: new Date(),
+      title, category, intervalDays, nextDueAt, notes: body.notes === undefined ? existing.notes : String(body.notes),
+      technicianEmployeeId,
+      isActive: body.isActive === undefined ? existing.isActive : body.isActive, updatedAt: new Date(),
     }).where(eq(machineMaintenanceSchedules.id, id)).returning();
     await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'machine_maintenance_schedules', recordId: id, summaryAr: 'تحديث خطة الصيانة الوقائية رقم ' + id, beforeData: existing, afterData: updated });
     res.json(updated);
@@ -1306,12 +1314,14 @@ apiRouter.post('/machine-maintenance-schedules/:id/complete', requireAuth, requi
     if (!schedule || !schedule.isActive) return res.status(404).json({ error: 'خطة الصيانة غير موجودة أو غير نشطة' });
     const completedAt = new Date();
     const nextDueAt = new Date(completedAt.getTime() + schedule.intervalDays * 86400000);
+    const downtimeMinutes = req.body?.downtimeMinutes === undefined ? 0 : Number(req.body.downtimeMinutes);
+    if (!Number.isInteger(downtimeMinutes) || downtimeMinutes < 0) return res.status(400).json({ error: 'مدة التوقف يجب أن تكون صفرًا أو عدد دقائق صحيحًا موجبًا' });
     const description = String(req.body?.description || schedule.title).trim();
     const actionTaken = String(req.body?.actionTaken || 'تم تنفيذ الصيانة الوقائية المجدولة').trim();
     const [record] = await db.insert(machineMaintenanceRecords).values({
       machineId: schedule.machineId, recordType: 'preventive', category: schedule.category, status: 'resolved',
       reportedAt: completedAt, startedAt: completedAt, completedAt, technicianEmployeeId: schedule.technicianEmployeeId,
-      description, actionTaken, spareParts: String(req.body?.spareParts || ''), downtimeMinutes: Number(req.body?.downtimeMinutes || 0),
+      description, actionTaken, spareParts: String(req.body?.spareParts || ''), downtimeMinutes,
       createdByUid: req.authContext!.uid,
     }).returning();
     const [updated] = await db.update(machineMaintenanceSchedules).set({ lastCompletedAt: completedAt, nextDueAt, updatedAt: completedAt }).where(eq(machineMaintenanceSchedules.id, id)).returning();
