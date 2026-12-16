@@ -327,7 +327,10 @@ export function ProductionView() {
                 onChange={(e) => {
                   setShiftId(e.target.value);
                   const sh = data.shifts.find((s) => String(s.id) === e.target.value);
-                  if (sh) setOperatingHours(sh.durationHours);
+                  if (sh) {
+                    setOperatingHours(sh.durationHours);
+                    setCrew(prev => prev.map(member => ({ ...member, hoursWorked: sh.durationHours })));
+                  }
                 }}
                 className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
               >
