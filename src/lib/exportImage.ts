@@ -341,7 +341,7 @@ function escapeReportHtml(value: unknown): string {
 
 /** Opens a branded, print-ready RTL report. The browser print dialog can save it as PDF. */
 export function printWorkbookReport(title: string, subtitle: string, sheets: WorkbookSheet[]): void {
-  const printWindow = window.open('', '_blank', 'noopener,noreferrer,width=1200,height=900');
+  const printWindow = window.open('', '_blank', 'width=1200,height=900');
   if (!printWindow) {
     window.alert('المتصفح منع فتح نافذة التقرير. اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة.');
     return;
