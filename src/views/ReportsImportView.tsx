@@ -372,6 +372,10 @@ export function ReportsImportView() {
   );
   const periodDowntimeEntries = (data?.downtimeEntries || []).filter((row) => inPeriod(row.date));
   const downtimeTotalMinutes = periodDowntimeEntries.reduce((sum, row) => sum + row.minutes, 0);
+  const periodDowntimeReasonSummary = Array.from(periodDowntimeEntries.reduce((map, row) => {
+    const current = map.get(row.reasonName) || { reasonName: row.reasonName, minutes: 0, occurrences: 0 };
+    current.minutes += row.minutes; current.occurrences += 1; map.set(row.reasonName, current); return map;
+  }, new Map<string, { reasonName: string; minutes: number; occurrences: number }>()).values()).sort((a, b) => b.minutes - a.minutes);
   const downtimeMachineSummary = Array.from(periodDowntimeEntries.reduce((map, row) => {
     const current = map.get(row.machineNumber) || { machineNumber: row.machineNumber, minutes: 0, occurrences: 0 };
     current.minutes += row.minutes; current.occurrences += 1; map.set(row.machineNumber, current); return map;
@@ -381,7 +385,7 @@ export function ReportsImportView() {
     [
       { name: 'ملخص الماكينات', rows: downtimeMachineSummary.map(row => ({ 'الماكينة': row.machineNumber, 'عدد مرات التوقف': row.occurrences, 'إجمالي التوقف بالدقائق': row.minutes, 'إجمالي التوقف بالساعات': Number((row.minutes / 60).toFixed(2)) })) },
       { name: 'سجل الأعطال', rows: periodDowntimeEntries.map(row => ({ 'التاريخ': row.date, 'رقم السجل': row.entryNumber, 'الماكينة': row.machineNumber, 'الوردية': row.shiftName, 'سبب العطل': row.reasonName, 'التصنيف': row.reasonCategory, 'مدة التوقف بالدقائق': row.minutes, 'الإنتاج المسجل (بنط)': row.productionQuantity, 'ملاحظات': row.notes })) },
-      { name: 'الأسباب', rows: (data?.downtimeBreakdown || []).map(row => ({ 'سبب التوقف': row.reasonName, 'عدد مرات التوقف': row.occurrences, 'إجمالي الدقائق': row.minutes })).filter(row => Number(row['إجمالي الدقائق']) > 0) }
+      { name: 'الأسباب', rows: periodDowntimeReasonSummary.map(row => ({ 'سبب التوقف': row.reasonName, 'عدد مرات التوقف': row.occurrences, 'إجمالي الدقائق': row.minutes })) }
     ],
     'downtime-' + reportPeriod + '-' + reportDate
   );
@@ -497,7 +501,7 @@ export function ReportsImportView() {
           </div>
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b dark:border-slate-800"><h3 className="text-sm font-semibold">أسباب التوقف المسجلة</h3></div>
-            <div className="overflow-x-auto"><table className="w-full text-right text-xs"><thead><tr className="text-slate-500 border-b dark:border-slate-800"><th className="p-3">السبب</th><th className="p-3">مرات الحدوث</th><th className="p-3">إجمالي الدقائق</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{(data?.downtimeBreakdown||[]).map((row,i)=><tr key={i}><td className="p-3">{row.reasonName}</td><td className="p-3">{row.occurrences}</td><td className="p-3">{row.minutes.toLocaleString('en-US')}</td></tr>)}</tbody></table></div>
+            <div className="overflow-x-auto"><table className="w-full text-right text-xs"><thead><tr className="text-slate-500 border-b dark:border-slate-800"><th className="p-3">السبب</th><th className="p-3">مرات الحدوث</th><th className="p-3">إجمالي الدقائق</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{periodDowntimeReasonSummary.map((row,i)=><tr key={i}><td className="p-3">{row.reasonName}</td><td className="p-3">{row.occurrences}</td><td className="p-3">{row.minutes.toLocaleString('en-US')}</td></tr>)}{!periodDowntimeReasonSummary.length&&<tr><td colSpan={3} className="p-5 text-center text-slate-500">لا توجد أسباب توقف مسجلة في الفترة المحددة.</td></tr>}</tbody></table></div>
           </div>
         </section>
       )}
