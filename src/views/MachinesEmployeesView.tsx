@@ -47,6 +47,9 @@ export function MachinesShiftsView() {
   const [maintenanceDraft, setMaintenanceDraft] = useState({ machineId:'', recordType:'breakdown', category:'mechanical', description:'', downtimeMinutes:'0', actionTaken:'', spareParts:'' });
   const [maintenanceLoading, setMaintenanceLoading] = useState(false);
   const [maintenanceError, setMaintenanceError] = useState<string|null>(null);
+  const [maintenanceSchedules, setMaintenanceSchedules] = useState<Array<{id:number;machineId:number;machineNumber:string;title:string;category:string;intervalDays:number;lastCompletedAt:string|null;nextDueAt:string;notes:string;isActive:boolean}>>([]);
+  const [scheduleDraft, setScheduleDraft] = useState({machineId:'',title:'',category:'mechanical',intervalDays:'30',nextDueAt:new Date(Date.now()+30*86400000).toISOString().slice(0,10),notes:''});
+
 
 
   const load = async () => {
@@ -92,6 +95,33 @@ export function MachinesShiftsView() {
   };
 
   useEffect(() => { loadMaintenance(); }, []);
+
+  const loadMaintenanceSchedules = async () => {
+    try {
+      const result = await apiFetch<{ schedules: typeof maintenanceSchedules }>('/api/machine-maintenance-schedules');
+      setMaintenanceSchedules(result.schedules || []);
+    } catch (err) { setMaintenanceError(err instanceof Error ? err.message : 'تعذر تحميل خطط الصيانة الوقائية'); }
+  };
+  useEffect(() => { loadMaintenanceSchedules(); }, []);
+
+  const createMaintenanceSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setMaintenanceError(null);
+      await apiFetch('/api/machine-maintenance-schedules', {method:'POST',body:JSON.stringify({...scheduleDraft,machineId:Number(scheduleDraft.machineId),intervalDays:Number(scheduleDraft.intervalDays),nextDueAt:new Date(scheduleDraft.nextDueAt+'T09:00:00').toISOString()})});
+      setScheduleDraft({machineId:'',title:'',category:'mechanical',intervalDays:'30',nextDueAt:new Date(Date.now()+30*86400000).toISOString().slice(0,10),notes:''});
+      await loadMaintenanceSchedules();
+    } catch(err) { setMaintenanceError(err instanceof Error ? err.message : 'تعذر حفظ خطة الصيانة'); }
+  };
+
+  const completeMaintenanceSchedule = async (id:number) => {
+    try {
+      setMaintenanceError(null);
+      await apiFetch('/api/machine-maintenance-schedules/'+id+'/complete',{method:'POST',body:JSON.stringify({})});
+      await Promise.all([loadMaintenanceSchedules(),loadMaintenance()]);
+    } catch(err) { setMaintenanceError(err instanceof Error ? err.message : 'تعذر تسجيل تنفيذ الصيانة'); }
+  };
+
 
   const createMaintenanceRecord = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -374,7 +404,22 @@ export function MachinesShiftsView() {
           <div><h2 className="text-base font-bold">سجل الأعطال والصيانة</h2><p className="text-xs text-slate-500 mt-1">تسجيل الأعطال والصيانة الوقائية ومتابعة حالة الإصلاح لكل ماكينة.</p></div>
           <span className="text-xs rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1">{maintenanceRecords.filter(r=>r.status==='open'||r.status==='in_progress').length} بلاغ مفتوح</span>
         </div>
-        {maintenanceError && <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-950/30 p-3 text-xs text-rose-700 dark:text-rose-300">{maintenanceError}</div>}
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-bold">جدول الصيانة الوقائية</h3><p className="text-[11px] text-slate-500 mt-1">حدد المهمة ودورية تكرارها وموعد الاستحقاق؛ عند تسجيل التنفيذ يُنشأ سجل صيانة تلقائي ويتحدد الموعد التالي.</p></div><div className="flex gap-2 text-[11px]"><span className="rounded-full px-2 py-1 bg-rose-100 text-rose-700">{maintenanceSchedules.filter(x=>x.isActive&&new Date(x.nextDueAt).getTime()<Date.now()).length} متأخرة</span><span className="rounded-full px-2 py-1 bg-amber-100 text-amber-800">{maintenanceSchedules.filter(x=>x.isActive&&new Date(x.nextDueAt).getTime()>=Date.now()&&new Date(x.nextDueAt).getTime()<Date.now()+7*86400000).length} خلال 7 أيام</span></div></div>
+          {hasPermission('machines.manage') && <form onSubmit={createMaintenanceSchedule} className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
+            <select required value={scheduleDraft.machineId} onChange={e=>setScheduleDraft(v=>({...v,machineId:e.target.value}))} className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"><option value="">اختر الماكينة</option>{data.machines.map(m=><option key={m.id} value={m.id}>{m.machineNumber} · {m.nameAr}</option>)}</select>
+            <input required value={scheduleDraft.title} onChange={e=>setScheduleDraft(v=>({...v,title:e.target.value}))} placeholder="اسم مهمة الصيانة (مثال: تشحيم وفحص)" className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"/>
+            <select value={scheduleDraft.category} onChange={e=>setScheduleDraft(v=>({...v,category:e.target.value}))} className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"><option value="mechanical">ميكانيكي</option><option value="electrical">كهربائي</option><option value="operational">تشغيلي</option><option value="other">أخرى</option></select>
+            <label className="space-y-1">تكرار الصيانة بالأيام<input required type="number" min="1" step="1" value={scheduleDraft.intervalDays} onChange={e=>setScheduleDraft(v=>({...v,intervalDays:e.target.value}))} className="w-full p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"/></label>
+            <label className="space-y-1">موعد الاستحقاق القادم<input required type="date" value={scheduleDraft.nextDueAt} onChange={e=>setScheduleDraft(v=>({...v,nextDueAt:e.target.value}))} className="w-full p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"/></label>
+            <input value={scheduleDraft.notes} onChange={e=>setScheduleDraft(v=>({...v,notes:e.target.value}))} placeholder="ملاحظات (اختياري)" className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"/>
+            <div className="md:col-span-3 flex justify-end"><button type="submit" className="px-4 py-2 rounded-lg bg-teal-700 text-white font-semibold">إضافة خطة صيانة</button></div>
+          </form>}
+          <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-right text-xs"><thead><tr className="border-b dark:border-slate-800 text-slate-500"><th className="p-2">الماكينة</th><th className="p-2">مهمة الصيانة</th><th className="p-2">التصنيف</th><th className="p-2">كل (يوم)</th><th className="p-2">آخر تنفيذ</th><th className="p-2">الموعد القادم</th><th className="p-2">الحالة</th><th className="p-2">الإجراء</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{maintenanceSchedules.map(row=>{const due=new Date(row.nextDueAt);const overdue=row.isActive&&due.getTime()<Date.now();const soon=row.isActive&&!overdue&&due.getTime()<Date.now()+7*86400000;return <tr key={row.id}><td className="p-2 font-semibold">{row.machineNumber}</td><td className="p-2">{row.title}</td><td className="p-2">{({mechanical:'ميكانيكي',electrical:'كهربائي',operational:'تشغيلي',other:'أخرى'} as Record<string,string>)[row.category]||row.category}</td><td className="p-2">{row.intervalDays}</td><td className="p-2">{row.lastCompletedAt?new Date(row.lastCompletedAt).toLocaleDateString('ar-EG'):'لم تنفذ بعد'}</td><td className="p-2">{due.toLocaleDateString('ar-EG')}</td><td className="p-2">{!row.isActive?'متوقفة':overdue?<span className="text-rose-600 font-bold">متأخرة</span>:soon?<span className="text-amber-600 font-semibold">قريبة</span>:'في الموعد'}</td><td className="p-2">{hasPermission('machines.manage')&&row.isActive?<button type="button" onClick={()=>completeMaintenanceSchedule(row.id)} className="px-2 py-1 rounded bg-teal-700 text-white">تم التنفيذ</button>:'—'}</td></tr>})}{!maintenanceSchedules.length&&<tr><td colSpan={8} className="p-4 text-center text-slate-500">لا توجد خطط وقائية بعد.</td></tr>}</tbody></table></div>
+        </div>
+
+                {maintenanceError && <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-950/30 p-3 text-xs text-rose-700 dark:text-rose-300">{maintenanceError}</div>}
         {hasPermission('machines.manage') && <form onSubmit={createMaintenanceRecord} className="grid grid-cols-1 md:grid-cols-3 gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs">
           <select required value={maintenanceDraft.machineId} onChange={e=>setMaintenanceDraft(v=>({...v,machineId:e.target.value}))} className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"><option value="">اختر الماكينة</option>{data.machines.map(m=><option key={m.id} value={m.id}>{m.machineNumber} · {m.nameAr}</option>)}</select>
           <select value={maintenanceDraft.recordType} onChange={e=>setMaintenanceDraft(v=>({...v,recordType:e.target.value}))} className="p-2 rounded border bg-transparent border-slate-300 dark:border-slate-700"><option value="breakdown">بلاغ عطل</option><option value="preventive">صيانة وقائية</option><option value="inspection">فحص دوري</option></select>
