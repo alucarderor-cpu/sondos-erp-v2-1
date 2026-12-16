@@ -36,6 +36,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
   const [period, setPeriod] = useState<'day' | 'yesterday' | '7d' | '30d' | 'month' | 'year' | 'custom'>('7d');
   const [customFrom, setCustomFrom] = useState(new Date().toLocaleDateString('en-CA'));
   const [customTo, setCustomTo] = useState(new Date().toLocaleDateString('en-CA'));
+  const [dismissedAlertFingerprint, setDismissedAlertFingerprint] = useState(() => window.localStorage.getItem('sondos-dashboard-dismissed-alerts') || '');
 
   const load = async () => {
     try {
@@ -97,6 +98,8 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
   const chartMax = Math.max(1, ...chartRows.flatMap((row) => [row.quantity, row.targetQuantity]));
   const targetAchievement = periodTotals.target > 0 ? Number((periodTotals.quantity / periodTotals.target * 100).toFixed(1)) : null;
   const periodLabel = period === 'day' ? 'اليوم' : period === 'yesterday' ? 'أمس' : period === '7d' ? 'آخر 7 أيام' : period === '30d' ? 'آخر 30 يومًا' : period === 'month' ? 'هذا الشهر' : period === 'year' ? 'هذه السنة' : 'فترة مخصصة';
+  const alertFingerprint = [kpis.pendingApprovalCount, kpis.duplicateFlaggedCount, kpis.lowStockCount, kpis.overdueOrdersCount, periodTotals.incompleteCrews, data.overdueOrders.map((order) => order.id).sort((a, b) => a - b).join(',')].join('|');
+  const alertsDismissed = dismissedAlertFingerprint === alertFingerprint;
 
   return (
     <div className="space-y-6">
@@ -181,7 +184,8 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
         />      </div>
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-        <div className="flex items-center justify-between gap-3 mb-3"><div><h2 className="text-sm font-semibold">التنبيهات التي تحتاج متابعة</h2><p className="text-[11px] text-slate-500 mt-1">حالات تشغيلية مستخرجة من سجلات النظام الحالية</p></div><span className="text-xs font-semibold text-amber-700 dark:text-amber-400">{kpis.pendingApprovalCount + kpis.duplicateFlaggedCount + kpis.lowStockCount + kpis.overdueOrdersCount + periodTotals.incompleteCrews} حالة</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><div><h2 className="text-sm font-semibold">التنبيهات التي تحتاج متابعة</h2><p className="text-[11px] text-slate-500 mt-1">حالات تشغيلية مستخرجة من سجلات النظام الحالية — المسح يخفي العرض الحالي فقط ولا يحذف بيانات التشغيل.</p></div><div className="flex items-center gap-3"><span className="text-xs font-semibold text-amber-700 dark:text-amber-400">{kpis.pendingApprovalCount + kpis.duplicateFlaggedCount + kpis.lowStockCount + kpis.overdueOrdersCount + periodTotals.incompleteCrews} حالة</span><button type="button" disabled={alertsDismissed || (kpis.pendingApprovalCount + kpis.duplicateFlaggedCount + kpis.lowStockCount + kpis.overdueOrdersCount + periodTotals.incompleteCrews === 0)} onClick={() => { window.localStorage.setItem('sondos-dashboard-dismissed-alerts', alertFingerprint); setDismissedAlertFingerprint(alertFingerprint); }} className="px-3 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed">{alertsDismissed ? 'تم مسح التنبيهات الحالية' : 'مسح التنبيهات'}</button></div></div>
+        {alertsDismissed ? <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 p-6 text-center text-xs text-slate-500">تم إخفاء التنبيهات الحالية. ستظهر أي تنبيهات جديدة أو تغيّرات في الحالات تلقائيًا بعد تحديث البيانات.</div> : <>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <button type="button" onClick={() => onNavigate('production')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-amber-400"><p className="text-[11px] text-slate-500">إنتاج بانتظار الاعتماد</p><p className="text-xl font-bold mt-1">{kpis.pendingApprovalCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">فتح سجل الإنتاج ←</p></button>
           <button type="button" onClick={() => onNavigate('production')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-amber-400"><p className="text-[11px] text-slate-500">سجلات مرشحة للتكرار</p><p className="text-xl font-bold mt-1">{kpis.duplicateFlaggedCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">مراجعة السجلات ←</p></button>
@@ -190,6 +194,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
           <button type="button" onClick={() => onNavigate('production')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-amber-400"><p className="text-[11px] text-slate-500">سجلات بطاقم ناقص في الفترة</p><p className="text-xl font-bold mt-1">{periodTotals.incompleteCrews}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">مراجعة سجل الإنتاج ←</p></button>
         </div>
         {data.overdueOrders.length > 0 && <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-3"><p className="text-xs font-semibold mb-2">الطلبيات المتأخرة للمتابعة</p><div className="space-y-2">{data.overdueOrders.map((order) => <div key={order.id} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="font-semibold">{order.orderNumber} · {order.customerName}</span><span className="text-red-700 dark:text-red-400">موعد التسليم: {order.dueDate}</span></div>)}</div></div>}
+        </>}
       </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
