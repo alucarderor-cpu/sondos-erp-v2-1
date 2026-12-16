@@ -153,6 +153,25 @@ export const machineMaintenanceRecords = pgTable('machine_maintenance_records', 
   statusIdx: index('machine_maintenance_records_status_idx').on(table.status),
 }));
 
+export const machineMaintenanceSchedules = pgTable('machine_maintenance_schedules', {
+  id: serial('id').primaryKey(),
+  machineId: integer('machine_id').references(() => machines.id).notNull(),
+  title: text('title').notNull(),
+  category: text('category').notNull().default('mechanical'),
+  intervalDays: integer('interval_days').notNull(),
+  lastCompletedAt: timestamp('last_completed_at'),
+  nextDueAt: timestamp('next_due_at').notNull(),
+  technicianEmployeeId: integer('technician_employee_id').references(() => employees.id),
+  notes: text('notes').notNull().default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+}, (table) => ({
+  machineDueIdx: index('machine_maintenance_schedules_machine_due_idx').on(table.machineId, table.nextDueAt),
+  activeDueIdx: index('machine_maintenance_schedules_active_due_idx').on(table.isActive, table.nextDueAt),
+}));
+
 export const holidays = pgTable('holidays', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   holidayDate: date('holiday_date', { mode: 'string' }).notNull(),
