@@ -292,6 +292,24 @@ export function ReportsImportView() {
   const periodShiftSummary = Array.from(periodShifts.reduce((map, row) => { const current = map.get(row.shiftName) || { shiftName: row.shiftName, durationHours: row.durationHours, targetBunt: row.targetBunt, entriesCount: 0, totalQuantity: 0, targetQuantity: 0, totalBunt: 0, totalSquareMeters: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.targetQuantity += row.targetQuantity; current.totalBunt += row.totalBunt; current.totalSquareMeters += row.totalSquareMeters; map.set(row.shiftName, current); return map; }, new Map<string, { shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; targetQuantity: number; totalBunt: number; totalSquareMeters: number }>()).values()).map((row) => ({ ...row, efficiency: row.targetQuantity > 0 ? Number((row.totalBunt / row.targetQuantity * 100).toFixed(1)) : 0 }));
   const periodDowntimeSummary = Array.from(periodDowntime.reduce((map, row) => { const current = map.get(row.reasonName) || { reasonName: row.reasonName, minutes: 0, occurrences: 0 }; current.minutes += row.minutes; current.occurrences += row.occurrences; map.set(row.reasonName, current); return map; }, new Map<string, { reasonName: string; minutes: number; occurrences: number }>()).values());
   const filteredOrderItemPerformance = (data?.orderItemPerformance || []).filter((row) => inPeriod(row.orderDate) && (orderCustomerFilter === 'all' || String(row.customerId) === orderCustomerFilter));
+  const machineDesignPerformance = (() => {
+    const grouped = new Map<string, { machineNumber: string; designCode: string; drawingGear: string; colors: string; entriesCount: number; totalBunt: number; orderItems: Set<number> }>();
+    for (const item of data?.orderItemPerformance || []) {
+      for (const entry of item.productionEntries) {
+        if (!inPeriod(entry.productionDate)) continue;
+        const designCode = item.designCode || item.productName;
+        const drawingGear = item.drawingGear || 'غير محدد';
+        const colors = item.colors || 'غير محدد';
+        const key = [entry.machineNumber, designCode, drawingGear, colors].join('|');
+        const current = grouped.get(key) || { machineNumber: entry.machineNumber, designCode, drawingGear, colors, entriesCount: 0, totalBunt: 0, orderItems: new Set<number>() };
+        current.entriesCount += 1;
+        current.totalBunt += entry.quantityProduced;
+        current.orderItems.add(item.itemId);
+        grouped.set(key, current);
+      }
+    }
+    return Array.from(grouped.values()).map(row => ({ ...row, orderItemsCount: row.orderItems.size })).sort((a, b) => b.totalBunt - a.totalBunt);
+  })();
   const orderItemTotals = filteredOrderItemPerformance.reduce((acc, row) => ({ target: acc.target + row.targetSquareMeters, actual: acc.actual + row.actualSquareMeters, remaining: acc.remaining + row.remainingSquareMeters }), { target: 0, actual: 0, remaining: 0 });
   const exportOrderItemWorkbook = () => downloadWorkbook(
     'مقارنة مساحة الطلبيات بالإنتاج', 'مقارنة المطلوب والمنفذ والمتبقي حسب الطلبية والتصميم واللون والمقاس.',
@@ -517,6 +535,10 @@ export function ReportsImportView() {
             </div>
           </div>
         </div>
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800"><h3 className="text-sm font-semibold">أداء الماكينات حسب التصميم والمسنن واللون</h3><p className="mt-1 text-[11px] text-slate-500">التجميع مبني على سجلات الإنتاج المرتبطة ببنود الطلبيات داخل الفترة المحددة فقط.</p></div>
+          <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-right text-xs"><thead className="bg-slate-50 dark:bg-slate-800"><tr><th className="p-3">الماكينة</th><th className="p-3">التصميم</th><th className="p-3">مسنن الرسم</th><th className="p-3">اللون</th><th className="p-3">سجلات الإنتاج</th><th className="p-3">عدد البنود</th><th className="p-3">إجمالي البنط</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{machineDesignPerformance.map((row,index)=><tr key={row.machineNumber+'|'+row.designCode+'|'+row.drawingGear+'|'+row.colors}><td className="p-3 font-mono font-semibold">{row.machineNumber}</td><td className="p-3">{row.designCode}</td><td className="p-3">{row.drawingGear}</td><td className="p-3">{row.colors}</td><td className="p-3">{row.entriesCount}</td><td className="p-3">{row.orderItemsCount}</td><td className="p-3 font-mono font-semibold text-teal-700">{row.totalBunt.toLocaleString('en-US')}</td></tr>)}{machineDesignPerformance.length===0&&<tr><td colSpan={7} className="p-6 text-center text-slate-500">لا توجد سجلات إنتاج مرتبطة بتصميمات وطلبيات في الفترة المحددة.</td></tr>}</tbody></table></div>
+        </section>
       )}
 
       {tab === 'orders' && (
