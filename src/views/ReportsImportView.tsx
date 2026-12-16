@@ -295,13 +295,20 @@ export function ReportsImportView() {
   const orderItemTotals = filteredOrderItemPerformance.reduce((acc, row) => ({ target: acc.target + row.targetSquareMeters, actual: acc.actual + row.actualSquareMeters, remaining: acc.remaining + row.remainingSquareMeters }), { target: 0, actual: 0, remaining: 0 });
   const exportOrderItemWorkbook = () => downloadWorkbook(
     'مقارنة مساحة الطلبيات بالإنتاج', 'مقارنة المطلوب والمنفذ والمتبقي حسب الطلبية والتصميم واللون والمقاس.',
-    [{ name: 'مقارنة البنود', rows: filteredOrderItemPerformance.map(row => ({
-      'العميل': row.customerName, 'رقم الطلبية': row.orderNumber, 'التصميم': row.designCode || row.productName, 'اسم التصميم': row.designName, 'مسنن الرسم': row.drawingGear,
-      'اللون': row.colors, 'المقاس': row.size, 'الكمية المطلوبة': row.orderedQuantity,
-      'المساحة المطلوبة م²': row.targetSquareMeters, 'البنط المنتج': row.actualBunt,
-      'المساحة المنتجة م²': row.actualSquareMeters, 'المتبقي م²': row.remainingSquareMeters,
-      'نسبة الإنجاز %': row.completionPercent
-    })) }],
+    [
+      { name: 'مقارنة البنود', rows: filteredOrderItemPerformance.map(row => ({
+        'العميل': row.customerName, 'رقم الطلبية': row.orderNumber, 'التصميم': row.designCode || row.productName, 'اسم التصميم': row.designName, 'مسنن الرسم': row.drawingGear,
+        'اللون': row.colors, 'المقاس': row.size, 'الكمية المطلوبة': row.orderedQuantity,
+        'المساحة المطلوبة م²': row.targetSquareMeters, 'البنط المنتج': row.actualBunt,
+        'المساحة المنتجة م²': row.actualSquareMeters, 'المتبقي م²': row.remainingSquareMeters,
+        'نسبة الإنجاز %': row.completionPercent, 'عدد سجلات الإنتاج': row.productionEntries.length
+      })) },
+      { name: 'سجلات الإنتاج المرتبطة', rows: filteredOrderItemPerformance.flatMap(row => row.productionEntries.map(entry => ({
+        'العميل': row.customerName, 'رقم الطلبية': row.orderNumber, 'بند الطلبية': row.itemId, 'التصميم': row.designCode || row.productName,
+        'رقم سجل الإنتاج': entry.entryNumber, 'التاريخ': entry.productionDate, 'الماكينة': entry.machineNumber, 'الوردية': entry.shiftName,
+        'البنط': entry.quantityProduced, 'ملف القصة': entry.storyFileName, 'الحالة': entry.status === 'approved' ? 'معتمد' : 'مستورد تاريخي'
+      }))) }
+    ],
     'order-item-area-comparison'
   );
   const periodOrderTotals = periodOrders.reduce((acc, row) => ({ count: acc.count + row.ordersCount, items: acc.items + row.itemCount, quantity: acc.quantity + row.orderedQuantity }), { count: 0, items: 0, quantity: 0 });
