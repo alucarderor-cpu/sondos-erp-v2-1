@@ -10,6 +10,7 @@ interface ReportsPayload {
   byMachine: Array<{ machineNumber: string; status: string; entriesCount: number; totalQuantity: number; targetQuantity: number; efficiency: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>;
   byShift: Array<{ shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; targetQuantity: number; efficiency: number; totalSquareMeters: number; totalBunt: number; avgBuntPerShift: number }>;
   orderItemPerformance: Array<{ orderId: number; orderNumber: string; orderDate: string; customerId: number; customerName: string; itemId: number; productName: string; carpetType: string; size: string; colors: string; designCode: string; designName: string; drawingGear: string; orderedQuantity: number; targetSquareMeters: number; actualBunt: number; actualSquareMeters: number; remainingSquareMeters: number; completionPercent: number; storyLinked: boolean; productionEntries: Array<{ id: number; entryNumber: string; productionDate: string; machineNumber: string; shiftName: string; quantityProduced: number; storyFileName: string; status: string }> }>;
+  unlinkedProductionEntries: Array<{ id: number; entryNumber: string; productionDate: string; machineNumber: string; shiftName: string; quantityProduced: number; storyFileName: string; orderId: number | null; orderNumber: string; orderItemId: number | null; status: string; reason: string }>;
   workerPerformance: Array<{
     employeeId: number;
     fullName: string;
@@ -292,6 +293,8 @@ export function ReportsImportView() {
   const periodShiftSummary = Array.from(periodShifts.reduce((map, row) => { const current = map.get(row.shiftName) || { shiftName: row.shiftName, durationHours: row.durationHours, targetBunt: row.targetBunt, entriesCount: 0, totalQuantity: 0, targetQuantity: 0, totalBunt: 0, totalSquareMeters: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.targetQuantity += row.targetQuantity; current.totalBunt += row.totalBunt; current.totalSquareMeters += row.totalSquareMeters; map.set(row.shiftName, current); return map; }, new Map<string, { shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; targetQuantity: number; totalBunt: number; totalSquareMeters: number }>()).values()).map((row) => ({ ...row, efficiency: row.targetQuantity > 0 ? Number((row.totalBunt / row.targetQuantity * 100).toFixed(1)) : 0 }));
   const periodDowntimeSummary = Array.from(periodDowntime.reduce((map, row) => { const current = map.get(row.reasonName) || { reasonName: row.reasonName, minutes: 0, occurrences: 0 }; current.minutes += row.minutes; current.occurrences += row.occurrences; map.set(row.reasonName, current); return map; }, new Map<string, { reasonName: string; minutes: number; occurrences: number }>()).values());
   const filteredOrderItemPerformance = (data?.orderItemPerformance || []).filter((row) => inPeriod(row.orderDate) && (orderCustomerFilter === 'all' || String(row.customerId) === orderCustomerFilter));
+  const unlinkedProductionInPeriod = (data?.unlinkedProductionEntries || []).filter((row) => inPeriod(row.productionDate));
+  const unlinkedProductionQuantity = unlinkedProductionInPeriod.reduce((sum, row) => sum + row.quantityProduced, 0);
   const machineDesignPerformance = (() => {
     const grouped = new Map<string, { machineNumber: string; designCode: string; drawingGear: string; colors: string; entriesCount: number; totalBunt: number; orderItems: Set<number> }>();
     for (const item of data?.orderItemPerformance || []) {
@@ -326,6 +329,10 @@ export function ReportsImportView() {
         'رقم سجل الإنتاج': entry.entryNumber, 'التاريخ': entry.productionDate, 'الماكينة': entry.machineNumber, 'الوردية': entry.shiftName,
         'البنط': entry.quantityProduced, 'ملف القصة': entry.storyFileName, 'الحالة': entry.status === 'approved' ? 'معتمد' : 'مستورد تاريخي'
       }))) }
+      ,{ name: 'إنتاج يحتاج ربط', rows: unlinkedProductionInPeriod.map(row => ({
+        'رقم سجل الإنتاج': row.entryNumber, 'التاريخ': row.productionDate, 'الماكينة': row.machineNumber, 'الوردية': row.shiftName,
+        'البنط': row.quantityProduced, 'رقم الطلبية': row.orderNumber, 'رقم البند': row.orderItemId ?? '', 'ملف القصة': row.storyFileName, 'سبب عدم الربط': row.reason
+      })) }
     ],
     'order-item-area-comparison'
   );
@@ -567,6 +574,18 @@ export function ReportsImportView() {
               </React.Fragment>)}{!filteredOrderItemPerformance.length && <tr><td colSpan={12} className="p-8 text-center text-slate-500">لا توجد بنود طلبيات للمقارنة.</td></tr>}</tbody>
             </table></div>
           </div>
+          <section className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-900 rounded-xl overflow-hidden">
+            <div className="px-5 py-3 border-b border-amber-200 dark:border-amber-900 flex flex-wrap items-center justify-between gap-3">
+              <div><h3 className="text-sm font-semibold">سجلات إنتاج تحتاج ربطًا ببنود الطلبيات</h3><p className="mt-1 text-[11px] text-slate-500">السجلات دي لم يتم توزيعها على بند طلبية بشكل مؤكد؛ لم نربطها تلقائيًا حتى لا تظهر كميات على عميل أو تصميم غلط.</p></div>
+              <div className="text-left"><strong className="text-lg">{unlinkedProductionInPeriod.length.toLocaleString('en-US')} سجل</strong><p className="text-[11px] text-slate-500">{unlinkedProductionQuantity.toLocaleString('en-US')} بنط</p></div>
+            </div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-right text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['رقم السجل','التاريخ','الماكينة','الوردية','البنط','الطلبية','ملف القصة','سبب عدم الربط'].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead>
+              <tbody className="divide-y dark:divide-slate-800">{unlinkedProductionInPeriod.map(row => <tr key={row.id}>
+                <td className="p-3 font-mono">{row.entryNumber}</td><td className="p-3 font-mono">{row.productionDate}</td><td className="p-3">{row.machineNumber}</td><td className="p-3">{row.shiftName || '—'}</td><td className="p-3 font-mono font-semibold">{row.quantityProduced.toLocaleString('en-US')}</td><td className="p-3">{row.orderNumber || (row.orderId ? '#' + row.orderId : '—')}</td><td className="p-3">{row.storyFileName || '—'}</td><td className="p-3 text-amber-700 dark:text-amber-400">{row.reason}</td>
+              </tr>)}{!unlinkedProductionInPeriod.length && <tr><td colSpan={8} className="p-6 text-center text-slate-500">لا توجد سجلات إنتاج غير موزعة في الفترة المحددة.</td></tr>}</tbody>
+            </table></div>
+          </section>
         </div>
       )}
 
