@@ -20,3 +20,16 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  body { background: #fff !important; color: #111827 !important; }
+  aside, body > #root header, button, input, select { display: none !important; }
+  main { display: block !important; width: 100% !important; max-width: none !important; padding: 0 !important; margin: 0 !important; }
+  section, table, tr { break-inside: avoid; }
+  .overflow-x-auto, .overflow-auto { overflow: visible !important; }
+  .bg-white, .dark\\:bg-slate-900 { background: #fff !important; }
+  .text-slate-500, .dark\\:text-slate-400 { color: #475569 !important; }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
