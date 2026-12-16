@@ -302,20 +302,34 @@ export type WorkbookSheet = { name: string; rows: Array<Record<string, string | 
 export function downloadWorkbook(title: string, subtitle: string, sheets: WorkbookSheet[], fileName: string): void {
   const workbook = XLSX.utils.book_new();
   const safeSheets = sheets.length ? sheets : [{ name: 'التقرير', rows: [] }];
+  const generatedAt = new Date().toLocaleString('ar-EG');
+  const cover = XLSX.utils.aoa_to_sheet([
+    ['مصنع السندس للسجاد والموكيت'],
+    ['Al Sondos Rugs & Carpets | SonDos ERP'],
+    [title],
+    [subtitle],
+    ['تاريخ ووقت التصدير', generatedAt],
+    ['عدد أقسام التقرير', safeSheets.length],
+    ['ملاحظة', 'تم تثبيت عناوين الأعمدة وتفعيل التصفية واتجاه العرض من اليمين إلى اليسار.']
+  ]);
+  cover['!cols'] = [{ wch: 34 }, { wch: 72 }];
+  cover['!views'] = [{ rightToLeft: true }];
+  XLSX.utils.book_append_sheet(workbook, cover, 'غلاف التقرير');
+
   for (const sheet of safeSheets) {
-    const rows: Array<Record<string, string | number | boolean | null | undefined>> = sheet.rows.length ? sheet.rows : [{ 'البيانات': 'لا توجد بيانات' }];
-    const worksheet = XLSX.utils.json_to_sheet(rows);
+    const rows: Array<Record<string, string | number | boolean | null | undefined>> = sheet.rows.length ? sheet.rows : [{ 'البيانات': 'لا توجد بيانات في الفترة المحددة' }];
     const headers = Object.keys(rows[0] || {});
+    const worksheet = XLSX.utils.aoa_to_sheet([[title], [sheet.name + ' — ' + subtitle], []]);
+    XLSX.utils.sheet_add_json(worksheet, rows, { origin: 'A4' });
+    const lastColumn = XLSX.utils.encode_col(Math.max(0, headers.length - 1));
+    const lastRow = rows.length + 3;
     worksheet['!cols'] = headers.map((header) => ({
       wch: Math.min(42, Math.max(14, header.length + 4, ...rows.slice(0, 100).map((row) => String(row[header] ?? '').length + 2))),
     }));
-    worksheet['!views'] = [{ rightToLeft: true, state: 'frozen', ySplit: 1 }];
-    worksheet['!autofilter'] = { ref: worksheet['!ref'] || 'A1:A1' };
+    worksheet['!views'] = [{ rightToLeft: true, state: 'frozen', ySplit: 4 }];
+    worksheet['!autofilter'] = { ref: 'A4:' + lastColumn + lastRow };
+    worksheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(0, headers.length - 1) } }, { s: { r: 1, c: 0 }, e: { r: 1, c: Math.max(0, headers.length - 1) } }];
     XLSX.utils.book_append_sheet(workbook, worksheet, sheet.name.slice(0, 31));
   }
-  const meta = XLSX.utils.aoa_to_sheet([[title], [subtitle]]);
-  meta['!cols'] = [{ wch: 70 }];
-  meta['!views'] = [{ rightToLeft: true }];
-  XLSX.utils.book_append_sheet(workbook, meta, 'معلومات التقرير');
   XLSX.writeFile(workbook, (fileName.toLowerCase().endsWith('.xlsx') ? fileName : fileName + '.xlsx'), { compression: true });
 }
