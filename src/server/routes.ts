@@ -22,6 +22,7 @@ import {
   finishedGoodsTransactions,
   lookupDefinitions,
   machines,
+  machineMaintenanceRecords,
   orderDesigns,
   orderStories,
   orderItems,
@@ -1227,6 +1228,101 @@ apiRouter.post('/downtime-reasons', requireAuth, requirePermission('machines.man
 });
 
 // 5. Employees & Attendance
+apiRouter.get('/machine-maintenance', requireAuth, requirePermission('machines.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const rows = await db.select({
+      id: machineMaintenanceRecords.id, machineId: machineMaintenanceRecords.machineId,
+      machineNumber: machines.machineNumber, machineName: machines.nameAr,
+      recordType: machineMaintenanceRecords.recordType, category: machineMaintenanceRecords.category,
+      status: machineMaintenanceRecords.status, reportedAt: machineMaintenanceRecords.reportedAt,
+      startedAt: machineMaintenanceRecords.startedAt, completedAt: machineMaintenanceRecords.completedAt,
+      technicianEmployeeId: machineMaintenanceRecords.technicianEmployeeId,
+      technicianName: employees.fullName, description: machineMaintenanceRecords.description,
+      actionTaken: machineMaintenanceRecords.actionTaken, spareParts: machineMaintenanceRecords.spareParts,
+      downtimeMinutes: machineMaintenanceRecords.downtimeMinutes, createdByUid: machineMaintenanceRecords.createdByUid,
+    }).from(machineMaintenanceRecords)
+      .innerJoin(machines, eq(machineMaintenanceRecords.machineId, machines.id))
+      .leftJoin(employees, eq(machineMaintenanceRecords.technicianEmployeeId, employees.id))
+      .orderBy(desc(machineMaintenanceRecords.reportedAt), desc(machineMaintenanceRecords.id)).limit(1000);
+    res.json({ records: rows });
+  } catch (error) {
+    console.error('Fetch machine maintenance failed:', error);
+    res.status(500).json({ error: 'تعذر تحميل سجل أعطال وصيانة الماكينات' });
+  }
+});
+
+apiRouter.post('/machine-maintenance', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const body = req.body || {};
+    const machineId = Number(body.machineId);
+    const description = String(body.description || '').trim();
+    const recordType = String(body.recordType || 'breakdown');
+    const category = String(body.category || 'mechanical');
+    const status = String(body.status || 'open');
+    const downtimeMinutes = Number(body.downtimeMinutes || 0);
+    if (!Number.isInteger(machineId) || machineId <= 0 || !description) return res.status(400).json({ error: 'الماكينة ووصف العطل مطلوبان' });
+    if (!['breakdown', 'preventive', 'inspection'].includes(recordType) || !['mechanical', 'electrical', 'operational', 'other'].includes(category) || !['open', 'in_progress', 'resolved', 'cancelled'].includes(status)) return res.status(400).json({ error: 'نوع أو تصنيف أو حالة سجل الصيانة غير صحيحة' });
+    if (!Number.isInteger(downtimeMinutes) || downtimeMinutes < 0) return res.status(400).json({ error: 'مدة التوقف يجب أن تكون عدد دقائق صحيحًا غير سالب' });
+    const [machine] = await db.select({ id: machines.id }).from(machines).where(eq(machines.id, machineId));
+    if (!machine) return res.status(404).json({ error: 'الماكينة غير موجودة' });
+    const technicianEmployeeId = body.technicianEmployeeId ? Number(body.technicianEmployeeId) : null;
+    if (technicianEmployeeId && !Number.isInteger(technicianEmployeeId)) return res.status(400).json({ error: 'الفني المسؤول غير صالح' });
+    const parseDate = (value: unknown) => value ? new Date(String(value)) : null;
+    const reportedAt = parseDate(body.reportedAt) || new Date();
+    const startedAt = parseDate(body.startedAt);
+    const completedAt = parseDate(body.completedAt);
+    if ([reportedAt, startedAt, completedAt].some(d => d && Number.isNaN(d.getTime()))) return res.status(400).json({ error: 'تاريخ البلاغ أو الإصلاح غير صالح' });
+    if (completedAt && completedAt < reportedAt) return res.status(400).json({ error: 'وقت إتمام الإصلاح لا يمكن أن يسبق وقت البلاغ' });
+    const [created] = await db.insert(machineMaintenanceRecords).values({
+      machineId, recordType, category, status, reportedAt, startedAt, completedAt,
+      technicianEmployeeId, description, actionTaken: String(body.actionTaken || ''),
+      spareParts: String(body.spareParts || ''), downtimeMinutes, createdByUid: req.authContext!.uid,
+    }).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'CREATE', tableName: 'machine_maintenance_records', recordId: created.id, summaryAr: 'تسجيل عطل/صيانة للماكينة ' + machineId, afterData: created });
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('Create machine maintenance failed:', error);
+    res.status(500).json({ error: 'تعذر تسجيل العطل أو الصيانة' });
+  }
+});
+
+apiRouter.patch('/machine-maintenance/:id', requireAuth, requirePermission('machines.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(machineMaintenanceRecords).where(eq(machineMaintenanceRecords.id, id));
+    if (!existing) return res.status(404).json({ error: 'سجل الصيانة غير موجود' });
+    const body = req.body || {};
+    const allowedTypes = ['breakdown', 'preventive', 'inspection'];
+    const allowedCategories = ['mechanical', 'electrical', 'operational', 'other'];
+    const allowedStatuses = ['open', 'in_progress', 'resolved', 'cancelled'];
+    const recordType = body.recordType === undefined ? existing.recordType : String(body.recordType);
+    const category = body.category === undefined ? existing.category : String(body.category);
+    const status = body.status === undefined ? existing.status : String(body.status);
+    if (!allowedTypes.includes(recordType) || !allowedCategories.includes(category) || !allowedStatuses.includes(status)) return res.status(400).json({ error: 'نوع أو تصنيف أو حالة سجل الصيانة غير صحيحة' });
+    const downtimeMinutes = body.downtimeMinutes === undefined ? existing.downtimeMinutes : Number(body.downtimeMinutes);
+    if (!Number.isInteger(downtimeMinutes) || downtimeMinutes < 0) return res.status(400).json({ error: 'مدة التوقف يجب أن تكون عدد دقائق صحيحًا غير سالب' });
+    const parseDate = (value: unknown, fallback: Date | null) => value === undefined ? fallback : value === null || value === '' ? null : new Date(String(value));
+    const reportedAt = parseDate(body.reportedAt, existing.reportedAt)!;
+    const startedAt = parseDate(body.startedAt, existing.startedAt);
+    const completedAt = parseDate(body.completedAt, existing.completedAt);
+    if ([reportedAt, startedAt, completedAt].some(d => d && Number.isNaN(d.getTime()))) return res.status(400).json({ error: 'تاريخ البلاغ أو الإصلاح غير صالح' });
+    if (completedAt && completedAt < reportedAt) return res.status(400).json({ error: 'وقت إتمام الإصلاح لا يمكن أن يسبق وقت البلاغ' });
+    const [updated] = await db.update(machineMaintenanceRecords).set({
+      recordType, category, status, reportedAt, startedAt, completedAt, downtimeMinutes,
+      technicianEmployeeId: body.technicianEmployeeId === undefined ? existing.technicianEmployeeId : body.technicianEmployeeId ? Number(body.technicianEmployeeId) : null,
+      description: body.description === undefined ? existing.description : String(body.description).trim(),
+      actionTaken: body.actionTaken === undefined ? existing.actionTaken : String(body.actionTaken),
+      spareParts: body.spareParts === undefined ? existing.spareParts : String(body.spareParts),
+      updatedAt: new Date(),
+    }).where(eq(machineMaintenanceRecords.id, id)).returning();
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'UPDATE', tableName: 'machine_maintenance_records', recordId: id, summaryAr: 'تحديث سجل عطل/صيانة رقم ' + id, beforeData: existing, afterData: updated });
+    res.json(updated);
+  } catch (error) {
+    console.error('Update machine maintenance failed:', error);
+    res.status(500).json({ error: 'تعذر تحديث سجل الصيانة' });
+  }
+});
+
 apiRouter.get('/employees/reference', requireAuth, async (req: AuthRequest, res: Response) => {
   const perms = req.authContext!.permissions;
   if (!perms.includes('production.view') && !perms.includes('cutting.view') && !perms.includes('employees.view')) {
