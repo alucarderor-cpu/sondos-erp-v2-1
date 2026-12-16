@@ -3500,9 +3500,14 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const design = effectiveDesignLinks.map((link) => designMap.get(link.designId)).find(Boolean);
       const directStoryRows = storiesByOrderItem.get(item.id) ?? [];
       const orderStoriesForDesign = (storiesByOrder.get(item.orderId) ?? []).filter((story) => {
-        if (story.designId) return effectiveDesignLinks.some((link) => link.designId === story.designId);
+        const orderItemCount = (orderItemsByOrder.get(item.orderId) ?? []).length;
+        if (story.designId) {
+          // Prefer an explicit item-level design link; an order-level design on a multi-item order is ambiguous.
+          return itemDesignLinks.some((link) => link.designId === story.designId)
+            || (orderItemCount === 1 && orderLevelDesignLinks.some((link) => link.designId === story.designId));
+        }
         // An order-level story without a design can only be attributed safely when the order has one item.
-        return (orderItemsByOrder.get(item.orderId) ?? []).length === 1;
+        return orderItemCount === 1;
       });
       const linkedStoryRows = [...directStoryRows, ...orderStoriesForDesign];
       const linkedStoryKeys = new Set(linkedStoryRows.map((story) => story.machineId + '|' + story.fileName.trim().toLocaleLowerCase()));
