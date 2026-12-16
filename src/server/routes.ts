@@ -3490,7 +3490,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       db.select().from(suppliers),
       db.select().from(rawMaterials),
       db.select().from(attendanceRecords),
-      db.select().from(machineMaintenanceRecords).orderBy(desc(machineMaintenanceRecords.reportedAt)),
+      db.select().from(machineMaintenanceRecords).orderBy(desc(machineMaintenanceRecords.reportedAt)).catch((error) => { console.warn('Machine maintenance records are unavailable; continuing reports without maintenance history:', error); return []; }),
       db.select().from(machineMaintenanceSchedules).catch((error) => { console.warn('Preventive maintenance schedules are unavailable; continuing reports without schedule KPIs:', error); return []; }),
     ]);
 
