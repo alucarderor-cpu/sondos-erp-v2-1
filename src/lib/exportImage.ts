@@ -25,7 +25,7 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines.length ? lines : [''];
 }
 
-function drawReportPage(title: string, subtitle: string, rows: ImageReportRow[], images: Array<HTMLImageElement | null>, page: number, pages: number): HTMLCanvasElement {
+function drawReportPage(title: string, subtitle: string, rows: ImageReportRow[], images: Array<HTMLImageElement | null>, page: number, pages: number, logo: HTMLImageElement | null): HTMLCanvasElement {
   const width = 1400;
   const margin = 72;
   const contentWidth = width - margin * 2;
@@ -52,6 +52,13 @@ function drawReportPage(title: string, subtitle: string, rows: ImageReportRow[],
   ctx.textAlign = 'right';
   ctx.textBaseline = 'alphabetic';
 
+  if (logo) {
+    const maxLogo = 112;
+    const scale = Math.min(maxLogo / logo.width, maxLogo / logo.height);
+    const logoWidth = logo.width * scale;
+    const logoHeight = logo.height * scale;
+    ctx.drawImage(logo, margin, 34, logoWidth, logoHeight);
+  }
   ctx.fillStyle = COLORS.ink;
   ctx.font = 'bold 44px Arial, sans-serif';
   const titleLines = wrapText(ctx, title, contentWidth);
@@ -121,14 +128,14 @@ async function loadReportImage(url?: string): Promise<HTMLImageElement | null> {
 
 export async function downloadDataImage(title: string, subtitle: string, rows: ImageReportRow[], fileName: string): Promise<void> {
   const safeRows = rows.length ? rows : [{ label: 'البيانات', value: 'لا توجد بيانات في الفترة المحددة' }];
-  const loadedImages = await Promise.all(safeRows.map(row => loadReportImage(row.imageUrl)));
+  const [loadedImages, logo] = await Promise.all([Promise.all(safeRows.map(row => loadReportImage(row.imageUrl))), loadReportImage('/assets/aistudio/Sondos_Logo_b2222ebc.png')]);
   const pageSize = loadedImages.some(Boolean) ? 6 : 22;
   const pages = Math.ceil(safeRows.length / pageSize);
   for (let page = 0; page < pages; page += 1) {
     const start = page * pageSize;
     const pageRows = safeRows.slice(start, start + pageSize);
     const pageImages = loadedImages.slice(start, start + pageSize);
-    const canvas = drawReportPage(title, subtitle, pageRows, pageImages, page + 1, pages);
+    const canvas = drawReportPage(title, subtitle, pageRows, pageImages, page + 1, pages, logo);
     canvas.toBlob((blob) => {
       if (!blob) return;
       const url = URL.createObjectURL(blob);
@@ -171,7 +178,7 @@ export async function downloadOrderSheetImage(title: string, metadata: { custome
   const width = Math.max(1900, margin * 2 + columns.reduce((sum, column) => sum + column.width, 0));
   const pageSize = 24;
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
-  const images = await Promise.all(rows.map(row => loadReportImage(row.imageUrl)));
+  const [images, logo] = await Promise.all([Promise.all(rows.map(row => loadReportImage(row.imageUrl))), loadReportImage('/assets/aistudio/Sondos_Logo_b2222ebc.png')]);
 
   for (let page = 0; page < pages; page += 1) {
     const pageRows = rows.slice(page * pageSize, (page + 1) * pageSize);
@@ -185,6 +192,7 @@ export async function downloadOrderSheetImage(title: string, metadata: { custome
 
     ctx.fillStyle = '#f1f5f9'; ctx.fillRect(0, 0, width, height);
     ctx.fillStyle = '#0f766e'; ctx.fillRect(0, 0, width, 18);
+    if (logo) { const maxLogo = 150; const scale = Math.min(maxLogo / logo.width, maxLogo / logo.height); ctx.drawImage(logo, margin, 34, logo.width * scale, logo.height * scale); }
     ctx.direction = 'rtl'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#0f172a'; ctx.font = 'bold 48px Arial, sans-serif';
     ctx.fillText(title, width - margin, 82);
