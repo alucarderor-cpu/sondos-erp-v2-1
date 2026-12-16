@@ -45,6 +45,14 @@ interface ReportsPayload {
   holidayDates: string[];
   downtimeBreakdown: Array<{ reasonName: string; minutes: number; occurrences: number }>;
   downtimeEntries: Array<{ id: number; entryNumber: string; date: string; machineId: number; machineNumber: string; shiftId: number; shiftName: string; reasonId: number | null; reasonName: string; reasonCategory: string; minutes: number; productionQuantity: number; notes: string }>;
+  maintenanceReport: {
+    totalBreakdowns: number; openBreakdowns: number; overdueBreakdowns: number; resolvedBreakdowns: number;
+    totalRecordedDowntimeMinutes: number; averageRepairMinutes: number;
+    machineSummary: Array<{ machineId:number; machineNumber:string; breakdownCount:number; openCount:number; resolvedCount:number; downtimeMinutes:number; averageRepairMinutes:number; averageOperatingHoursBetweenBreakdowns:number|null }>;
+    categorySummary: Array<{ category:string; count:number; downtimeMinutes:number }>;
+    records: Array<{ id:number; machineId:number; machineNumber:string; recordType:string; category:string; status:string; reportedAt:string; startedAt:string|null; completedAt:string|null; description:string; actionTaken:string; spareParts:string; downtimeMinutes:number; repairElapsedMinutes:number|null }>;
+  };
+
   dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>;
   importBatches: Array<{
     id: number;
@@ -78,7 +86,7 @@ export function ReportsImportView() {
   const [data, setData] = useState<ReportsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'workers' | 'machines' | 'downtime' | 'daily' | 'orders' | 'inventory' | 'purchases' | 'hr' | 'import'>('workers');
+  const [tab, setTab] = useState<'workers' | 'machines' | 'downtime' | 'maintenance' | 'daily' | 'orders' | 'inventory' | 'purchases' | 'hr' | 'import'>('workers');
 
   const [selectedBatchId, setSelectedBatchId] = useState<number | null>(null);
   const [batchRows, setBatchRows] = useState<ImportRowItem[]>([]);
@@ -370,6 +378,26 @@ export function ReportsImportView() {
     ],
     'production-' + reportPeriod + '-' + reportDate
   );
+  const periodMaintenanceRecords = (data?.maintenanceReport?.records || []).filter((row) => inPeriod(row.reportedAt.slice(0, 10)));
+  const periodMaintenanceBreakdowns = periodMaintenanceRecords.filter(row => row.recordType === 'breakdown' && row.status !== 'cancelled');
+  const maintenanceOpenCount = periodMaintenanceBreakdowns.filter(row => row.status === 'open' || row.status === 'in_progress').length;
+  const maintenanceOverdueCount = periodMaintenanceBreakdowns.filter(row => (row.status === 'open' || row.status === 'in_progress') && Date.now() - new Date(row.reportedAt).getTime() > 24 * 60 * 60 * 1000).length;
+  const maintenanceResolvedRows = periodMaintenanceBreakdowns.filter(row => row.status === 'resolved' && row.repairElapsedMinutes !== null);
+  const maintenanceAvgRepair = maintenanceResolvedRows.length ? maintenanceResolvedRows.reduce((sum,row)=>sum + Number(row.repairElapsedMinutes || 0),0) / maintenanceResolvedRows.length : 0;
+  const periodMaintenanceByMachine = Array.from(periodMaintenanceBreakdowns.reduce((map,row)=>{
+    const cur=map.get(row.machineNumber)||{machineNumber:row.machineNumber,count:0,open:0,minutes:0,repairMinutes:0,resolved:0};
+    cur.count++; if(row.status==='open'||row.status==='in_progress')cur.open++; cur.minutes+=row.downtimeMinutes;
+    if(row.status==='resolved'&&row.repairElapsedMinutes!==null){cur.resolved++;cur.repairMinutes+=row.repairElapsedMinutes;}
+    map.set(row.machineNumber,cur);return map;
+  },new Map<string,{machineNumber:string;count:number;open:number;minutes:number;repairMinutes:number;resolved:number}>()).values()).sort((a,b)=>b.minutes-a.minutes);
+  const periodMaintenanceCategories = Array.from(periodMaintenanceBreakdowns.reduce((map,row)=>{
+    const category=row.category||'other';const cur=map.get(category)||{category,count:0,minutes:0};cur.count++;cur.minutes+=row.downtimeMinutes;map.set(category,cur);return map;
+  },new Map<string,{category:string;count:number;minutes:number}>()).values()).sort((a,b)=>b.count-a.count);
+  const exportMaintenanceWorkbook = () => downloadWorkbook('تقرير الأعطال والصيانة','الفترة: '+periodBounds.from+' إلى '+periodBounds.to,[
+    {name:'ملخص الماكينات',rows:periodMaintenanceByMachine.map(row=>({'الماكينة':row.machineNumber,'عدد الأعطال':row.count,'الأعطال المفتوحة':row.open,'زمن التوقف بالدقائق':row.minutes,'متوسط زمن الإصلاح بالدقائق':row.resolved?Number((row.repairMinutes/row.resolved).toFixed(1)):0}))},
+    {name:'سجل الصيانة',rows:periodMaintenanceRecords.map(row=>({'التاريخ':new Date(row.reportedAt).toLocaleString('ar-EG'),'الماكينة':row.machineNumber,'النوع':row.recordType,'التصنيف':row.category,'الحالة':row.status,'الوصف':row.description,'الإجراء':row.actionTaken,'قطع الغيار':row.spareParts,'التوقف بالدقائق':row.downtimeMinutes,'زمن الإصلاح بالدقائق':row.repairElapsedMinutes??''}))},
+    {name:'تصنيف الأعطال',rows:periodMaintenanceCategories.map(row=>({'التصنيف':row.category,'عدد البلاغات':row.count,'زمن التوقف بالدقائق':row.minutes}))}
+  ],'maintenance-'+reportPeriod+'-'+reportDate);
   const periodDowntimeEntries = (data?.downtimeEntries || []).filter((row) => inPeriod(row.date));
   const downtimeTotalMinutes = periodDowntimeEntries.reduce((sum, row) => sum + row.minutes, 0);
   const periodDowntimeReasonSummary = Array.from(periodDowntimeEntries.reduce((map, row) => {
@@ -417,6 +445,7 @@ export function ReportsImportView() {
           { k: 'workers', label: 'كفاءة الأفراد' },
           { k: 'machines', label: 'الماكينات والورديات والتوقف' },
           { k: 'downtime', label: 'تقارير الأعطال والتوقفات' },
+          { k: 'maintenance', label: 'الصيانة ومؤشرات الأعطال' },
           { k: 'daily', label: 'تقارير الإنتاج والطلبيات والقص' },
           { k: 'orders', label: 'مقارنة الطلبية بالإنتاج' },
           { k: 'inventory', label: 'المخزون والخامات' },
@@ -481,6 +510,28 @@ export function ReportsImportView() {
             <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">العامل</th><th className="p-3">الفئة</th><th className="p-3">كفاءة الفترة الحالية</th><th className="p-3">كفاءة الفترة السابقة</th><th className="p-3">التغير</th></tr></thead><tbody className="divide-y">{decliningWorkers.map(worker=><tr key={worker.employeeId}><td className="p-3 font-semibold">{worker.fullName}</td><td className="p-3">{worker.roleType==='weaver'?'نساج':'مساعد'}</td><td className="p-3 font-mono">{worker.efficiency}%</td><td className="p-3 font-mono">{worker.previousEfficiency}%</td><td className="p-3 font-mono font-bold text-red-700 dark:text-red-400">{worker.change}%</td></tr>)}{decliningWorkers.length===0&&<tr><td colSpan={5} className="p-5 text-center text-slate-500">لا توجد حالات انخفاض قابلة للمقارنة في الفترتين المحددتين.</td></tr>}</tbody></table></div>
           </section>
         </div>
+      )}
+
+      {tab === 'maintenance' && (
+        <section className="space-y-5">
+          <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
+            <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">إجمالي الأعطال</p><strong className="text-2xl">{periodMaintenanceBreakdowns.length}</strong></div>
+            <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">أعطال مفتوحة</p><strong className="text-2xl">{maintenanceOpenCount}</strong></div>
+            <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">متأخرة أكثر من 24 ساعة</p><strong className="text-2xl text-rose-600">{maintenanceOverdueCount}</strong></div>
+            <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">تم إصلاحها</p><strong className="text-2xl text-emerald-600">{maintenanceResolvedRows.length}</strong></div>
+            <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 p-4"><p className="text-xs text-slate-500">متوسط زمن الإصلاح (MTTR)</p><strong className="text-2xl">{maintenanceAvgRepair.toFixed(0)} <span className="text-sm">دقيقة</span></strong></div>
+          </div>
+          <div className="flex justify-end"><button type="button" onClick={exportMaintenanceWorkbook} className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white"><Download className="h-4 w-4"/>تصدير تقرير الصيانة Excel</button></div>
+          <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 overflow-hidden">
+            <div className="p-4 border-b dark:border-slate-800"><h3 className="font-semibold text-sm">تحليل الأعطال حسب الماكينة</h3><p className="text-xs text-slate-500 mt-1">متوسط زمن الإصلاح محسوب من وقت البلاغ حتى وقت إتمام الإصلاح. زمن التوقف المسجل مؤشر منفصل.</p></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-right text-xs"><thead><tr className="text-slate-500 border-b dark:border-slate-800"><th className="p-3">الماكينة</th><th className="p-3">عدد الأعطال</th><th className="p-3">مفتوحة</th><th className="p-3">تم إصلاحها</th><th className="p-3">زمن التوقف (دقيقة)</th><th className="p-3">متوسط الإصلاح (دقيقة)</th><th className="p-3">MTBF تقريبي (ساعة تشغيل)</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{periodMaintenanceByMachine.map(row=>{const source=data?.maintenanceReport.machineSummary.find(m=>m.machineNumber===row.machineNumber);return <tr key={row.machineNumber}><td className="p-3 font-semibold">{row.machineNumber}</td><td className="p-3">{row.count}</td><td className="p-3">{row.open}</td><td className="p-3">{row.resolved}</td><td className="p-3">{row.minutes.toLocaleString('en-US')}</td><td className="p-3">{row.resolved?(row.repairMinutes/row.resolved).toFixed(1):'—'}</td><td className="p-3">{source?.averageOperatingHoursBetweenBreakdowns ?? '—'}</td></tr>})}{!periodMaintenanceByMachine.length&&<tr><td colSpan={7} className="p-6 text-center text-slate-500">لا توجد بلاغات أعطال في الفترة المحددة.</td></tr>}</tbody></table></div>
+          </div>
+          <div className="rounded-xl border bg-white dark:bg-slate-900 dark:border-slate-800 overflow-hidden">
+            <div className="p-4 border-b dark:border-slate-800"><h3 className="font-semibold text-sm">سجل الأعطال والصيانة</h3></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-right text-xs"><thead><tr className="text-slate-500 border-b dark:border-slate-800"><th className="p-3">التاريخ</th><th className="p-3">الماكينة</th><th className="p-3">النوع</th><th className="p-3">التصنيف</th><th className="p-3">الحالة</th><th className="p-3">الوصف</th><th className="p-3">الإجراء</th><th className="p-3">قطع الغيار</th><th className="p-3">التوقف</th><th className="p-3">زمن الإصلاح</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{periodMaintenanceRecords.map(row=><tr key={row.id}><td className="p-3 whitespace-nowrap">{new Date(row.reportedAt).toLocaleString('ar-EG')}</td><td className="p-3 font-semibold">{row.machineNumber}</td><td className="p-3">{row.recordType==='breakdown'?'عطل':row.recordType==='preventive'?'وقائية':'فحص'}</td><td className="p-3">{row.category}</td><td className="p-3">{({open:'جديد',in_progress:'قيد الإصلاح',resolved:'تم الإصلاح',cancelled:'ملغي'} as Record<string,string>)[row.status]||row.status}</td><td className="p-3 whitespace-normal min-w-[170px]">{row.description}</td><td className="p-3 whitespace-normal">{row.actionTaken||'—'}</td><td className="p-3 whitespace-normal">{row.spareParts||'—'}</td><td className="p-3">{row.downtimeMinutes}</td><td className="p-3">{row.repairElapsedMinutes===null?'—':row.repairElapsedMinutes.toFixed(0)+' د'}</td></tr>)}{!periodMaintenanceRecords.length&&<tr><td colSpan={10} className="p-6 text-center text-slate-500">لا توجد سجلات صيانة في الفترة المحددة.</td></tr>}</tbody></table></div>
+          </div>
+          <p className="text-[11px] text-slate-500">تنبيه منهجي: MTBF هنا تقدير مبني على ساعات التشغيل المسجلة بين بلاغات الأعطال المسجلة فقط، ولا يمثل قياسًا نهائيًا قبل اكتمال تسجيل كل الأعطال. الأعطال التي لم تسجل لها أوقات إصلاح لا تدخل في MTTR.</p>
+        </section>
       )}
 
       {tab === 'downtime' && (
