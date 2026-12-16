@@ -128,10 +128,12 @@ export function ProductionView() {
         )
       : false;
 
+  const selectedCrewIds = crew.map(member => member.employeeId).filter(Boolean);
+  const hasDuplicateCrew = new Set(selectedCrewIds).size !== selectedCrewIds.length;
   const criteriaCheck = {
     qty: quantityProduced > 0,
     order: Boolean(orderId && orderItemId),
-    crew: crew.filter((c) => c.participantRole === 'weaver' && Boolean(c.employeeId)).length >= 1 && crew.filter((c) => c.participantRole === 'assistant' && Boolean(c.employeeId)).length >= 2,
+    crew: crew.filter((c) => c.participantRole === 'weaver' && Boolean(c.employeeId)).length >= 1 && crew.filter((c) => c.participantRole === 'assistant' && Boolean(c.employeeId)).length >= 2 && !hasDuplicateCrew,
     hours: operatingHours > 0,
   };
   const allCriteriaMet = criteriaCheck.qty && criteriaCheck.order && criteriaCheck.crew && criteriaCheck.hours;
@@ -142,7 +144,8 @@ export function ProductionView() {
     const weavers = crew.filter(member => member.participantRole === 'weaver').length;
     const assistants = crew.filter(member => member.participantRole === 'assistant').length;
     const role = weavers === 0 ? 'weaver' : assistants < 2 ? 'assistant' : 'assistant';
-    const firstEmp = data?.employees.find(employee => employee.roleType === role);
+    const usedIds = new Set(crew.map(member => member.employeeId).filter(Boolean));
+    const firstEmp = data?.employees.find(employee => employee.roleType === role && !usedIds.has(String(employee.id)));
     setCrew((prev) => [...prev, {
       employeeId: firstEmp ? String(firstEmp.id) : '',
       participantRole: role,
@@ -154,8 +157,10 @@ export function ProductionView() {
   const startNewProduction = () => {
     if (!showForm && data) {
       const roles = ['weaver', 'assistant', 'assistant'];
+      const usedIds = new Set<string>();
       setCrew(roles.map(role => {
-        const employee = data.employees.find(item => item.roleType === role);
+        const employee = data.employees.find(item => item.roleType === role && !usedIds.has(String(item.id)));
+        if (employee) usedIds.add(String(employee.id));
         return { employeeId: employee ? String(employee.id) : '', participantRole: role, hoursWorked: operatingHours || 8, overtimeHours: 0 };
       }));
     }
@@ -429,6 +434,7 @@ export function ProductionView() {
                 <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                   طاقم الوردية (1 نساج + 2 مساعدين على الأقل؛ كل فرد يُسجل له كامل الإنتاج)
                 </h4>
+                {hasDuplicateCrew && <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">لا يمكن تسجيل نفس الموظف أكثر من مرة في طاقم الوردية.</p>}
                 {crew.length > 0 && (
                   <p className="text-[11px] text-teal-700 dark:text-teal-400 font-mono tabular-nums mt-0.5">
                     إنتاج الوردية: {quantityForEachParticipant} بنط · يُسجل نفس العدد لكل مشارك
@@ -451,7 +457,8 @@ export function ProductionView() {
                     value={member.participantRole}
                     onChange={(e) => {
                       const nextRole = e.target.value;
-                      const eligible = data.employees.filter((emp) => emp.roleType === nextRole);
+                      const usedByOthers = new Set(crew.filter((_, i) => i !== idx).map(item => item.employeeId).filter(Boolean));
+                      const eligible = data.employees.filter((emp) => emp.roleType === nextRole && !usedByOthers.has(String(emp.id)));
                       setCrew((prev) => prev.map((c, i) => i === idx
                         ? { ...c, participantRole: nextRole, employeeId: eligible.some((emp) => String(emp.id) === c.employeeId) ? c.employeeId : (eligible[0] ? String(eligible[0].id) : '') }
                         : c));
@@ -469,7 +476,7 @@ export function ProductionView() {
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
                   >
                     <option value="">-- اختر {member.participantRole === 'weaver' ? 'النساج' : 'المساعد'} --</option>
-                    {data.employees.filter((emp) => emp.roleType === member.participantRole).map((emp) => (
+                    {data.employees.filter((emp) => emp.roleType === member.participantRole && (String(emp.id) === member.employeeId || !crew.some((other, otherIndex) => otherIndex !== idx && other.employeeId === String(emp.id)))).map((emp) => (
                       <option key={emp.id} value={emp.id}>{emp.fullName}</option>
                     ))}
                   </select>
@@ -518,7 +525,7 @@ export function ProductionView() {
           <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
             <div className="text-slate-500 dark:text-slate-400">
               {allCriteriaMet
-                ? 'الشروط الأربعة مكتملة (1 نساج + 2 مساعدين) — سيُحفظ السجل بحالة "جاهز للاعتماد"'
+                ? 'الشروط الأربعة مكتملة (1 نساج + 2 مساعدين بأسماء مختلفة) — سيُحفظ السجل بحالة "جاهز للاعتماد"'
                 : 'الشروط غير مكتملة — سيُحفظ السجل كـ "مسودة" ولن يقبل الاعتماد'}
             </div>
             <div className="flex items-center gap-2">
