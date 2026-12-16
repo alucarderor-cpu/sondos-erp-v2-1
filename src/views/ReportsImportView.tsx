@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Upload, AlertTriangle, CheckCircle2, Download } from 'lucide-react';
-import { downloadDataImage, downloadWorkbook } from '../lib/exportImage.ts';
+import { downloadDataImage, downloadWorkbook, printWorkbookReport } from '../lib/exportImage.ts';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
@@ -428,6 +428,61 @@ export function ReportsImportView() {
     ],
     'machines-' + reportPeriod + '-' + reportDate
   );
+  const printCurrentReport = () => {
+    const periodLabel = 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to;
+    const sheets = tab === 'workers'
+      ? [
+          { name: 'أفضل النساجين', rows: top10Weavers.map((w,i)=>({'الترتيب':i+1,'الاسم':w.fullName,'الورديات':w.entriesCount,'ساعات العمل':w.totalHours,'البنط':w.attributedBunt,'المستهدف':w.targetQuantity,'الكفاءة %':w.efficiency})) },
+          { name: 'أفضل المساعدين', rows: top10Assistants.map((w,i)=>({'الترتيب':i+1,'الاسم':w.fullName,'الورديات':w.entriesCount,'ساعات العمل':w.totalHours,'البنط':w.attributedBunt,'المستهدف':w.targetQuantity,'الكفاءة %':w.efficiency})) },
+          { name: 'كل العاملين', rows: periodWorkerPerformance.map(w=>({'الاسم':w.fullName,'الوظيفة':w.roleType==='weaver'?'ناسج':'مساعد','الورديات':w.entriesCount,'ساعات العمل':w.totalHours,'البنط':w.attributedBunt,'المستهدف':w.targetQuantity,'الكفاءة %':w.efficiency})) }
+        ]
+      : tab === 'machines'
+      ? [
+          { name: 'الإنتاج حسب الماكينة', rows: periodMachineSummary.map(m=>({'الماكينة':m.machineNumber,'عدد الورديات':m.entriesCount,'إجمالي الإنتاج':m.totalQuantity,'المستهدف':m.targetQuantity,'الكفاءة %':m.efficiency,'المساحة م²':m.totalSquareMeters,'ساعات التشغيل':m.operatingHours,'التوقف بالدقائق':m.downtimeMinutes})) },
+          { name: 'الإنتاج حسب الوردية', rows: periodShiftSummary.map(s=>({'الوردية':s.shiftName,'عدد السجلات':s.entriesCount,'البنط':s.totalBunt,'المستهدف':s.targetQuantity,'الكفاءة %':s.efficiency,'المساحة م²':s.totalSquareMeters})) },
+          { name: 'التصميم والمسنن واللون', rows: machineDesignPerformance.map(x=>({'الماكينة':x.machineNumber,'التصميم':x.designCode,'مسنن الرسم':x.drawingGear,'اللون':x.colors,'البنط':x.totalBunt})) }
+        ]
+      : tab === 'downtime'
+      ? [
+          { name: 'ملخص الماكينات', rows: downtimeMachineSummary.map(x=>({'الماكينة':x.machineNumber,'مرات التوقف':x.occurrences,'الدقائق':x.minutes})) },
+          { name: 'سجل التوقفات', rows: periodDowntimeEntries.map(x=>({'التاريخ':x.date,'الماكينة':x.machineNumber,'الوردية':x.shiftName,'السبب':x.reasonName,'الدقائق':x.minutes,'الإنتاج بنط':x.productionQuantity,'ملاحظات':x.notes})) },
+          { name: 'أسباب التوقف', rows: periodDowntimeReasonSummary.map(x=>({'السبب':x.reasonName,'المرات':x.occurrences,'الدقائق':x.minutes})) }
+        ]
+      : tab === 'maintenance'
+      ? [
+          { name: 'ملخص الماكينات', rows: periodMaintenanceByMachine.map(x=>({'الماكينة':x.machineNumber,'الأعطال':x.count,'المفتوحة':x.open,'التوقف بالدقائق':x.minutes,'متوسط الإصلاح':x.resolved?Number((x.repairMinutes/x.resolved).toFixed(1)):0})) },
+          { name: 'سجل الصيانة', rows: periodMaintenanceRecords.map(x=>({'التاريخ':x.reportedAt,'الماكينة':x.machineNumber,'النوع':x.recordType,'التصنيف':x.category,'الحالة':x.status,'الوصف':x.description,'الإجراء':x.actionTaken,'قطع الغيار':x.spareParts,'التوقف بالدقائق':x.downtimeMinutes})) }
+        ]
+      : tab === 'daily'
+      ? [
+          { name: 'ملخص الإنتاج', rows: [{ 'إجمالي الإنتاج':periodTotals.quantity,'إجمالي البنط':periodBunt,'المساحة م²':periodTotals.squareMeters,'سجلات الإنتاج':periodTotals.entries,'الطلبيات':periodOrderTotals.count,'بنود الطلبيات':periodOrderTotals.items,'التصميمات':periodDesignCount,'كمية القص':periodCutTotals.cut,'الهالك':periodCutTotals.waste }] },
+          { name: 'الإنتاج اليومي', rows: periodRows.map(x=>({'التاريخ':x.date,'السجلات':x.entriesCount,'الإنتاج':x.totalQuantity,'البنط':x.totalBunt,'المساحة م²':x.totalSquareMeters})) }
+        ]
+      : tab === 'orders'
+      ? [
+          { name: 'مقارنة بنود الطلبيات', rows: filteredOrderItemPerformance.map(x=>({'العميل':x.customerName,'الطلبية':x.orderNumber,'التصميم':x.designCode||x.productName,'اللون':x.colors,'المقاس':x.size,'الكمية المطلوبة':x.orderedQuantity,'المساحة المطلوبة':x.targetSquareMeters,'البنط المنتج':x.actualBunt,'المساحة المنتجة':x.actualSquareMeters,'المتبقي':x.remainingSquareMeters,'الإنجاز %':x.completionPercent})) },
+          { name: 'إنتاج غير مربوط', rows: unlinkedProductionInPeriod.map(x=>({'السجل':x.entryNumber,'التاريخ':x.productionDate,'الماكينة':x.machineNumber,'البنط':x.quantityProduced,'سبب عدم الربط':x.reason})) }
+        ]
+      : tab === 'inventory'
+      ? [
+          { name: 'حركة المخزون اليومية', rows: periodInventory.map(x=>({'التاريخ':x.date,'عدد الحركات':x.transactionsCount,'الوارد':x.inboundQuantity,'المنصرف':x.outboundQuantity,'المرتجع':x.returnQuantity,'المعكوس':x.reversalQuantity})) },
+          { name: 'أرصدة الخامات', rows: (data?.materialBalances||[]).map(x=>({'الكود':x.sku,'الخامة':x.nameAr,'التصنيف':x.category,'الرصيد':x.currentStock,'حد الأمان':x.minStockLevel,'الوحدة':x.unit,'الحالة':x.isLowStock?'منخفض':'طبيعي'})) }
+        ]
+      : tab === 'purchases'
+      ? [
+          { name: 'المشتريات اليومية', rows: periodPurchases.map(x=>({'التاريخ':x.date,'الأوامر':x.ordersCount,'القيمة':x.totalAmount,'المطلوب':x.quantityOrdered,'المستلم':x.quantityReceived,'المفتوح':x.pendingOrdersCount})) },
+          { name: 'الموردون', rows: (data?.purchaseSupplierSummary||[]).map(x=>({'المورد':x.supplierName,'الأوامر':x.ordersCount,'القيمة':x.totalAmount,'المفتوح':x.pendingOrdersCount})) }
+        ]
+      : tab === 'hr'
+      ? [
+          { name: 'الحضور اليومي', rows: periodHr.map(x=>({'التاريخ':x.date,'السجلات':x.recordsCount,'حضور':x.presentCount,'غياب':x.absentCount,'تأخير':x.lateCount,'إجازات':x.leaveCount,'ساعات العمل':x.regularHours,'إضافي':x.overtimeHours})) },
+          { name: 'حالة الموظفين', rows: (data?.employeeStatusSummary||[]).map(x=>({'الفئة':x.roleType,'نشط':x.activeCount,'غير نشط':x.inactiveCount})) }
+        ]
+      : [{ name: 'البيانات', rows: [] }];
+    const titles: Record<string,string> = { workers:'تقرير أداء العاملين',machines:'تقرير أداء الماكينات',downtime:'تقرير التوقفات',maintenance:'تقرير الصيانة',daily:'تقرير الإنتاج اليومي',orders:'تقرير الطلبيات والإنتاج',inventory:'تقرير المخزون',purchases:'تقرير المشتريات',hr:'تقرير الموارد البشرية' };
+    printWorkbookReport(titles[tab] || 'تقرير المصنع', periodLabel, sheets);
+  };
+
   if (loading) return <LoadingRows cols={6} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
@@ -436,7 +491,7 @@ export function ReportsImportView() {
       <PageHeader
         title="التقارير والتحليلات واستيراد Excel"
         subtitle="الكفاءة = البنط الفعلي ÷ المستهدف المحسوب لساعات العمل والإضافي؛ التوقف يُعرض منفصلًا ولا يُخصم مرتين. تشمل التقارير السجلات المعتمدة والسجلات التاريخية المستوردة حتى لو كان طاقمها غير مكتمل، وتستبعد السجلات المعكوسة والمسودات غير المستوردة."
-        action={<button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"><Download className="w-3.5 h-3.5"/>طباعة التقرير / حفظ PDF</button>}
+        action={<button type="button" onClick={printCurrentReport} className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"><Download className="w-3.5 h-3.5"/>تصدير التقرير المنسق / PDF</button>}
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
