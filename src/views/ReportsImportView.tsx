@@ -387,6 +387,7 @@ export function ReportsImportView() {
       <PageHeader
         title="التقارير والتحليلات واستيراد Excel"
         subtitle="الكفاءة = البنط الفعلي ÷ المستهدف المحسوب لساعات العمل والإضافي؛ التوقف يُعرض منفصلًا ولا يُخصم مرتين. تشمل التقارير السجلات المعتمدة والسجلات التاريخية المستوردة حتى لو كان طاقمها غير مكتمل، وتستبعد السجلات المعكوسة والمسودات غير المستوردة."
+        action={<button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"><Download className="w-3.5 h-3.5"/>طباعة التقرير / حفظ PDF</button>}
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
