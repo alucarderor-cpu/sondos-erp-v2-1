@@ -3443,18 +3443,82 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     }
 
     const designMap = new Map(allDesigns.map((design) => [design.id, design]));
+    const orderItemsByOrder = new Map<number, typeof allOrderItems>();
+    for (const orderItem of allOrderItems) {
+      const list = orderItemsByOrder.get(orderItem.orderId) ?? [];
+      list.push(orderItem);
+      orderItemsByOrder.set(orderItem.orderId, list);
+    }
+    const orderDesignLinksByItem = new Map<number, typeof allOrderDesigns>();
+    const orderDesignLinksByOrder = new Map<number, typeof allOrderDesigns>();
+    for (const link of allOrderDesigns) {
+      if (link.orderItemId) {
+        const list = orderDesignLinksByItem.get(link.orderItemId) ?? [];
+        list.push(link);
+        orderDesignLinksByItem.set(link.orderItemId, list);
+      } else {
+        const list = orderDesignLinksByOrder.get(link.orderId) ?? [];
+        list.push(link);
+        orderDesignLinksByOrder.set(link.orderId, list);
+      }
+    }
+    const storiesByOrderItem = new Map<number, typeof allStories>();
+    const storiesByOrder = new Map<number, typeof allStories>();
+    for (const story of allStories) {
+      if (story.orderItemId) {
+        const list = storiesByOrderItem.get(story.orderItemId) ?? [];
+        list.push(story);
+        storiesByOrderItem.set(story.orderItemId, list);
+      } else if (story.orderId) {
+        const list = storiesByOrder.get(story.orderId) ?? [];
+        list.push(story);
+        storiesByOrder.set(story.orderId, list);
+      }
+    }
+    const productionByOrderItem = new Map<number, typeof activeProd>();
+    const productionByStoryMachine = new Map<string, typeof activeProd>();
+    for (const entry of activeProd) {
+      if (entry.orderItemId) {
+        const list = productionByOrderItem.get(entry.orderItemId) ?? [];
+        list.push(entry);
+        productionByOrderItem.set(entry.orderItemId, list);
+      }
+      if (entry.storyFileName) {
+        const key = entry.machineId + '|' + entry.storyFileName.trim().toLocaleLowerCase();
+        const list = productionByStoryMachine.get(key) ?? [];
+        list.push(entry);
+        productionByStoryMachine.set(key, list);
+      }
+    }
     const orderItemPerformance = allOrderItems.map((item) => {
       const order = orderMap.get(item.orderId);
-      const link = allOrderDesigns.find((row) => row.orderItemId === item.id) || allOrderDesigns.find((row) => row.orderId === item.orderId && !row.orderItemId);
-      const design = link ? designMap.get(link.designId) : undefined;
-      const linkedStoryRows = allStories.filter((story) => story.orderItemId === item.id);
-      const linkedStoryNames = new Set(linkedStoryRows.map((story) => story.fileName));
-      const productionRows = activeProd.filter((entry) => entry.orderItemId === item.id || (!entry.orderItemId && Boolean(entry.storyFileName) && linkedStoryNames.has(entry.storyFileName)));
+      const itemDesignLinks = orderDesignLinksByItem.get(item.id) ?? [];
+      const orderLevelDesignLinks = orderDesignLinksByOrder.get(item.orderId) ?? [];
+      const effectiveDesignLinks = itemDesignLinks.length ? itemDesignLinks : orderLevelDesignLinks;
+      const design = effectiveDesignLinks.map((link) => designMap.get(link.designId)).find(Boolean);
+      const directStoryRows = storiesByOrderItem.get(item.id) ?? [];
+      const orderStoriesForDesign = (storiesByOrder.get(item.orderId) ?? []).filter((story) => {
+        if (story.designId) return effectiveDesignLinks.some((link) => link.designId === story.designId);
+        // An order-level story without a design can only be attributed safely when the order has one item.
+        return (orderItemsByOrder.get(item.orderId) ?? []).length === 1;
+      });
+      const linkedStoryRows = [...directStoryRows, ...orderStoriesForDesign];
+      const linkedStoryKeys = new Set(linkedStoryRows.map((story) => story.machineId + '|' + story.fileName.trim().toLocaleLowerCase()));
+      const directProductionRows = productionByOrderItem.get(item.id) ?? [];
+      const storyProductionRows = linkedStoryRows.flatMap((story) => productionByStoryMachine.get(story.machineId + '|' + story.fileName.trim().toLocaleLowerCase()) ?? []);
+      const productionRowsById = new Map<number, typeof activeProd[number]>();
+      for (const entry of [...directProductionRows, ...storyProductionRows]) {
+        // Never attribute an explicitly linked production entry to a different order or item.
+        if (entry.orderItemId && entry.orderItemId !== item.id) continue;
+        if (entry.orderId && entry.orderId !== item.orderId) continue;
+        if (!entry.orderItemId && entry.storyFileName && !linkedStoryKeys.has(entry.machineId + '|' + entry.storyFileName.trim().toLocaleLowerCase())) continue;
+        productionRowsById.set(entry.id, entry);
+      }
+      const productionRows = Array.from(productionRowsById.values());
       const actualBunt = productionRows.reduce((sum, entry) => sum + Number(entry.quantityProduced || 0), 0);
       const actualSquareMeters = productionRows.reduce((sum, entry) => sum + Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0), 0);
       const targetSquareMeters = (Number(item.widthCm || 0) * Number(item.lengthCm || 0) / 10000) * Number(item.orderedQty || 0);
-      const storyNames = [...new Set(productionRows.map((entry) => entry.storyFileName).filter(Boolean))];
-      const storyDesignCodes = [...new Set(allStories.filter((story) => storyNames.includes(story.fileName)).map((story) => story.designCode).filter(Boolean))];
+      const storyDesignCodes = [...new Set(linkedStoryRows.map((story) => story.designCode).filter(Boolean))];
       return {
         orderId: item.orderId,
         orderNumber: order?.orderNumber ?? '',
@@ -3475,7 +3539,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         actualSquareMeters: Number(actualSquareMeters.toFixed(2)),
         remainingSquareMeters: Number((targetSquareMeters - actualSquareMeters).toFixed(2)),
         completionPercent: targetSquareMeters > 0 ? Number((actualSquareMeters / targetSquareMeters * 100).toFixed(1)) : 0,
-        storyLinked: storyNames.length > 0,
+        storyLinked: linkedStoryRows.length > 0,
       };
     });
 
