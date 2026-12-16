@@ -3663,6 +3663,25 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       shiftDaily.set(key, current);
     }
 
+    const downtimeEntries = activeProd
+      .filter((entry) => Number(entry.downtimeMinutes || 0) > 0)
+      .map((entry) => ({
+        id: entry.id,
+        entryNumber: entry.entryNumber,
+        date: entry.productionDate,
+        machineId: entry.machineId,
+        machineNumber: machineMap.get(entry.machineId)?.machineNumber ?? String(entry.machineId),
+        shiftId: entry.shiftId,
+        shiftName: shiftMap.get(entry.shiftId)?.nameAr ?? '',
+        reasonId: entry.downtimeReasonId ?? null,
+        reasonName: entry.downtimeReasonId ? reasonMap.get(entry.downtimeReasonId)?.nameAr ?? 'سبب غير معروف' : 'غير محدد',
+        reasonCategory: entry.downtimeReasonId ? reasonMap.get(entry.downtimeReasonId)?.category ?? 'غير مصنف' : 'غير مصنف',
+        minutes: Number(entry.downtimeMinutes || 0),
+        productionQuantity: Number(entry.quantityProduced || 0),
+        notes: String(entry.notes || ''),
+      }))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+
     const downtimeDaily = new Map<string, { date: string; reasonName: string; minutes: number; occurrences: number }>();
     for (const entry of activeProd.filter((row) => Number(row.downtimeMinutes || 0) > 0)) {
       const reasonName = entry.downtimeReasonId ? reasonMap.get(entry.downtimeReasonId)?.nameAr ?? 'سبب غير محدد' : 'غير محدد';
@@ -3787,6 +3806,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       machineDailySummary: Array.from(machineDaily.values()),
       shiftDailySummary: Array.from(shiftDaily.values()),
       downtimeDailySummary: Array.from(downtimeDaily.values()),
+      downtimeEntries,
       downtimeBreakdown: Array.from(downtimeAgg.values()),
       dailySummary: Array.from(dailyAgg.values()).sort((a, b) => b.date.localeCompare(a.date)),
       orderDailySummary: Array.from(orderDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
