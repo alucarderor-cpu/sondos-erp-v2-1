@@ -151,12 +151,19 @@ export function DesignsView() {
           </label>
           <label className="space-y-1 md:col-span-3">مسنن الرسم<input value={drawingGear} onChange={e=>setDrawingGear(e.target.value)} placeholder="أدخل مسنن الرسم" className="w-full border rounded-md bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 px-3 py-2" /></label>
         </div>
-        <label className="block text-xs space-y-1">
-          {editing ? 'استبدال ملف التصميم (اختياري)' : 'ملف التصميم'}
-          <input type="file" required={!editing} accept=".jpg,.jpeg,.bmp,image/jpeg,image/bmp,image/x-ms-bmp,image/png,image/webp,image/gif,application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} className="block w-full text-xs" />
+        <div
+          onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
+          onDrop={e => { e.preventDefault(); const dropped = e.dataTransfer.files?.[0]; if (dropped) setFile(dropped); }}
+          className="rounded-xl border-2 border-dashed border-teal-300 dark:border-teal-800 bg-teal-50/50 dark:bg-teal-950/20 p-4 text-xs space-y-2"
+        >
+          <label className="block space-y-2 cursor-pointer">
+            <span className="font-semibold text-teal-800 dark:text-teal-300">{editing ? 'استبدال ملف التصميم (اختياري)' : 'ملف التصميم — اسحب الملف وأفلته هنا أو اضغط للاختيار'}</span>
+            <input type="file" required={!editing} accept=".jpg,.jpeg,.bmp,image/jpeg,image/bmp,image/x-ms-bmp,image/png,image/webp,image/gif,application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} className="block w-full text-xs" />
+          </label>
           <span className="text-[11px] text-slate-500">الأنواع المدعومة: JPG وJPEG وBMP وPNG وWEBP وGIF وPDF — الحد الأقصى 10 ميجابايت</span>
+          {file && <span className="block text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">الملف المحدد: {file.name} · {(file.size / 1024 / 1024).toFixed(2)} ميجابايت</span>}
           {editing?.fileName && !file && <span className="block text-[11px] text-slate-500">الملف الحالي: {editing.fileName}</span>}
-        </label>
+        </div>
         <div className="flex gap-2">
           <button disabled={saving} className="inline-flex items-center gap-2 px-4 py-2 bg-teal-700 text-white rounded-md text-xs disabled:opacity-50"><Upload className="w-3.5 h-3.5" />{saving ? 'جارٍ الحفظ...' : 'حفظ التصميم'}</button>
           <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 border rounded-md text-xs">إلغاء</button>
