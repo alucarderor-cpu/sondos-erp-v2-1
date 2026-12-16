@@ -41,6 +41,7 @@ export function DesignsView() {
   const [sizeOptions, setSizeOptions] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const load = async () => {
     try {
@@ -67,6 +68,22 @@ export function DesignsView() {
   };
 
   useEffect(() => { load(); }, []);
+
+  const acceptDesignFile = (candidate?: File) => {
+    if (!candidate) return;
+    const extension = candidate.name.split('.').pop()?.toLowerCase() || '';
+    const allowed = ['jpg', 'jpeg', 'bmp', 'png', 'webp', 'gif', 'pdf'];
+    if (!allowed.includes(extension)) {
+      setError('نوع الملف غير مدعوم. اختر JPG أو JPEG أو BMP أو PNG أو WEBP أو GIF أو PDF.');
+      return;
+    }
+    if (candidate.size > 10 * 1024 * 1024) {
+      setError('حجم الملف يجب ألا يتجاوز 10 ميجابايت.');
+      return;
+    }
+    setError(null);
+    setFile(candidate);
+  };
 
   const openCreate = () => {
     setEditing(null); setDesignCode(''); setNameAr(''); setDescription(''); setColors(''); setDrawingGear(''); setLinkedCustomerId(''); setSizeOptions(''); setFile(null); setShowForm(true);
@@ -152,13 +169,15 @@ export function DesignsView() {
           <label className="space-y-1 md:col-span-3">مسنن الرسم<input value={drawingGear} onChange={e=>setDrawingGear(e.target.value)} placeholder="أدخل مسنن الرسم" className="w-full border rounded-md bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 px-3 py-2" /></label>
         </div>
         <div
-          onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
-          onDrop={e => { e.preventDefault(); const dropped = e.dataTransfer.files?.[0]; if (dropped) setFile(dropped); }}
-          className="rounded-xl border-2 border-dashed border-teal-300 dark:border-teal-800 bg-teal-50/50 dark:bg-teal-950/20 p-4 text-xs space-y-2"
+          onDragEnter={e => { e.preventDefault(); setIsDraggingFile(true); }}
+          onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setIsDraggingFile(true); }}
+          onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDraggingFile(false); }}
+          onDrop={e => { e.preventDefault(); setIsDraggingFile(false); acceptDesignFile(e.dataTransfer.files?.[0]); }}
+          className={'rounded-xl border-2 border-dashed p-4 text-xs space-y-2 transition-colors ' + (isDraggingFile ? 'border-teal-600 bg-teal-100 dark:bg-teal-900/40' : 'border-teal-300 dark:border-teal-800 bg-teal-50/50 dark:bg-teal-950/20')}
         >
           <label className="block space-y-2 cursor-pointer">
             <span className="font-semibold text-teal-800 dark:text-teal-300">{editing ? 'استبدال ملف التصميم (اختياري)' : 'ملف التصميم — اسحب الملف وأفلته هنا أو اضغط للاختيار'}</span>
-            <input type="file" required={!editing} accept=".jpg,.jpeg,.bmp,image/jpeg,image/bmp,image/x-ms-bmp,image/png,image/webp,image/gif,application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} className="block w-full text-xs" />
+            <input type="file" required={!editing} accept=".jpg,.jpeg,.bmp,image/jpeg,image/bmp,image/x-ms-bmp,image/png,image/webp,image/gif,application/pdf" onChange={e => acceptDesignFile(e.target.files?.[0])} className="block w-full text-xs" />
           </label>
           <span className="text-[11px] text-slate-500">الأنواع المدعومة: JPG وJPEG وBMP وPNG وWEBP وGIF وPDF — الحد الأقصى 10 ميجابايت</span>
           {file && <span className="block text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">الملف المحدد: {file.name} · {(file.size / 1024 / 1024).toFixed(2)} ميجابايت</span>}
