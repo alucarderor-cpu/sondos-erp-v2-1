@@ -3491,7 +3491,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       db.select().from(rawMaterials),
       db.select().from(attendanceRecords),
       db.select().from(machineMaintenanceRecords).orderBy(desc(machineMaintenanceRecords.reportedAt)),
-      db.select().from(machineMaintenanceSchedules),
+      db.select().from(machineMaintenanceSchedules).catch((error) => { console.warn('Preventive maintenance schedules are unavailable; continuing reports without schedule KPIs:', error); return []; }),
     ]);
 
     // Only approved production contributes to actual performance. Preserve imported historical rows, including rows without a full crew, but never include reversed entries.
