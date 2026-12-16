@@ -110,6 +110,28 @@ export const machines = pgTable('machines', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const machineMaintenanceRecords = pgTable('machine_maintenance_records', {
+  id: serial('id').primaryKey(),
+  machineId: integer('machine_id').references(() => machines.id).notNull(),
+  recordType: text('record_type').notNull().default('breakdown'), // breakdown | preventive | inspection
+  category: text('category').notNull().default('mechanical'), // mechanical | electrical | operational | other
+  status: text('status').notNull().default('open'), // open | in_progress | resolved | cancelled
+  reportedAt: timestamp('reported_at').notNull().defaultNow(),
+  startedAt: timestamp('started_at'),
+  completedAt: timestamp('completed_at'),
+  technicianEmployeeId: integer('technician_employee_id').references(() => employees.id),
+  description: text('description').notNull(),
+  actionTaken: text('action_taken').notNull().default(''),
+  spareParts: text('spare_parts').notNull().default(''),
+  downtimeMinutes: integer('downtime_minutes').notNull().default(0),
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+}, (table) => ({
+  machineReportedIdx: index('machine_maintenance_records_machine_reported_idx').on(table.machineId, table.reportedAt),
+  statusIdx: index('machine_maintenance_records_status_idx').on(table.status),
+}));
+
 export const downtimeReasons = pgTable('downtime_reasons', {
   id: serial('id').primaryKey(),
   code: text('code').notNull().unique(),
