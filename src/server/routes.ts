@@ -3363,7 +3363,7 @@ apiRouter.post('/purchases/orders/:id/receive', requireAuth, requirePermission('
 // 11. Reports & Analytics + Excel Import
 apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBatches, allOrders, allCustomers, allOrderItems, allDesigns, allOrderDesigns, allStories, allCutting, allHolidays, allInventoryTransactions, allPurchaseOrders, allPurchaseOrderItems, allSuppliers, allRawMaterials, allAttendanceRecords] = await Promise.all([
+    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBatches, allOrders, allCustomers, allOrderItems, allDesigns, allOrderDesigns, allStories, allCutting, allHolidays, allInventoryTransactions, allPurchaseOrders, allPurchaseOrderItems, allSuppliers, allRawMaterials, allAttendanceRecords, allMaintenanceRecords] = await Promise.all([
       db.select().from(productionEntries),
       db.select().from(productionParticipants),
       db.select().from(employees),
@@ -3385,6 +3385,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       db.select().from(suppliers),
       db.select().from(rawMaterials),
       db.select().from(attendanceRecords),
+      db.select().from(machineMaintenanceRecords).orderBy(desc(machineMaintenanceRecords.reportedAt)),
     ]);
 
     // Only approved production contributes to actual performance. Preserve imported historical rows, including rows without a full crew, but never include reversed entries.
@@ -3393,6 +3394,49 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     const empMap = new Map(allEmps.map((e) => [e.id, e]));
     const reasonMap = new Map(allReasons.map((r) => [r.id, r]));
     const machineMap = new Map(allMachines.map((machine) => [machine.id, machine]));
+    const maintenanceMachineMap = new Map(allMachines.map((machine) => [machine.id, machine]));
+    const maintenanceBreakdowns = allMaintenanceRecords.filter((record) => record.recordType === 'breakdown' && record.status !== 'cancelled');
+    const maintenanceResolved = maintenanceBreakdowns.filter((record) => record.status === 'resolved' && record.completedAt);
+    const maintenanceOpen = maintenanceBreakdowns.filter((record) => record.status === 'open' || record.status === 'in_progress');
+    const maintenanceOverdue = maintenanceOpen.filter((record) => Date.now() - new Date(record.reportedAt).getTime() > 24 * 60 * 60 * 1000);
+    const maintenanceMttrMinutes = maintenanceResolved.length
+      ? maintenanceResolved.reduce((sum, record) => sum + Math.max(0, (new Date(record.completedAt!).getTime() - new Date(record.reportedAt).getTime()) / 60000), 0) / maintenanceResolved.length
+      : 0;
+    const maintenanceMachineSummary = allMachines.map((machine) => {
+      const rows = maintenanceBreakdowns.filter((record) => record.machineId === machine.id);
+      const resolved = rows.filter((record) => record.status === 'resolved' && record.completedAt);
+      const elapsedRepairMinutes = resolved.reduce((sum, record) => sum + Math.max(0, (new Date(record.completedAt!).getTime() - new Date(record.reportedAt).getTime()) / 60000), 0);
+      const incidents = [...rows].sort((a, b) => new Date(a.reportedAt).getTime() - new Date(b.reportedAt).getTime());
+      const betweenIncidentOperatingHours: number[] = [];
+      for (let index = 1; index < incidents.length; index += 1) {
+        const from = incidents[index - 1].reportedAt;
+        const to = incidents[index].reportedAt;
+        const hours = activeProd.filter((entry) => entry.machineId === machine.id && new Date(entry.productionDate).getTime() >= new Date(from).setHours(0,0,0,0) && new Date(entry.productionDate).getTime() <= new Date(to).getTime())
+          .reduce((sum, entry) => sum + Number(entry.operatingHours || 0), 0);
+        if (hours > 0) betweenIncidentOperatingHours.push(hours);
+      }
+      return {
+        machineId: machine.id, machineNumber: machine.machineNumber, breakdownCount: rows.length,
+        openCount: rows.filter((record) => record.status === 'open' || record.status === 'in_progress').length,
+        resolvedCount: resolved.length,
+        downtimeMinutes: rows.reduce((sum, record) => sum + Number(record.downtimeMinutes || 0), 0),
+        averageRepairMinutes: resolved.length ? Number((elapsedRepairMinutes / resolved.length).toFixed(1)) : 0,
+        averageOperatingHoursBetweenBreakdowns: betweenIncidentOperatingHours.length ? Number((betweenIncidentOperatingHours.reduce((sum, value) => sum + value, 0) / betweenIncidentOperatingHours.length).toFixed(1)) : null,
+      };
+    });
+    const maintenanceCategorySummary = Array.from(maintenanceBreakdowns.reduce((map, record) => {
+      const category = record.category || 'other';
+      const current = map.get(category) || { category, count: 0, downtimeMinutes: 0 };
+      current.count += 1; current.downtimeMinutes += Number(record.downtimeMinutes || 0); map.set(category, current); return map;
+    }, new Map<string, { category: string; count: number; downtimeMinutes: number }>()).values()).sort((a, b) => b.count - a.count);
+    const maintenanceReportRecords = allMaintenanceRecords.map((record) => ({
+      id: record.id, machineId: record.machineId, machineNumber: maintenanceMachineMap.get(record.machineId)?.machineNumber ?? String(record.machineId),
+      recordType: record.recordType, category: record.category, status: record.status, reportedAt: record.reportedAt,
+      startedAt: record.startedAt, completedAt: record.completedAt, description: record.description,
+      actionTaken: record.actionTaken, spareParts: record.spareParts, downtimeMinutes: Number(record.downtimeMinutes || 0),
+      repairElapsedMinutes: record.completedAt ? Math.max(0, Number(((new Date(record.completedAt).getTime() - new Date(record.reportedAt).getTime()) / 60000).toFixed(1))) : null,
+    }));
+
     const shiftMap = new Map(allShifts.map((shift) => [shift.id, shift]));
     const getEntryTargetRate = (entry: typeof activeProd[number]) => {
       const configuredMachineRate = Number(machineMap.get(entry.machineId)?.targetBuntPerHour || 0);
@@ -3917,6 +3961,17 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       buntDailySummary: Array.from(buntDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
       holidayDates: allHolidays.filter((holiday) => holiday.isActive).map((holiday) => holiday.holidayDate),
       importBatches: allBatches,
+      maintenanceReport: {
+        totalBreakdowns: maintenanceBreakdowns.length,
+        openBreakdowns: maintenanceOpen.length,
+        overdueBreakdowns: maintenanceOverdue.length,
+        resolvedBreakdowns: maintenanceResolved.length,
+        totalRecordedDowntimeMinutes: maintenanceBreakdowns.reduce((sum, record) => sum + Number(record.downtimeMinutes || 0), 0),
+        averageRepairMinutes: Number(maintenanceMttrMinutes.toFixed(1)),
+        machineSummary: maintenanceMachineSummary,
+        categorySummary: maintenanceCategorySummary,
+        records: maintenanceReportRecords,
+      },
     });
   } catch (error) {
     console.error('Reports error:', error);
