@@ -3490,6 +3490,8 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         productionByStoryMachine.set(key, list);
       }
     }
+    const machineNumberById = new Map(allMachines.map((machine) => [machine.id, machine.machineNumber]));
+    const shiftNameById = new Map(allShifts.map((shift) => [shift.id, shift.nameAr]));
     const orderItemPerformance = allOrderItems.map((item) => {
       const order = orderMap.get(item.orderId);
       const itemDesignLinks = orderDesignLinksByItem.get(item.id) ?? [];
@@ -3540,6 +3542,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         remainingSquareMeters: Number((targetSquareMeters - actualSquareMeters).toFixed(2)),
         completionPercent: targetSquareMeters > 0 ? Number((actualSquareMeters / targetSquareMeters * 100).toFixed(1)) : 0,
         storyLinked: linkedStoryRows.length > 0,
+        productionEntries: productionRows.map((entry) => ({ id: entry.id, entryNumber: entry.entryNumber, productionDate: entry.productionDate, machineNumber: machineNumberById.get(entry.machineId) ?? String(entry.machineId), shiftName: shiftNameById.get(entry.shiftId) ?? '', quantityProduced: Number(entry.quantityProduced || 0), storyFileName: entry.storyFileName || '', status: entry.status })),
       };
     });
 
