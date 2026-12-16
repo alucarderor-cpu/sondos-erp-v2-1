@@ -44,6 +44,7 @@ interface ReportsPayload {
   employeeStatusSummary: Array<{ roleType: string; activeCount: number; inactiveCount: number }>;
   holidayDates: string[];
   downtimeBreakdown: Array<{ reasonName: string; minutes: number; occurrences: number }>;
+  downtimeEntries: Array<{ id: number; entryNumber: string; date: string; machineId: number; machineNumber: string; shiftId: number; shiftName: string; reasonId: number | null; reasonName: string; reasonCategory: string; minutes: number; productionQuantity: number; notes: string }>;
   dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; totalBunt: number; totalSquareMeters: number }>;
   importBatches: Array<{
     id: number;
@@ -77,7 +78,7 @@ export function ReportsImportView() {
   const [data, setData] = useState<ReportsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'workers' | 'machines' | 'daily' | 'orders' | 'inventory' | 'purchases' | 'hr' | 'import'>('workers');
+  const [tab, setTab] = useState<'workers' | 'machines' | 'downtime' | 'daily' | 'orders' | 'inventory' | 'purchases' | 'hr' | 'import'>('workers');
 
   const [selectedBatchId, setSelectedBatchId] = useState<number | null>(null);
   const [batchRows, setBatchRows] = useState<ImportRowItem[]>([]);
@@ -369,6 +370,21 @@ export function ReportsImportView() {
     ],
     'production-' + reportPeriod + '-' + reportDate
   );
+  const periodDowntimeEntries = (data?.downtimeEntries || []).filter((row) => inPeriod(row.date));
+  const downtimeTotalMinutes = periodDowntimeEntries.reduce((sum, row) => sum + row.minutes, 0);
+  const downtimeMachineSummary = Array.from(periodDowntimeEntries.reduce((map, row) => {
+    const current = map.get(row.machineNumber) || { machineNumber: row.machineNumber, minutes: 0, occurrences: 0 };
+    current.minutes += row.minutes; current.occurrences += 1; map.set(row.machineNumber, current); return map;
+  }, new Map<string, { machineNumber: string; minutes: number; occurrences: number }>()).values()).sort((a, b) => b.minutes - a.minutes);
+  const exportDowntimeWorkbook = () => downloadWorkbook(
+    'تقرير الأعطال والتوقفات', 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to,
+    [
+      { name: 'ملخص الماكينات', rows: downtimeMachineSummary.map(row => ({ 'الماكينة': row.machineNumber, 'عدد مرات التوقف': row.occurrences, 'إجمالي التوقف بالدقائق': row.minutes, 'إجمالي التوقف بالساعات': Number((row.minutes / 60).toFixed(2)) })) },
+      { name: 'سجل الأعطال', rows: periodDowntimeEntries.map(row => ({ 'التاريخ': row.date, 'رقم السجل': row.entryNumber, 'الماكينة': row.machineNumber, 'الوردية': row.shiftName, 'سبب العطل': row.reasonName, 'التصنيف': row.reasonCategory, 'مدة التوقف بالدقائق': row.minutes, 'الإنتاج المسجل (بنط)': row.productionQuantity, 'ملاحظات': row.notes })) },
+      { name: 'الأسباب', rows: (data?.downtimeBreakdown || []).map(row => ({ 'سبب التوقف': row.reasonName, 'عدد مرات التوقف': row.occurrences, 'إجمالي الدقائق': row.minutes })).filter(row => Number(row['إجمالي الدقائق']) > 0) }
+    ],
+    'downtime-' + reportPeriod + '-' + reportDate
+  );
   const exportMachineWorkbook = () => downloadWorkbook(
     'تقرير أداء الماكينات', 'الفترة: ' + periodBounds.from + ' إلى ' + periodBounds.to,
     [
@@ -396,6 +412,7 @@ export function ReportsImportView() {
         {[
           { k: 'workers', label: 'كفاءة الأفراد' },
           { k: 'machines', label: 'الماكينات والورديات والتوقف' },
+          { k: 'downtime', label: 'تقارير الأعطال والتوقفات' },
           { k: 'daily', label: 'تقارير الإنتاج والطلبيات والقص' },
           { k: 'orders', label: 'مقارنة الطلبية بالإنتاج' },
           { k: 'inventory', label: 'المخزون والخامات' },
@@ -460,6 +477,29 @@ export function ReportsImportView() {
             <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">العامل</th><th className="p-3">الفئة</th><th className="p-3">كفاءة الفترة الحالية</th><th className="p-3">كفاءة الفترة السابقة</th><th className="p-3">التغير</th></tr></thead><tbody className="divide-y">{decliningWorkers.map(worker=><tr key={worker.employeeId}><td className="p-3 font-semibold">{worker.fullName}</td><td className="p-3">{worker.roleType==='weaver'?'نساج':'مساعد'}</td><td className="p-3 font-mono">{worker.efficiency}%</td><td className="p-3 font-mono">{worker.previousEfficiency}%</td><td className="p-3 font-mono font-bold text-red-700 dark:text-red-400">{worker.change}%</td></tr>)}{decliningWorkers.length===0&&<tr><td colSpan={5} className="p-5 text-center text-slate-500">لا توجد حالات انخفاض قابلة للمقارنة في الفترتين المحددتين.</td></tr>}</tbody></table></div>
           </section>
         </div>
+      )}
+
+      {tab === 'downtime' && (
+        <section className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4"><p className="text-xs text-slate-500">إجمالي وقت التوقف</p><strong className="text-2xl font-bold">{(downtimeTotalMinutes / 60).toFixed(1)} ساعة</strong><p className="text-xs text-slate-500 mt-1">{downtimeTotalMinutes.toLocaleString('en-US')} دقيقة</p></div>
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4"><p className="text-xs text-slate-500">عدد مرات التوقف المسجلة</p><strong className="text-2xl font-bold">{periodDowntimeEntries.length}</strong></div>
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4"><p className="text-xs text-slate-500">الماكينات المتأثرة</p><strong className="text-2xl font-bold">{downtimeMachineSummary.length}</strong></div>
+          </div>
+          <div className="flex justify-end"><button type="button" onClick={exportDowntimeWorkbook} className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"><Download className="h-4 w-4"/>تصدير تقرير الأعطال Excel</button></div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800"><h3 className="text-sm font-semibold">تحليل التوقف حسب الماكينة</h3><p className="text-xs text-slate-500 mt-1">ترتيب تنازلي حسب إجمالي وقت التوقف خلال الفترة المحددة.</p></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[520px] text-right text-xs"><thead><tr className="text-slate-500 border-b dark:border-slate-800"><th className="p-3">الماكينة</th><th className="p-3">مرات التوقف</th><th className="p-3">الدقائق</th><th className="p-3">الساعات</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{downtimeMachineSummary.map(row=><tr key={row.machineNumber}><td className="p-3 font-semibold">{row.machineNumber}</td><td className="p-3">{row.occurrences}</td><td className="p-3">{row.minutes.toLocaleString('en-US')}</td><td className="p-3 font-semibold">{(row.minutes/60).toFixed(2)}</td></tr>)}{!downtimeMachineSummary.length&&<tr><td colSpan={4} className="p-6 text-center text-slate-500">لا توجد توقفات مسجلة في الفترة المحددة.</td></tr>}</tbody></table></div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800"><h3 className="text-sm font-semibold">سجل الأعطال والتوقفات التفصيلي</h3><p className="text-xs text-slate-500 mt-1">المصدر: سجلات الإنتاج التي تحتوي على مدة توقف مسجلة؛ لا يتم إنشاء أعطال افتراضية.</p></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-right text-xs"><thead><tr className="text-slate-500 border-b dark:border-slate-800"><th className="p-3">التاريخ</th><th className="p-3">رقم السجل</th><th className="p-3">الماكينة</th><th className="p-3">الوردية</th><th className="p-3">سبب التوقف</th><th className="p-3">التصنيف</th><th className="p-3">المدة</th><th className="p-3">الإنتاج (بنط)</th><th className="p-3">ملاحظات</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{periodDowntimeEntries.map(row=><tr key={row.id}><td className="p-3 font-mono">{row.date}</td><td className="p-3 font-mono">{row.entryNumber}</td><td className="p-3 font-semibold">{row.machineNumber}</td><td className="p-3">{row.shiftName||'—'}</td><td className="p-3">{row.reasonName}</td><td className="p-3">{row.reasonCategory}</td><td className="p-3 font-semibold">{row.minutes} دقيقة</td><td className="p-3">{row.productionQuantity.toLocaleString('en-US')}</td><td className="p-3 max-w-[260px] whitespace-normal">{row.notes||'—'}</td></tr>)}{!periodDowntimeEntries.length&&<tr><td colSpan={9} className="p-6 text-center text-slate-500">لا توجد سجلات أعطال أو توقفات في الفترة المحددة.</td></tr>}</tbody></table></div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b dark:border-slate-800"><h3 className="text-sm font-semibold">أسباب التوقف المسجلة</h3></div>
+            <div className="overflow-x-auto"><table className="w-full text-right text-xs"><thead><tr className="text-slate-500 border-b dark:border-slate-800"><th className="p-3">السبب</th><th className="p-3">مرات الحدوث</th><th className="p-3">إجمالي الدقائق</th></tr></thead><tbody className="divide-y dark:divide-slate-800">{(data?.downtimeBreakdown||[]).map((row,i)=><tr key={i}><td className="p-3">{row.reasonName}</td><td className="p-3">{row.occurrences}</td><td className="p-3">{row.minutes.toLocaleString('en-US')}</td></tr>)}</tbody></table></div>
+          </div>
+        </section>
       )}
 
       {tab === 'machines' && (
