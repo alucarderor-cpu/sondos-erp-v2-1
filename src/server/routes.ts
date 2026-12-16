@@ -3458,7 +3458,7 @@ apiRouter.post('/purchases/orders/:id/receive', requireAuth, requirePermission('
 // 11. Reports & Analytics + Excel Import
 apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBatches, allOrders, allCustomers, allOrderItems, allDesigns, allOrderDesigns, allStories, allCutting, allHolidays, allInventoryTransactions, allPurchaseOrders, allPurchaseOrderItems, allSuppliers, allRawMaterials, allAttendanceRecords, allMaintenanceRecords] = await Promise.all([
+    const [allProd, allParticipants, allEmps, allMachines, allShifts, allReasons, allBatches, allOrders, allCustomers, allOrderItems, allDesigns, allOrderDesigns, allStories, allCutting, allHolidays, allInventoryTransactions, allPurchaseOrders, allPurchaseOrderItems, allSuppliers, allRawMaterials, allAttendanceRecords, allMaintenanceRecords, allMaintenanceSchedules] = await Promise.all([
       db.select().from(productionEntries),
       db.select().from(productionParticipants),
       db.select().from(employees),
@@ -3481,6 +3481,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       db.select().from(rawMaterials),
       db.select().from(attendanceRecords),
       db.select().from(machineMaintenanceRecords).orderBy(desc(machineMaintenanceRecords.reportedAt)),
+      db.select().from(machineMaintenanceSchedules),
     ]);
 
     // Only approved production contributes to actual performance. Preserve imported historical rows, including rows without a full crew, but never include reversed entries.
@@ -4066,6 +4067,11 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         machineSummary: maintenanceMachineSummary,
         categorySummary: maintenanceCategorySummary,
         records: maintenanceReportRecords,
+        preventiveSchedules: {
+          active: allMaintenanceSchedules.filter(schedule => schedule.isActive).length,
+          overdue: allMaintenanceSchedules.filter(schedule => schedule.isActive && new Date(schedule.nextDueAt).getTime() < Date.now()).length,
+          dueWithinSevenDays: allMaintenanceSchedules.filter(schedule => schedule.isActive && new Date(schedule.nextDueAt).getTime() >= Date.now() && new Date(schedule.nextDueAt).getTime() < Date.now() + 7 * 86400000).length,
+        },
       },
     });
   } catch (error) {
