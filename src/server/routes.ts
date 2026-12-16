@@ -217,9 +217,22 @@ async function createStorySignedUpload(fileName: string, mimeType: string): Prom
     console.error('Create signed story upload failed:', response.status, detail);
     throw new Error('تعذر تجهيز رابط رفع ملف القصة');
   }
-  const data = await response.json() as { signedURL?: string };
-  if (!data.signedURL) throw new Error('لم يرجع مخزن القصات رابط رفع صالحًا');
-  const signedUrl = data.signedURL.startsWith('http') ? data.signedURL : supabaseUrl + '/storage/v1' + (data.signedURL.startsWith('/') ? '' : '/') + data.signedURL;
+  const data = await response.json() as { signedURL?: string; signedUrl?: string; url?: string; token?: string };
+  // The Storage REST API returns "url" + "token"; the JS SDK exposes this as "signedUrl".
+  // Accept all known response shapes so the raw REST call does not reject a valid upload URL.
+  const returnedUrl = data.signedURL || data.signedUrl || data.url;
+  if (!returnedUrl) {
+    console.error('Create signed story upload returned no URL:', { responseKeys: Object.keys(data || {}), hasToken: Boolean(data?.token) });
+    throw new Error('لم يرجع مخزن القصات رابط رفع صالحًا (استجابة التخزين غير مكتملة)');
+  }
+  let signedUrl = returnedUrl.startsWith('http')
+    ? returnedUrl
+    : supabaseUrl + '/storage/v1' + (returnedUrl.startsWith('/') ? '' : '/') + returnedUrl;
+  if (data.token) {
+    const parsedUrl = new URL(signedUrl);
+    if (!parsedUrl.searchParams.has('token')) parsedUrl.searchParams.set('token', data.token);
+    signedUrl = parsedUrl.toString();
+  }
   return { storagePath, signedUrl };
 }
 
