@@ -2975,22 +2975,24 @@ apiRouter.post('/inventory/finished-goods/from-cutting/:id', requireAuth, requir
 
 apiRouter.get('/inventory/finished-goods', requireAuth, requirePermission('inventory.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [lots, whs, ds, cs, txs] = await Promise.all([
+    const [lots, whs, ds, cs, allOrders, txs] = await Promise.all([
       db.select().from(finishedGoodsLots).orderBy(desc(finishedGoodsLots.id)),
       db.select().from(warehouses).orderBy(warehouses.id),
       db.select().from(designs).orderBy(designs.designCode),
       db.select().from(customers).orderBy(customers.nameAr),
+      db.select().from(orders),
       db.select().from(finishedGoodsTransactions).orderBy(desc(finishedGoodsTransactions.id)).limit(100),
     ]);
     const wh = new Map(whs.map(x => [x.id, x.nameAr]));
     const dm = new Map(ds.map(x => [Number(x.id), x]));
     const cm = new Map(cs.map(x => [x.id, x.nameAr]));
+    const om = new Map(allOrders.map(x => [x.id, x.orderNumber]));
     const lotNumbers = new Map(lots.map(x => [Number(x.id), x.lotNumber]));
     res.json({
       warehouses: whs.filter(x => x.isActive),
       designs: ds.map(x => ({ id: Number(x.id), designCode: x.designCode, nameAr: x.nameAr, linkedCustomerId: x.linkedCustomerId, colors: x.colors, sizeOptions: x.sizeOptions })),
       customers: cs.filter(x => x.isActive),
-      lots: lots.map(x => ({ ...x, designCode: x.designId ? dm.get(Number(x.designId))?.designCode || '' : '', designName: x.designId ? dm.get(Number(x.designId))?.nameAr || '' : '', customerName: x.customerId ? cm.get(x.customerId) || '' : 'غير مخصص', warehouseName: wh.get(x.warehouseId) || '' })),
+      lots: lots.map(x => ({ ...x, orderNumber: x.orderId ? om.get(x.orderId) || '' : '', designCode: x.designId ? dm.get(Number(x.designId))?.designCode || '' : '', designName: x.designId ? dm.get(Number(x.designId))?.nameAr || '' : '', customerName: x.customerId ? cm.get(x.customerId) || '' : 'غير مخصص', warehouseName: wh.get(x.warehouseId) || '' })),
       transactions: txs.map(x => ({ ...x, lotNumber: lotNumbers.get(Number(x.lotId)) || '' })),
     });
   } catch (error) { console.error(error); res.status(500).json({ error: 'تعذر جلب مخزون السجاد والرول' }); }
