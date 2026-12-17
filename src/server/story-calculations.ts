@@ -1,0 +1,46 @@
+export type StorySize = { code: string; widthCm: number; lengthCm: number | null; rollLengthM: number | null; productType: 'carpet' | 'roll'; areaPerUnitM2: number };
+
+const SIZE_DEFINITIONS: Record<string, Omit<StorySize, 'code'>> = {
+  '2x28': { widthCm: 200, lengthCm: 280, rollLengthM: null, productType: 'carpet', areaPerUnitM2: 5.6 },
+  '16x22': { widthCm: 160, lengthCm: 220, rollLengthM: null, productType: 'carpet', areaPerUnitM2: 3.52 },
+  '24x325': { widthCm: 240, lengthCm: 325, rollLengthM: null, productType: 'carpet', areaPerUnitM2: 7.8 },
+  '6x25': { widthCm: 60, lengthCm: null, rollLengthM: 25, productType: 'roll', areaPerUnitM2: 15 },
+  '8x25': { widthCm: 80, lengthCm: null, rollLengthM: 25, productType: 'roll', areaPerUnitM2: 20 },
+  '1x25': { widthCm: 100, lengthCm: null, rollLengthM: 25, productType: 'roll', areaPerUnitM2: 25 },
+  '12x25': { widthCm: 120, lengthCm: null, rollLengthM: 25, productType: 'roll', areaPerUnitM2: 30 },
+  '15x25': { widthCm: 150, lengthCm: null, rollLengthM: 25, productType: 'roll', areaPerUnitM2: 37.5 },
+  '14x25': { widthCm: 140, lengthCm: null, rollLengthM: 25, productType: 'roll', areaPerUnitM2: 35 },
+  '6x2': { widthCm: 60, lengthCm: null, rollLengthM: 20, productType: 'roll', areaPerUnitM2: 12 },
+  '8x2': { widthCm: 80, lengthCm: null, rollLengthM: 20, productType: 'roll', areaPerUnitM2: 16 },
+  '1x2': { widthCm: 100, lengthCm: null, rollLengthM: 20, productType: 'roll', areaPerUnitM2: 20 },
+  '12x2': { widthCm: 120, lengthCm: null, rollLengthM: 20, productType: 'roll', areaPerUnitM2: 24 },
+  '15x2': { widthCm: 150, lengthCm: null, rollLengthM: 20, productType: 'roll', areaPerUnitM2: 30 },
+  '14x2': { widthCm: 140, lengthCm: null, rollLengthM: 20, productType: 'roll', areaPerUnitM2: 28 },
+};
+
+const GENERAL_WEIGHTS: Record<string, number> = { '45': 1100, '44_5': 1100, '43_5': 1100, '43': 1100, '53_5': 1300, '47_5': 1200 };
+const S104_WEIGHTS: Record<string, number> = { '50_5': 1500, '57_5': 1500, '61_5': 1600, '69_5': 1800, '77_5': 2000 };
+
+export function normalizeStorySizeCode(value: string): string {
+  return String(value || '').trim().replace(',', '.').replace(/\\./g, '_').toLowerCase();
+}
+
+export function resolveStorySize(sizeCode: string): StorySize | null {
+  const normalized = normalizeStorySizeCode(sizeCode).replace(/_/g, '.').replace(/\\./g, 'x');
+  const key = Object.keys(SIZE_DEFINITIONS).find((candidate) => candidate.replace(/_/g, '.') === normalized);
+  return key ? { code: key, ...SIZE_DEFINITIONS[key]! } : null;
+}
+
+export function resolveStoryWeight(machineNumber: string, scheduleName: string): { gramsPerSquareMeter: number | null; gearCode: string } {
+  const parts = String(scheduleName || '').trim().split('_').filter(Boolean);
+  const gearCode = normalizeStorySizeCode(parts.slice(2).join('_'));
+  const weights = String(machineNumber).replace(/^s/i, '') === '104' ? S104_WEIGHTS : GENERAL_WEIGHTS;
+  const value = weights[gearCode];
+  return { gramsPerSquareMeter: Number.isFinite(value) ? value : null, gearCode };
+}
+
+export function calculateStoryMetrics(adjustedCount: number, size: StorySize, gramsPerSquareMeter: number | null) {
+  const squareMeters = Number((adjustedCount * size.areaPerUnitM2).toFixed(4));
+  const weightKg = gramsPerSquareMeter == null ? null : Number((squareMeters * gramsPerSquareMeter / 1000).toFixed(4));
+  return { adjustedCount, squareMeters, gramsPerSquareMeter, weightKg };
+}
