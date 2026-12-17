@@ -411,8 +411,8 @@ export function CuttingView() {
         const range = worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']) : { e: { r: 0, c: 0 } };
         for (let r = 0; r < Math.min(range.e.r + 1, 20); r++) {
           for (let c = 0; c < Math.min(range.e.c + 1, 12); c++) {
-            const label = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\\s+/g, ' ');
-            if (/^schedule\\s*length$/.test(label)) {
+            const label = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+            if (/^schedule\s*length$/.test(label)) {
               for (const candidate of [worksheet[XLSX.utils.encode_cell({ r, c: c + 1 })]?.v, worksheet[XLSX.utils.encode_cell({ r: r + 1, c })]?.v]) {
                 if (candidate !== undefined && candidate !== null && String(candidate).trim() !== '') {
                   const parsed = parseNumeric(candidate);
