@@ -285,6 +285,7 @@ interface StoryRecord {
   cutbar1: number;
   cutbar2: number;
   sourceRow: number;
+  scheduleLength?: number | null;
   status: string;
   createdAt: string;
   calculation?: { squareMeters?: number | null; weightValue?: number | null; weightKg?: number | null; weightKey?: string; calculationStatus?: string } | null;
@@ -310,6 +311,7 @@ interface ParsedStoryRow {
   picks: number;
   cutbar1: number;
   cutbar2: number;
+  scheduleLength: number | null;
 }
 
 export function CuttingView() {
@@ -405,6 +407,25 @@ export function CuttingView() {
         return String(worksheet['C2']?.v ?? '').trim();
       };
 
+      const readScheduleLength = (worksheet: XLSX.WorkSheet): number | null => {
+        const range = worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']) : { e: { r: 0, c: 0 } };
+        for (let r = 0; r < Math.min(range.e.r + 1, 20); r++) {
+          for (let c = 0; c < Math.min(range.e.c + 1, 12); c++) {
+            const label = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\\s+/g, ' ');
+            if (/^schedule\\s*length$/.test(label)) {
+              for (const candidate of [worksheet[XLSX.utils.encode_cell({ r, c: c + 1 })]?.v, worksheet[XLSX.utils.encode_cell({ r: r + 1, c })]?.v]) {
+                if (candidate !== undefined && candidate !== null && String(candidate).trim() !== '') {
+                  const parsed = parseNumeric(candidate);
+                  if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+                }
+              }
+              return null;
+            }
+          }
+        }
+        return null;
+      };
+
       const allRows: ParsedStoryRow[] = [];
       const schedules: string[] = [];
       const processedSheets: string[] = [];
@@ -439,6 +460,7 @@ export function CuttingView() {
         }
         const sheetSchedule = readSchedule(worksheet);
         if (sheetSchedule) schedules.push(sheetSchedule);
+        const sheetScheduleLength = readScheduleLength(worksheet);
         let sheetRows = 0;
         for (let r = headerIndex + 1; r < matrix.length; r++) {
           const cells = matrix[r] || [];
@@ -464,6 +486,7 @@ export function CuttingView() {
             picks: picksIndex >= 0 ? parseNumeric(cells[picksIndex]) : 0,
             cutbar1: cutbarValues[0] ?? 0,
             cutbar2: cutbarValues[1] ?? 0,
+            scheduleLength: sheetScheduleLength,
           };
           if (![row.count, row.cm, row.picks, row.cutbar1, row.cutbar2].every(Number.isFinite) || row.count < 0) {
             throw new Error('يوجد عدد أو قيمة غير رقمية في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1));
@@ -637,6 +660,14 @@ export function CuttingView() {
   const adjustedTotal = previewRows.reduce((sum, row) => sum + row.count * 2, 0);
   const linkedCount = (data?.stories ?? []).filter(row => row.status === 'linked').length;
   const totalStorySquareMeters = (data?.stories ?? []).reduce((sum, row) => sum + Number(row.calculation?.squareMeters || 0), 0);
+  const storyBuntTotal = (() => {
+    const bySheet = new Map<string, number>();
+    for (const row of data?.stories ?? []) {
+      const key = row.fileName + '|' + row.sheetName;
+      if (!bySheet.has(key) && row.scheduleLength != null && Number.isFinite(Number(row.scheduleLength))) bySheet.set(key, Number(row.scheduleLength));
+    }
+    return [...bySheet.values()].reduce((sum, value) => sum + value, 0);
+  })();
 
   if (loading) return <LoadingRows cols={9} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
@@ -757,6 +788,7 @@ export function CuttingView() {
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">قصات غير مربوطة</div><strong className="text-lg">{data.stories.length - linkedCount}</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي العدد بعد ×2</div><strong className="text-lg">{data.stories.reduce((sum, row) => sum + Number(row.adjustedCount || 0), 0).toLocaleString('en-US')}</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي الأمتار المربعة</div><strong className="text-lg">{totalStorySquareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م²</strong></div>
+        <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي البنط (Schedule length)</div><strong className="text-lg">{storyBuntTotal.toLocaleString('en-US', { maximumFractionDigits: 2 })}</strong></div>
       </section>
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
