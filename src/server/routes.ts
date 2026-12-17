@@ -2252,7 +2252,7 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
         const sizeCode = savedSizeCode || (sizeMatch ? sizeMatch[1] + 'x' + sizeMatch[2] : '');
         const resolvedSize = resolveStorySize(sizeCode);
         const scheduleName = String(payload?.scheduleName || ['s' + machineNumber, row.storyName, row.operatingGear ?? ''].filter(Boolean).join('_'));
-        const scheduleLength = Number.isFinite(Number(payload?.scheduleLength)) ? Number(payload.scheduleLength) : null;
+        const scheduleLength = payload?.scheduleLength == null || !Number.isFinite(Number(payload.scheduleLength)) ? null : Number(payload.scheduleLength);
         const weightInfo = resolveStoryWeight(String(machineNumber), scheduleName);
         // Recalculate on read so existing imported rows are repaired without re-importing.
         const calculation = resolvedSize
@@ -2283,7 +2283,7 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
 
 apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
   try {
-    const { fileName, mimeType, fileBase64, storagePath: uploadedStoragePath, sheetName, storyName, scheduleName, scheduleLength, machineNumber, operatingGear, orderId, rows } = req.body || {};
+    const { fileName, mimeType, fileBase64, storagePath: uploadedStoragePath, sheetName, storyName, scheduleName, machineNumber, operatingGear, orderId, rows } = req.body || {};
     if (!String(fileName || '').trim() || (!String(uploadedStoragePath || '').trim() && !String(fileBase64 || '').trim()) || !Array.isArray(rows) || rows.length === 0) {
       return res.status(400).json({ error: 'ملف القصة أو صفوفه غير مكتملة' });
     }
