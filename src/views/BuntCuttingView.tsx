@@ -668,6 +668,23 @@ export function CuttingView() {
     }
     return [...bySheet.values()].reduce((sum, value) => sum + value, 0);
   })();
+  const groupedStories = (() => {
+    const groups = new Map<string, { key: string; fileName: string; storyName: string; orderNumber: string; machineNumber: string; designCode: string; colorCode: string; colorName: string; sizeCode: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; rows: StoryRecord[] }>();
+    for (const row of filtered) {
+      const key = [row.fileName, row.designCode || row.drawingCode, row.colorCode, row.sizeCode].join('|').toLowerCase();
+      let group = groups.get(key);
+      if (!group) {
+        group = { key, fileName: row.fileName, storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, designCode: row.designCode || row.drawingCode, colorCode: row.colorCode, colorName: row.colorName, sizeCode: row.sizeCode, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), rows: [] };
+        groups.set(key, group);
+      }
+      group.sourceCount += Number(row.sourceCount || 0);
+      group.adjustedCount += Number(row.adjustedCount || 0);
+      group.squareMeters += Number(row.calculation?.squareMeters || 0);
+      if (row.calculation?.weightValue != null) group.weightValues.add(Number(row.calculation.weightValue));
+      group.rows.push(row);
+    }
+    return [...groups.values()];
+  })();
 
   if (loading) return <LoadingRows cols={9} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
@@ -798,21 +815,26 @@ export function CuttingView() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1200px] text-right text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','مسنن تشغيلي','مسنن الرسم','كود التصميم','اللون','المقاس','العدد الأصلي','العدد الفعلي ×2','الأمتار م²','قيمة الوزن بالجدول','CM','Picks','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
+            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','كود التصميم','اللون','المقاس','عدد Count','العدد الفعلي ×2','الأمتار م²','قيمة الوزن بالجدول','عدد الصفوف','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filtered.map(row => <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                <td className="p-3"><div className="font-semibold">{row.storyName}</div><div className="text-[10px] text-slate-500">{row.fileName}</div></td>
-                <td className="p-3">{row.orderNumber || <span className="text-amber-700">غير مربوطة</span>}</td>
-                <td className="p-3">{row.machineNumber}</td><td className="p-3">{row.operatingGear ?? '—'}</td><td className="p-3">{row.drawingGear ?? '—'}</td>
-                <td className="p-3 font-mono">{row.designCode || row.drawingCode}</td><td className="p-3">{row.colorName || <span className="text-amber-700">غير معرف: {row.colorCode || '—'}</span>}</td><td className="p-3 font-mono">{row.sizeCode || '—'}</td>
-                <td className="p-3">{row.sourceCount}</td><td className="p-3 font-semibold">{row.adjustedCount}</td>
-                <td className="p-3 font-mono">{row.calculation?.squareMeters != null ? row.calculation.squareMeters.toFixed(2) : 'المقاس غير معرف'}</td><td className="p-3 font-mono">{row.calculation?.weightValue != null ? row.calculation.weightValue.toLocaleString('en-US') : 'غير مسجل بالجدول'}</td>
-                <td className="p-3">{row.cmValue}</td><td className="p-3">{row.picksValue}</td>
-                <td className="p-3 flex flex-col gap-1"><button type="button" onClick={() => downloadOriginal(row)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل</button>
-                  {row.receivedInFinishedGoods ? <span className="text-emerald-700 font-semibold">تم الترحيل للمخزن</span> : hasPermission('inventory.create') && row.orderNumber && row.calculation?.weightKg != null && <button type="button" disabled={receivingStoryId === row.id} onClick={() => void receiveStoryRow(row)} className="text-xs px-2 py-1 rounded border border-teal-600 text-teal-700 disabled:opacity-50">{receivingStoryId === row.id ? 'جارٍ الترحيل...' : 'ترحيل للمخزن'}</button>}
+              {groupedStories.map(group => <tr key={group.key} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <td className="p-3"><div className="font-semibold">{group.storyName}</div><div className="text-[10px] text-slate-500">{group.fileName}</div></td>
+                <td className="p-3">{group.orderNumber || <span className="text-amber-700">غير مربوطة</span>}</td>
+                <td className="p-3">{group.machineNumber}</td>
+                <td className="p-3 font-mono">{group.designCode}</td>
+                <td className="p-3">{group.colorName || group.colorCode || '—'}</td>
+                <td className="p-3 font-mono">{group.sizeCode || '—'}</td>
+                <td className="p-3">{group.sourceCount.toLocaleString('en-US')}</td>
+                <td className="p-3 font-semibold">{group.adjustedCount.toLocaleString('en-US')}</td>
+                <td className="p-3 font-mono">{group.squareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })}</td>
+                <td className="p-3 font-mono">{group.weightValues.size === 1 ? [...group.weightValues][0].toLocaleString('en-US') : group.weightValues.size ? 'قيم متعددة' : 'غير مسجل بالجدول'}</td>
+                <td className="p-3">{group.rows.length}</td>
+                <td className="p-3 flex flex-col gap-1"><button type="button" onClick={() => downloadOriginal(group.rows[0]!)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل الملف</button>
+                  {group.rows.filter(row => !row.receivedInFinishedGoods && hasPermission('inventory.create') && row.orderNumber && row.calculation?.weightKg != null).map(row => <button key={row.id} type="button" disabled={receivingStoryId === row.id} onClick={() => void receiveStoryRow(row)} className="text-xs px-2 py-1 rounded border border-teal-600 text-teal-700 disabled:opacity-50">{receivingStoryId === row.id ? 'جارٍ الترحيل...' : 'ترحيل صف ' + row.sourceRow}</button>)}
+                  {group.rows.every(row => row.receivedInFinishedGoods) && <span className="text-emerald-700 font-semibold">تم الترحيل للمخزن</span>}
                 </td>
               </tr>)}
-              {!filtered.length && <tr><td colSpan={15} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
+              {!filtered.length && <tr><td colSpan={12} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
             </tbody>
           </table>
         </div>
