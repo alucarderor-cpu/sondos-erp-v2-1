@@ -107,19 +107,7 @@ export function BuntView() {
     <div className="space-y-6">
       <PageHeader
         title="حسابات البنط"
-        subtitle="البنط هو كمية الإنتاج نفسها. عند ربط الوردية بملف قصة، نحسب المساحة بمعامل الملف: (1000 ÷ مسنن الرسم) × 10 × 8 ÷ 100."
-        action={
-          hasPermission('bunt.create') && (
-            <button
-              type="button"
-              onClick={() => setShowAdd(!showAdd)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>حساب بنط جديد</span>
-            </button>
-          )
-        }
+        subtitle="عرض السجلات التاريخية فقط. حسابات البنط متوقفة مؤقتًا، وسيتم إعادة تصميمها لاحقًا لتعمل مع تسجيل القصات وليس تسجيل الإنتاج."
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
@@ -220,7 +208,7 @@ export function BuntView() {
                   </td>
                   <td className="py-3 px-4">
                     <div className="flex items-center gap-2">
-                      {b.status === 'draft' && hasPermission('bunt.review') && (
+                      {false && b.status === 'draft' && hasPermission('bunt.review') && (
                         <button
                           type="button"
                           onClick={() => handleAction(b.id, 'review')}
@@ -229,7 +217,7 @@ export function BuntView() {
                           مراجعة
                         </button>
                       )}
-                      {b.status === 'reviewed' && hasPermission('bunt.approve') && (
+                      {false && b.status === 'reviewed' && hasPermission('bunt.approve') && (
                         <button
                           type="button"
                           onClick={() => handleAction(b.id, 'approve')}
