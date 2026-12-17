@@ -2467,7 +2467,7 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
 apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
   try {
     const { fileName, mimeType, fileBase64, storagePath: uploadedStoragePath, sheetName, storyName, machineNumber, operatingGear, orderId, rows } = req.body || {};
-    if (!String(fileName || '').trim() || !String(fileBase64 || '').trim() || !Array.isArray(rows) || rows.length === 0) {
+    if (!String(fileName || '').trim() || (!String(uploadedStoragePath || '').trim() && !String(fileBase64 || '').trim()) || !Array.isArray(rows) || rows.length === 0) {
       return res.status(400).json({ error: 'ملف القصة أو صفوفه غير مكتملة' });
     }
     const machineRows = await db.select().from(machines).where(eq(machines.machineNumber, String(machineNumber || '')));
