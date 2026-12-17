@@ -2288,8 +2288,6 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       }
       const scheduleGearParts = scheduleParts.slice(2);
       if (scheduleGearParts.length) {
-        const scheduleGear = Number(scheduleGearParts.join('.').replace(/\.(?=\d{3}$)/, '.'));
-        const normalizedGear = Number(scheduleGearParts.join('.'));
         const parsedScheduleGear = Number(scheduleGearParts.length > 1 ? scheduleGearParts[0] + '.' + scheduleGearParts.slice(1).join('') : scheduleGearParts[0]);
         if (Number.isFinite(parsedScheduleGear) && Math.abs(parsedScheduleGear - gear) > 0.0001) {
           return res.status(400).json({ error: 'المسنن في Schedule داخل ملف الإكسيل لا يطابق المسنن في اسم الملف؛ راجع الملف قبل الاستيراد.' });
