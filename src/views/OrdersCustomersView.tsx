@@ -315,7 +315,7 @@ export function OrdersView() {
     ...[[140,200],[160,220],[200,280],[240,325],[260,360]].map(([w,h])=>({key:'carpet:'+w+'x'+h,label:w+'×'+h,type:'سجاد' as const,widthCm:w,lengthCm:h}))
   ]);
   const rollShortcut = (width:number) => ({60:'6×25',80:'8×25',100:'10×25',120:'12×25',150:'15×25'} as Record<number,string>)[width] || '';
-  const carpetShortcut = (size:string) => ({'140x200':'14×20','160x220':'16×22','200x280':'20×28','240x325':'24×325','260x360':'26×36'} as Record<string,string>)[size] || '';
+  const carpetShortcut = (size:string) => ({'140x200':'14×20','160x220':'16×22','200x280':'20×28','240x325':'24×32.5','260x360':'26×36'} as Record<string,string>)[size] || '';
   const sizeColumnOptions = [
     ...Array.from(new Set([60,80,100,120,150,...availableRollWidths])).map(w=>({value:'رول|'+w,label:(rollShortcut(w)?rollShortcut(w)+' — ':'')+'رول '+w+' سم × '+rollLengthMeters+' متر'})),
     ...Array.from(new Set(['140x200','160x220','200x280','240x325','260x360',...availableCarpetSizes.map(v=>v.toLowerCase().replace(/[×]/g,'x'))])).map(v=>({value:'سجاد|'+v,label:(carpetShortcut(v)?carpetShortcut(v)+' — ':'')+v.replace('x','×')+' سم'}))
