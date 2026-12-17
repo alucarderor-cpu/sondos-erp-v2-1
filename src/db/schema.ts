@@ -592,6 +592,9 @@ export const finishedGoodsLots = pgTable('finished_goods_lots', {
   widthCm: numeric('width_cm', { mode: 'number' }).notNull(),
   lengthCm: numeric('length_cm', { mode: 'number' }),
   rollLengthM: numeric('roll_length_m', { mode: 'number' }),
+  squareMeters: numeric('square_meters', { mode: 'number' }).notNull().default(0),
+  weightKg: numeric('weight_kg', { mode: 'number' }).notNull().default(0),
+  sourceStoryFileName: text('source_story_file_name').notNull().default(''),
   quantity: integer('quantity').notNull().default(0),
   unit: text('unit').notNull(),
   notes: text('notes').notNull().default(''),
@@ -611,6 +614,7 @@ export const finishedGoodsTransactions = pgTable('finished_goods_transactions', 
   txDate: date('tx_date', { mode: 'string' }).notNull(),
   performedByUid: text('performed_by_uid'),
   sourceCuttingEntryId: integer('source_cutting_entry_id').references(() => cuttingEntries.id),
+  sourceStoryRowId: bigint('source_story_row_id', { mode: 'number' }).references(() => orderStories.id),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
