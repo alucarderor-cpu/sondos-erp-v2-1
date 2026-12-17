@@ -43,7 +43,6 @@ interface ProductionPayload {
     }>;
     criteria: {
       hasQuantity: boolean;
-      hasOrderLink: boolean;
       hasCrew: boolean;
       hasHours: boolean;
     };
@@ -72,9 +71,6 @@ export function ProductionView() {
   const [productionDate, setProductionDate] = useState(new Date().toISOString().slice(0, 10));
   const [machineId, setMachineId] = useState('');
   const [shiftId, setShiftId] = useState('');
-  const [orderId, setOrderId] = useState('');
-  const [orderItemId, setOrderItemId] = useState('');
-  const [storyFileName, setStoryFileName] = useState('');
   const [quantityProduced, setQuantityProduced] = useState(20);
   const [operatingHours, setOperatingHours] = useState(8);
   const [downtimeMinutes, setDowntimeMinutes] = useState(0);
