@@ -1791,7 +1791,6 @@ apiRouter.get('/production', requireAuth, requirePermission('production.view'), 
 
       const criteria = {
         hasQuantity: Number(e.quantityProduced) > 0 || Boolean(e.sourceImportRowId),
-        hasOrderLink: Boolean(e.orderId && (e.orderItemId || e.sourceImportRowId)),
         hasCrew: entryParticipants.length > 0 || Boolean(e.sourceImportRowId),
         hasHours: Number(e.operatingHours) > 0,
       };
@@ -1870,25 +1869,12 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
     if (machineRow.status !== 'active' || !shiftRow.isActive) {
       return res.status(400).json({ error: 'لا يمكن تسجيل إنتاج على ماكينة أو وردية غير نشطة' });
     }
-    let selectedStory = null as (typeof orderStories.$inferSelect) | null;
-    if (storyFileName) {
-      const [storyRow] = await db.select().from(orderStories).where(and(
-        eq(orderStories.fileName, String(storyFileName)),
-        eq(orderStories.machineId, Number(machineId)),
-      )).limit(1);
-      if (!storyRow) return res.status(400).json({ error: 'ملف القصة المختار لا يخص الماكينة المحددة' });
-      if (orderId && storyRow.orderId && storyRow.orderId !== Number(orderId)) return res.status(409).json({ error: 'ملف القصة مربوط بطلبية مختلفة' });
-      selectedStory = storyRow;
-      if (orderId && !storyRow.orderId) {
-        await db.update(orderStories).set({ orderId: Number(orderId), status: 'linked' }).where(eq(orderStories.fileName, String(storyFileName)));
-      }
-    }
-    const operatingGear = selectedStory?.operatingGear ?? null;
-    const drawingGear = selectedStory?.drawingGear ?? null;
-    const pickRatio = selectedStory?.pickRatio ?? machineRow.pickRatio ?? null;
-    const squareMetersPerBunt = drawingGear && drawingGear > 0
-      ? Number(((1000 / drawingGear * 10 * 8) / 100).toFixed(6))
-      : null;
+    // Production is intentionally independent from order/story imports.
+    // Story-derived weights and meters belong to the cutting/inventory workflow.
+    const operatingGear = null;
+    const drawingGear = null;
+    const pickRatio = machineRow.pickRatio ?? null;
+    const squareMetersPerBunt = null;
 
     const duplicateGroupKey = `${productionDate}|${machineRow.machineNumber}|${shiftRow.code}`;
     const existingSameGroup = await db
@@ -1929,16 +1915,10 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
         return res.status(400).json({ error: 'تأكد أن كل أفراد الطاقم نشطون وأن وظيفة كل عامل تطابق دوره' });
       }
     }
-    if (orderItemId && !orderId) return res.status(400).json({ error: 'يجب تحديد الطلبية قبل تحديد بندها' });
-    if (orderItemId && orderId) {
-      const [linkedItem] = await db.select({ id: orderItems.id }).from(orderItems)
-        .where(and(eq(orderItems.id, Number(orderItemId)), eq(orderItems.orderId, Number(orderId))));
-      if (!linkedItem) return res.status(400).json({ error: 'بند الطلبية لا يتبع الطلبية المحددة' });
-    }
     const crewComplete = crewList.filter((person) => person.participantRole === 'weaver').length === 1 &&
       crewList.filter((person) => person.participantRole === 'assistant').length === 2;
-    const all4Met = qty > 0 && Boolean(orderId && orderItemId) && crewComplete && opHours > 0;
-    const status = all4Met ? 'ready_for_approval' : 'draft';
+    const all3Met = qty > 0 && crewComplete && opHours > 0;
+    const status = all3Met ? 'ready_for_approval' : 'draft';
     const compactDate = String(productionDate).replace(/-/g, '');
     const sameDayMachine = await db.select({ id: productionEntries.id }).from(productionEntries)
       .where(and(eq(productionEntries.productionDate, String(productionDate)), eq(productionEntries.machineId, Number(machineId))));
@@ -1960,11 +1940,11 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
           productionDate: String(productionDate),
           machineId: Number(machineId),
           shiftId: Number(shiftId),
-          orderId: orderId ? Number(orderId) : null,
-          orderItemId: orderItemId ? Number(orderItemId) : null,
+          orderId: null,
+          orderItemId: null,
           quantityProduced: qty,
           unit,
-          storyFileName: selectedStory ? String(storyFileName) : '',
+          storyFileName: '',
           operatingGear,
           drawingGear,
           pickRatio,
@@ -2032,7 +2012,6 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
 
     const missing: string[] = [];
     if (!(Number(entry.quantityProduced) > 0)) missing.push('الكمية المنتجة');
-    if (!entry.orderId || !entry.orderItemId) missing.push('الربط بطلبية وبند محدد');
     const weaverCount = crew.filter((person) => person.participantRole === 'weaver').length;
     const assistantCount = crew.filter((person) => person.participantRole === 'assistant').length;
     const crewIds = crew.map((person) => person.employeeId);
@@ -2050,9 +2029,6 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
         error: `لا يمكن اعتماد السجل قبل استيفاء الشروط الأربعة: ${missing.join('، ')}`,
       });
     }
-
-    const [itemRow] = await db.select().from(orderItems).where(eq(orderItems.id, entry.orderItemId!));
-    if (!itemRow || Number(itemRow.orderId) !== Number(entry.orderId)) return res.status(400).json({ error: 'بند الطلبية غير موجود أو لا يتبع الطلبية المحددة' });
 
     const updated = await db.transaction(async (tx) => {
       await tx.execute(sql`select id from production_entries where id = ${id} for update`);
@@ -2092,36 +2068,6 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
         .where(eq(productionEntries.id, id))
         .returning();
 
-      // Auto-create exactly one Bunt calculation draft for this production entry.
-      const existingBunt = await tx
-        .select()
-        .from(buntCalculations)
-        .where(eq(buntCalculations.productionEntryId, id));
-
-      if (existingBunt.length === 0) {
-        const calcBunt = Number(Number(lockedEntry.quantityProduced).toFixed(3));
-        await tx.insert(buntCalculations).values({
-          calculationNumber: `BNT-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
-          productionEntryId: id,
-          orderItemId: itemRow.id,
-          widthCm: itemRow.widthCm,
-          lengthCm: itemRow.lengthCm,
-          densityPicks: itemRow.densityPicks,
-          formulaFactor: 1,
-          quantityProduced: lockedEntry.quantityProduced,
-          calculatedBunt: calcBunt,
-          calculatedSquareMeters: lockedEntry.squareMetersPerBunt ? Number((calcBunt * lockedEntry.squareMetersPerBunt).toFixed(3)) : 0,
-          squareMetersPerBunt: lockedEntry.squareMetersPerBunt,
-          storyFileName: lockedEntry.storyFileName || '',
-          operatingGear: lockedEntry.operatingGear,
-          drawingGear: lockedEntry.drawingGear,
-          pickRatio: lockedEntry.pickRatio,
-          reedSpec: lockedEntry.reedSpec || '',
-          status: 'draft',
-          createdByUid: req.authContext!.uid,
-        });
-      }
-
       return approved!;
     });
 
@@ -2144,7 +2090,6 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
     if (message === 'PRODUCTION_ALREADY_APPROVED') return res.status(409).json({ error: 'تم اعتماد سجل الإنتاج بالفعل' });
     if (message === 'PRODUCTION_ALREADY_REVERSED') return res.status(409).json({ error: 'لا يمكن اعتماد سجل معكوس' });
     if (message === 'PRODUCTION_CREW_INVALID') return res.status(409).json({ error: 'تغيرت بيانات طاقم الوردية أو تم إيقاف أحد أفراده؛ راجع الطاقم النشط وأعد المحاولة' });
-    if (message.includes('duplicate') || message.includes('unique')) return res.status(409).json({ error: 'يوجد حساب بنط مسجل بالفعل لسجل الإنتاج' });
     console.error('Approve production failed:', error);
     res.status(500).json({ error: 'تعذر اعتماد سجل الإنتاج' });
   }
