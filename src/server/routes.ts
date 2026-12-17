@@ -3035,7 +3035,12 @@ apiRouter.post('/inventory/finished-goods/:id/transactions', requireAuth, requir
       if (!lot || !lot.isActive) throw new Error('LOT_NOT_FOUND');
       const next = type === 'in' ? lot.quantity + qty : type === 'out' ? lot.quantity - qty : qty;
       if (next < 0) throw new Error('INSUFFICIENT_STOCK');
-      const [updated] = await tx.update(finishedGoodsLots).set({ quantity:next, updatedAt:new Date() }).where(eq(finishedGoodsLots.id,lotId)).returning();
+      const currentQty = Number(lot.quantity);
+      const areaPerUnit = currentQty > 0 ? Number(lot.squareMeters || 0) / currentQty : 0;
+      const weightPerUnit = currentQty > 0 ? Number(lot.weightKg || 0) / currentQty : 0;
+      const nextArea = type === 'in' ? Number(lot.squareMeters || 0) + areaPerUnit * qty : type === 'out' ? Math.max(0, Number(lot.squareMeters || 0) - areaPerUnit * qty) : areaPerUnit * next;
+      const nextWeight = type === 'in' ? Number(lot.weightKg || 0) + weightPerUnit * qty : type === 'out' ? Math.max(0, Number(lot.weightKg || 0) - weightPerUnit * qty) : weightPerUnit * next;
+      const [updated] = await tx.update(finishedGoodsLots).set({ quantity:next, squareMeters:Number(nextArea.toFixed(4)), weightKg:Number(nextWeight.toFixed(4)), updatedAt:new Date() }).where(eq(finishedGoodsLots.id,lotId)).returning();
       const [movement] = await tx.insert(finishedGoodsTransactions).values({
         txNumber:'FGTX-'+Date.now(), lotId, txType:type, quantity:qty, reason:String(b.reason||''),
         txDate:String(b.txDate||new Date().toISOString().slice(0,10)), performedByUid:req.authContext!.uid,
@@ -3063,11 +3068,13 @@ apiRouter.post('/inventory/finished-goods/:id/transfer', requireAuth, requirePer
       if(source.warehouseId===targetId) throw new Error('SAME_WAREHOUSE');
       const [warehouse]=await tx.select().from(warehouses).where(eq(warehouses.id,targetId));
       if(!warehouse || !warehouse.isActive) throw new Error('WAREHOUSE_NOT_FOUND');
-      const [updated]=await tx.update(finishedGoodsLots).set({quantity:source.quantity-qty,updatedAt:new Date()}).where(eq(finishedGoodsLots.id,sourceId)).returning();
+      const areaMoved = Number((Number(source.squareMeters || 0) * qty / source.quantity).toFixed(4));
+      const weightMoved = Number((Number(source.weightKg || 0) * qty / source.quantity).toFixed(4));
+      const [updated]=await tx.update(finishedGoodsLots).set({quantity:source.quantity-qty,squareMeters:Number((Number(source.squareMeters || 0)-areaMoved).toFixed(4)),weightKg:Number((Number(source.weightKg || 0)-weightMoved).toFixed(4)),updatedAt:new Date()}).where(eq(finishedGoodsLots.id,sourceId)).returning();
       const [target]=await tx.insert(finishedGoodsLots).values({
         lotNumber:'FG-'+new Date().getFullYear()+'-'+Date.now().toString().slice(-7), warehouseId:targetId,
-        designId:source.designId, customerId:source.customerId, productType:source.productType, color:source.color,
-        widthCm:source.widthCm, lengthCm:source.lengthCm, rollLengthM:source.rollLengthM, quantity:qty,
+        orderId:source.orderId, orderItemId:source.orderItemId, designId:source.designId, customerId:source.customerId, productType:source.productType, color:source.color,
+        widthCm:source.widthCm, lengthCm:source.lengthCm, rollLengthM:source.rollLengthM, squareMeters:areaMoved, weightKg:weightMoved, sourceStoryFileName:source.sourceStoryFileName, quantity:qty,
         unit:source.unit, notes:'تحويل من '+source.lotNumber, createdByUid:req.authContext!.uid,
       }).returning();
       const relation='XFER-'+Date.now();
