@@ -26,9 +26,13 @@ export function normalizeStorySizeCode(value: string): string {
 }
 
 export function resolveStorySize(sizeCode: string): StorySize | null {
-  const normalized = normalizeStorySizeCode(sizeCode).replace(/_/g, '.').replace(/\./g, 'x');
-  const key = Object.keys(SIZE_DEFINITIONS).find((candidate) => candidate.replace(/_/g, '.') === normalized);
-  return key ? { code: key, ...SIZE_DEFINITIONS[key]! } : null;
+  const raw = String(sizeCode || '').trim().toLowerCase().replace(/[×*]/g, 'x').replace(/,/g, '.').replace(/\s+/g, '');
+  const direct = raw.replace(/\./g, '_');
+  // The legacy story notation 24x32.5 represents the 240x325 cm carpet size,
+  // whose EP lookup key in sizes.txt is 24x325.
+  const aliases: Record<string, string> = { '24x32.5': '24x325', '24x32,5': '24x325' };
+  const key = aliases[raw] || (SIZE_DEFINITIONS[direct] ? direct : null);
+  return key && SIZE_DEFINITIONS[key] ? { code: key, ...SIZE_DEFINITIONS[key]! } : null;
 }
 
 export function resolveStoryWeight(machineNumber: string, scheduleName: string): { gramsPerSquareMeter: number | null; gearCode: string } {
