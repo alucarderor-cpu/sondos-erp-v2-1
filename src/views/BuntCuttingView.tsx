@@ -384,7 +384,7 @@ export function CuttingView() {
         for (let c = 0; c < 10; c++) {
           const value = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim();
           if (value.toLowerCase() === 'schedule') {
-            workbookScheduleName = String(worksheet[XLSX.utils.encode_cell({ r, c + 1 })]?.v ?? '').trim();
+            workbookScheduleName = String(worksheet[XLSX.utils.encode_cell({ r, c: c + 1 })]?.v ?? '').trim();
             break;
           }
         }
@@ -716,7 +716,7 @@ export function CuttingView() {
                 <td className="p-3 font-mono">{row.calculation?.squareMeters?.toFixed(2) ?? '—'}</td><td className="p-3 font-mono">{row.calculation?.weightKg?.toFixed(3) ?? 'غير محسوب'}</td>
                 <td className="p-3">{row.cmValue}</td><td className="p-3">{row.picksValue}</td>
                 <td className="p-3 flex flex-col gap-1"><button type="button" onClick={() => downloadOriginal(row)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل</button>
-                  {row.receivedInFinishedGoods ? <span className="text-emerald-700 font-semibold">تم الترحيل للمخزن</span> : hasPermission('inventory.create') && row.orderNumber && <button type="button" disabled={receivingStoryId === row.id} onClick={() => void receiveStoryRow(row)} className="text-xs px-2 py-1 rounded border border-teal-600 text-teal-700 disabled:opacity-50">{receivingStoryId === row.id ? 'جارٍ الترحيل...' : 'ترحيل للمخزن'}</button>}
+                  {row.receivedInFinishedGoods ? <span className="text-emerald-700 font-semibold">تم الترحيل للمخزن</span> : hasPermission('inventory.create') && row.orderNumber && row.calculation?.weightKg != null && <button type="button" disabled={receivingStoryId === row.id} onClick={() => void receiveStoryRow(row)} className="text-xs px-2 py-1 rounded border border-teal-600 text-teal-700 disabled:opacity-50">{receivingStoryId === row.id ? 'جارٍ الترحيل...' : 'ترحيل للمخزن'}</button>}
                 </td>
               </tr>)}
               {!filtered.length && <tr><td colSpan={15} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
