@@ -47,6 +47,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
+import { calculateStoryMetrics, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 
 export const apiRouter = Router();
 
@@ -2255,7 +2256,7 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
 
 apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
   try {
-    const { fileName, mimeType, fileBase64, storagePath: uploadedStoragePath, sheetName, storyName, machineNumber, operatingGear, orderId, rows } = req.body || {};
+    const { fileName, mimeType, fileBase64, storagePath: uploadedStoragePath, sheetName, storyName, scheduleName, machineNumber, operatingGear, orderId, rows } = req.body || {};
     if (!String(fileName || '').trim() || (!String(uploadedStoragePath || '').trim() && !String(fileBase64 || '').trim()) || !Array.isArray(rows) || rows.length === 0) {
       return res.status(400).json({ error: 'ملف القصة أو صفوفه غير مكتملة' });
     }
@@ -2286,10 +2287,13 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       const colorCode = parsed?.[2]?.toLowerCase() || '';
       const sizeMatch = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
       const sizeCode = sizeMatch ? sizeMatch[1] + 'x' + sizeMatch[2] : '';
+      const resolvedSize = resolveStorySize(sizeCode);
+      const weightInfo = resolveStoryWeight(String(machineNumber), String(scheduleName || ''));
+      const storyMetrics = resolvedSize ? calculateStoryMetrics(sourceCount * 2, resolvedSize, weightInfo.gramsPerSquareMeter) : null;
       const rollWidthMeters = sizeMatch ? Number(sizeMatch[1].replace(',', '.')) : NaN;
       const rollLengthMeters = sizeMatch ? Number(sizeMatch[2].replace(',', '.')) : NaN;
-      const rollWidthCm = Number.isFinite(rollWidthMeters) && rollWidthMeters > 0 && rollWidthMeters <= 4 ? rollWidthMeters * 100 : null;
-      const rollLengthCm = Number.isFinite(rollLengthMeters) && rollLengthMeters > 0 && rollLengthMeters <= 100 ? rollLengthMeters * 100 : null;
+      const rollWidthCm = resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : (Number.isFinite(rollWidthMeters) && rollWidthMeters > 0 && rollWidthMeters <= 4 ? rollWidthMeters * 100 : null);
+      const rollLengthCm = resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : (Number.isFinite(rollLengthMeters) && rollLengthMeters > 0 && rollLengthMeters <= 100 ? rollLengthMeters * 100 : null);
       return {
         storyKey: String(fileName).trim() + '::' + String(row.sourceRow || index + 5),
         fileName: String(fileName).trim(),
@@ -2312,7 +2316,7 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
         cutbar2,
         sourceRow: Number(row.sourceRow || index + 5),
         drawingCode,
-        rawPayload: { ...row, parsedSize: { sizeCode, rollWidthCm, rollLengthCm } },
+        rawPayload: { ...row, parsedSize: { sizeCode, rollWidthCm, rollLengthCm, widthCm: resolvedSize?.widthCm ?? null, lengthCm: resolvedSize?.lengthCm ?? null, rollLengthM: resolvedSize?.rollLengthM ?? null, productType: resolvedSize?.productType ?? null, areaPerUnitM2: resolvedSize?.areaPerUnitM2 ?? null }, calculation: storyMetrics ? { ...storyMetrics, sizeCode, weightKey: weightInfo.gearCode, calculationStatus: weightInfo.gramsPerSquareMeter == null ? 'weight_unconfigured' : 'calculated' } : { calculationStatus: 'size_unconfigured', sizeCode, weightKey: weightInfo.gearCode } },
       };
     });
     const existing = await db.select({ id: orderStories.id }).from(orderStories).where(inArray(orderStories.storyKey, normalizedRows.map((r) => r.storyKey)));
@@ -2354,12 +2358,70 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       tableName: 'order_stories',
       recordId: String(inserted.length),
       summaryAr: 'استيراد قصة ' + String(storyName || fileName) + ' للنول ' + String(machineNumber) + ' — ' + inserted.length + ' تصميم',
-      afterData: { fileName, machineNumber, operatingGear: gear, drawingGear: gear + ratio, pickRatio: ratio, orderId: selectedOrderId, rows: inserted.length },
+      afterData: { fileName, machineNumber, operatingGear: gear, drawingGear: gear + ratio, pickRatio: ratio, scheduleName: String(scheduleName || ''), orderId: selectedOrderId, rows: inserted.length },
     });
-    res.status(201).json({ success: true, importedRows: inserted.length, machineNumber, operatingGear: gear, drawingGear: Number((gear + ratio).toFixed(4)), pickRatio: ratio, storagePath });
+    res.status(201).json({ success: true, importedRows: inserted.length, machineNumber, operatingGear: gear, drawingGear: Number((gear + ratio).toFixed(4)), pickRatio: ratio, storagePath, calculatedRows: rowsWithDesigns.filter((row) => Boolean((row.rawPayload as any)?.calculation?.squareMeters)).length, weightConfigured: Boolean(resolveStoryWeight(String(machineNumber), String(scheduleName || '')).gramsPerSquareMeter) });
   } catch (error) {
     console.error('Import story workbook failed:', error);
     res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر استيراد ملف القصة' });
+  }
+});
+
+
+apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const storyId = Number(req.params.id);
+    if (!Number.isInteger(storyId) || storyId <= 0) return res.status(400).json({ error: 'رقم صف القصة غير صالح' });
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from order_stories where id = ${storyId} for update`);
+      const [story] = await tx.select().from(orderStories).where(eq(orderStories.id, storyId));
+      if (!story) throw new Error('STORY_NOT_FOUND');
+      if (!story.orderId) throw new Error('STORY_ORDER_REQUIRED');
+      const [existing] = await tx.select().from(finishedGoodsTransactions).where(eq(finishedGoodsTransactions.sourceStoryRowId, storyId)).limit(1);
+      if (existing) throw new Error('STORY_ALREADY_RECEIVED');
+      const payload = (story.rawPayload || {}) as any;
+      const size = payload.parsedSize || {};
+      const calc = payload.calculation || {};
+      if (!size.productType || !Number.isFinite(Number(size.widthCm)) || !Number.isFinite(Number(calc.squareMeters)) || calc.weightKg == null) throw new Error('STORY_CALCULATION_INCOMPLETE');
+      const quantity = Number(story.adjustedCount);
+      if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('STORY_QUANTITY_INVALID');
+      const [order] = await tx.select().from(orders).where(eq(orders.id, story.orderId));
+      if (!order) throw new Error('STORY_ORDER_REQUIRED');
+      const [warehouse] = await tx.select().from(warehouses).where(eq(warehouses.code, 'WH-CARPET'));
+      if (!warehouse || !warehouse.isActive) throw new Error('CARPET_WAREHOUSE_MISSING');
+      const linked = story.designId ? await tx.select().from(orderDesigns).where(and(eq(orderDesigns.orderId, story.orderId), eq(orderDesigns.designId, Number(story.designId)))) : [];
+      const orderItemId = linked.length === 1 ? linked[0]!.orderItemId : null;
+      const lotNumber = 'FG-ST-' + storyId + '-' + Date.now().toString().slice(-5);
+      const [lot] = await tx.insert(finishedGoodsLots).values({
+        lotNumber, warehouseId: warehouse.id, orderId: story.orderId, orderItemId,
+        designId: story.designId, customerId: order.customerId,
+        productType: size.productType, color: story.colorName || story.colorCode || '',
+        widthCm: Number(size.widthCm), lengthCm: size.productType === 'carpet' ? Number(size.lengthCm) : null,
+        rollLengthM: size.productType === 'roll' ? Number(size.rollLengthM) : null,
+        squareMeters: Number(calc.squareMeters), weightKg: Number(calc.weightKg), sourceStoryFileName: story.fileName,
+        quantity, unit: size.productType === 'roll' ? 'رول' : 'قطعة',
+        notes: 'ترحيل تلقائي من صف القصة ' + story.fileName + ' / ' + story.sourceRow,
+        createdByUid: req.authContext!.uid,
+      }).returning();
+      const [movement] = await tx.insert(finishedGoodsTransactions).values({
+        txNumber: 'FGTX-ST-' + storyId, lotId: lot!.id, txType: 'in', quantity,
+        reason: 'استلام منتج تام من ملف القصة ' + story.fileName + ' — الصف ' + story.sourceRow,
+        txDate: new Date().toISOString().slice(0, 10), performedByUid: req.authContext!.uid, sourceStoryRowId: storyId,
+      }).returning();
+      return { lot: lot!, movement: movement! };
+    });
+    await writeAuditLog({ actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole, action: 'FINISHED_GOODS_FROM_STORY', tableName: 'finished_goods_transactions', recordId: String(result.movement.id), summaryAr: 'ترحيل قصة إلى مخزن السجاد: ' + result.lot.lotNumber, afterData: result });
+    res.status(201).json(result);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : '';
+    const errors: Record<string, [number, string]> = {
+      STORY_NOT_FOUND: [404, 'صف القصة غير موجود'], STORY_ORDER_REQUIRED: [400, 'اربط ملف القصة بطلبية قبل الترحيل للمخزن'],
+      STORY_ALREADY_RECEIVED: [409, 'تم ترحيل صف القصة للمخزن من قبل'], STORY_CALCULATION_INCOMPLETE: [409, 'المقاس أو الوزن غير معرف في إعدادات معادلات القصات؛ لم يتم الترحيل'],
+      STORY_QUANTITY_INVALID: [400, 'العدد الفعلي يجب أن يكون عددًا صحيحًا موجبًا'], CARPET_WAREHOUSE_MISSING: [404, 'مخزن السجاد WH-CARPET غير موجود أو غير نشط'],
+    };
+    if (errors[msg]) return res.status(errors[msg]![0]).json({ error: errors[msg]![1] });
+    console.error('Receive story row failed:', error);
+    res.status(500).json({ error: 'تعذر ترحيل صف القصة إلى مخزن السجاد' });
   }
 });
 
