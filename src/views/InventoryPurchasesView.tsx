@@ -287,6 +287,12 @@ function FinishedGoodsView() {
   const carpets=data.lots.filter((x:any)=>x.productType==='carpet'), rolls=data.lots.filter((x:any)=>x.productType==='roll');
   return <section className="mt-8 space-y-4">
     <PageHeader title="مخزن السجاد والمنتج التام" subtitle="رصيد السجاد والرولات حسب التصميم والعميل والمقاس واللون وطول الرول" action={hasPermission('inventory.manage')?<button type="button" onClick={()=>setShow(!show)} className="px-3 py-2 text-xs bg-teal-700 text-white rounded-lg">{show?'إلغاء':'إضافة رصيد'}</button>:undefined}/>
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+      <div className="p-3 rounded-lg border bg-white dark:bg-slate-900"><div className="text-slate-500">إجمالي قطع السجاد</div><b className="block text-xl">{carpets.reduce((n:number,x:any)=>n+Number(x.quantity||0),0).toLocaleString('en-US')}</b></div>
+      <div className="p-3 rounded-lg border bg-white dark:bg-slate-900"><div className="text-slate-500">إجمالي الرولات</div><b className="block text-xl">{rolls.reduce((n:number,x:any)=>n+Number(x.quantity||0),0).toLocaleString('en-US')}</b></div>
+      <div className="p-3 rounded-lg border bg-white dark:bg-slate-900"><div className="text-slate-500">إجمالي الأمتار المربعة</div><b className="block text-xl">{data.lots.reduce((n:number,x:any)=>n+Number(x.squareMeters||0),0).toLocaleString('en-US',{maximumFractionDigits:2})} م²</b></div>
+      <div className="p-3 rounded-lg border bg-white dark:bg-slate-900"><div className="text-slate-500">إجمالي الوزن</div><b className="block text-xl">{data.lots.reduce((n:number,x:any)=>n+Number(x.weightKg||0),0).toLocaleString('en-US',{maximumFractionDigits:3})} كجم</b></div>
+    </div>
     {error&&<ErrorBanner message={error} onRetry={load}/>}
     {show&&<form onSubmit={submit} className="p-4 border rounded-xl bg-white dark:bg-slate-900 grid grid-cols-1 md:grid-cols-4 gap-2 text-xs">
       <select value={form.productType} onChange={e=>setForm(p=>({...p,productType:e.target.value}))} className="p-2 border rounded bg-transparent"><option value="carpet">سجاد</option><option value="roll">رول</option></select>
