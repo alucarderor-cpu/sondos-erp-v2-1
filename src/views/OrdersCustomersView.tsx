@@ -314,9 +314,11 @@ export function OrdersView() {
     ...[60,80,100,120,150].map(w=>({key:'roll:'+w,label:'رول '+w,type:'رول' as const,widthCm:w,lengthCm:2500})),
     ...[[140,200],[160,220],[200,280],[240,325],[260,360]].map(([w,h])=>({key:'carpet:'+w+'x'+h,label:w+'×'+h,type:'سجاد' as const,widthCm:w,lengthCm:h}))
   ]);
+  const rollShortcut = (width:number) => ({60:'6×25',80:'8×25',100:'10×25',120:'12×25',150:'15×25'} as Record<number,string>)[width] || '';
+  const carpetShortcut = (size:string) => ({'140x200':'14×20','160x220':'16×22','200x280':'20×28','240x325':'24×325','260x360':'26×36'} as Record<string,string>)[size] || '';
   const sizeColumnOptions = [
-    ...Array.from(new Set([60,80,100,120,150,...availableRollWidths])).map(w=>({value:'رول|'+w,label:'رول '+w})),
-    ...Array.from(new Set(['140x200','160x220','200x280','240x325','260x360',...availableCarpetSizes.map(v=>v.toLowerCase().replace(/[×]/g,'x'))])).map(v=>({value:'سجاد|'+v,label:v.replace('x','×')}))
+    ...Array.from(new Set([60,80,100,120,150,...availableRollWidths])).map(w=>({value:'رول|'+w,label:(rollShortcut(w)?rollShortcut(w)+' — ':'')+'رول '+w+' سم × '+rollLengthMeters+' متر'})),
+    ...Array.from(new Set(['140x200','160x220','200x280','240x325','260x360',...availableCarpetSizes.map(v=>v.toLowerCase().replace(/[×]/g,'x'))])).map(v=>({value:'سجاد|'+v,label:(carpetShortcut(v)?carpetShortcut(v)+' — ':'')+v.replace('x','×')+' سم'}))
   ];
   const updateSheetColumn = (index:number,value:string) => {
     const [type,size]=value.split('|');
@@ -370,8 +372,17 @@ export function OrdersView() {
       };
       const parseSize=(value:unknown)=>{
         const h=normalizeText(value).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[×XхХ*]/g,'x').replace(/\s/g,'');
-        const carpet=h.match(/(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)/);
-        if(carpet)return {key:'carpet:'+Number(carpet[1])+'x'+Number(carpet[2]),kind:'carpet'};
+        const dimensions=h.match(/(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)/);
+        if(dimensions){
+          const first=Number(dimensions[1]),second=Number(dimensions[2]);
+          const rollWidths=[6,8,10,12,15,60,80,100,120,150];
+          if(rollWidths.includes(first)&&second>=20&&second<=30){
+            return {key:'roll:'+(first<=15?first*10:first),kind:'roll'};
+          }
+          const width=first<100?first*10:first;
+          const length=second<100?second*10:second;
+          return {key:'carpet:'+width+'x'+length,kind:'carpet'};
+        }
         const roll=h.match(/(?:رول|roll|عرض)?(60|80|100|120|150)(?:سم|cm)?/);
         if(roll)return {key:'roll:'+Number(roll[1]),kind:'roll'};
         return null;
