@@ -287,6 +287,8 @@ interface StoryRecord {
   sourceRow: number;
   status: string;
   createdAt: string;
+  calculation?: { squareMeters?: number; gramsPerSquareMeter?: number | null; weightKg?: number | null; weightKey?: string; calculationStatus?: string } | null;
+  receivedInFinishedGoods?: boolean;
 }
 
 interface StoriesPayload {
@@ -318,6 +320,8 @@ export function CuttingView() {
   const [file, setFile] = useState<File | null>(null);
   const [sheetName, setSheetName] = useState('');
   const [storyName, setStoryName] = useState('');
+  const [scheduleName, setScheduleName] = useState('');
+  const [receivingStoryId, setReceivingStoryId] = useState<number | null>(null);
   const [machineNumber, setMachineNumber] = useState('');
   const [operatingGear, setOperatingGear] = useState(0);
   const [selectedOrderId, setSelectedOrderId] = useState('');
@@ -374,7 +378,19 @@ export function CuttingView() {
       const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
       const firstSheet = workbook.SheetNames[0];
       if (!firstSheet) throw new Error('ملف القصة لا يحتوي على ورقة بيانات');
-      const matrix = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[firstSheet]!, { header: 1, range: 4, defval: '' });
+      const worksheet = workbook.Sheets[firstSheet]!;
+      let workbookScheduleName = '';
+      for (let r = 0; r < 15 && !workbookScheduleName; r++) {
+        for (let c = 0; c < 10; c++) {
+          const value = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim();
+          if (value.toLowerCase() === 'schedule') {
+            workbookScheduleName = String(worksheet[XLSX.utils.encode_cell({ r, c + 1 })]?.v ?? '').trim();
+            break;
+          }
+        }
+      }
+      if (!workbookScheduleName) workbookScheduleName = String(worksheet['C2']?.v ?? '').trim();
+      const matrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, range: 4, defval: '' });
       const parseNumeric = (value: unknown): number => {
         if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
         const normalized = String(value ?? '').replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/\s/g, '').replace(',', '.');
@@ -412,6 +428,7 @@ export function CuttingView() {
       setFile(selected);
       setSheetName(firstSheet);
       setStoryName(story);
+      setScheduleName(workbookScheduleName);
       setMachineNumber(machine);
       setOperatingGear(gear);
       setPreviewRows(rows);
@@ -452,6 +469,7 @@ export function CuttingView() {
           storagePath: upload.storagePath,
           sheetName,
           storyName,
+          scheduleName,
           machineNumber,
           operatingGear,
           orderId: selectedOrderId ? Number(selectedOrderId) : null,
@@ -462,6 +480,7 @@ export function CuttingView() {
       setFile(null);
       setPreviewRows([]);
       setStoryName('');
+      setScheduleName('');
       setMachineNumber('');
       setOperatingGear(0);
       setSelectedOrderId('');
@@ -529,6 +548,20 @@ export function CuttingView() {
     }
   };
 
+  const receiveStoryRow = async (story: StoryRecord) => {
+    try {
+      setReceivingStoryId(story.id);
+      setError(null);
+      await apiFetch('/api/stories/' + story.id + '/receive', { method: 'POST', body: JSON.stringify({}) });
+      setNotice('تم ترحيل صف القصة إلى مخزن السجاد وتسجيل حركة المخزون.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر ترحيل صف القصة إلى المخزن');
+    } finally {
+      setReceivingStoryId(null);
+    }
+  };
+
   const downloadOriginal = async (story: StoryRecord) => {
     try {
       const result = await apiFetch<{ url: string }>('/api/stories/' + story.id + '/download');
@@ -578,6 +611,7 @@ export function CuttingView() {
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">نسبة الطرح</div><strong>{machine?.pickRatio ?? 'غير مسجلة'}</strong></div>
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3"><div className="text-slate-500">مسنن الرسم الناتج</div><strong>{machine?.pickRatio ? (operatingGear + machine.pickRatio).toFixed(2) : '—'}</strong></div>
               </div>
+              <div className="text-xs rounded-lg bg-slate-50 dark:bg-slate-800 p-3">Schedule من الملف: <strong className="font-mono">{scheduleName || 'غير موجود — لن يتم اعتماد الوزن'}</strong></div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <label className="text-xs space-y-1">ربط بالطلبية (اختياري)
                   <select value={selectedOrderId} onChange={e => setSelectedOrderId(e.target.value)} className="w-full px-3 py-2 border rounded-md bg-transparent">
@@ -678,10 +712,14 @@ export function CuttingView() {
                 <td className="p-3">{row.orderNumber || <span className="text-amber-700">غير مربوطة</span>}</td>
                 <td className="p-3">{row.machineNumber}</td><td className="p-3">{row.operatingGear ?? '—'}</td><td className="p-3">{row.drawingGear ?? '—'}</td>
                 <td className="p-3 font-mono">{row.designCode || row.drawingCode}</td><td className="p-3">{row.colorName || <span className="text-amber-700">غير معرف: {row.colorCode || '—'}</span>}</td><td className="p-3 font-mono">{row.sizeCode || '—'}</td>
-                <td className="p-3">{row.sourceCount}</td><td className="p-3 font-semibold">{row.adjustedCount}</td><td className="p-3">{row.cmValue}</td><td className="p-3">{row.picksValue}</td>
-                <td className="p-3"><button type="button" onClick={() => downloadOriginal(row)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل</button></td>
+                <td className="p-3">{row.sourceCount}</td><td className="p-3 font-semibold">{row.adjustedCount}</td>
+                <td className="p-3 font-mono">{row.calculation?.squareMeters?.toFixed(2) ?? '—'}</td><td className="p-3 font-mono">{row.calculation?.weightKg?.toFixed(3) ?? 'غير محسوب'}</td>
+                <td className="p-3">{row.cmValue}</td><td className="p-3">{row.picksValue}</td>
+                <td className="p-3 flex flex-col gap-1"><button type="button" onClick={() => downloadOriginal(row)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل</button>
+                  {row.receivedInFinishedGoods ? <span className="text-emerald-700 font-semibold">تم الترحيل للمخزن</span> : hasPermission('inventory.create') && row.orderNumber && <button type="button" disabled={receivingStoryId === row.id} onClick={() => void receiveStoryRow(row)} className="text-xs px-2 py-1 rounded border border-teal-600 text-teal-700 disabled:opacity-50">{receivingStoryId === row.id ? 'جارٍ الترحيل...' : 'ترحيل للمخزن'}</button>}
+                </td>
               </tr>)}
-              {!filtered.length && <tr><td colSpan={13} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
+              {!filtered.length && <tr><td colSpan={15} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
             </tbody>
           </table>
         </div>
