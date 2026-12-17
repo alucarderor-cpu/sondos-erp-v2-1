@@ -2323,10 +2323,10 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       const rollWidthCm = resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : (Number.isFinite(rollWidthMeters) && rollWidthMeters > 0 && rollWidthMeters <= 4 ? rollWidthMeters * 100 : null);
       const rollLengthCm = resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : (Number.isFinite(rollLengthMeters) && rollLengthMeters > 0 && rollLengthMeters <= 100 ? rollLengthMeters * 100 : null);
       return {
-        storyKey: String(fileName).trim() + '::' + String(row.sourceRow || index + 5),
+        storyKey: String(fileName).trim() + '::' + String(row.sheetName || sheetName || '') + '::' + String(row.sourceRow || index + 5),
         fileName: String(fileName).trim(),
         storagePath: '',
-        sheetName: String(sheetName || ''),
+        sheetName: String(row.sheetName || sheetName || ''),
         storyName: String(storyName || ''),
         machineId: machine.id,
         orderId: selectedOrderId,
