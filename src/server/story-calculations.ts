@@ -2,6 +2,9 @@ export type StorySize = { code: string; widthCm: number; lengthCm: number | null
 
 const SIZE_DEFINITIONS: Record<string, Omit<StorySize, 'code'>> = {
   '2x28': { widthCm: 200, lengthCm: 280, rollLengthM: null, productType: 'carpet', areaPerUnitM2: 5.6 },
+  '20x28': { widthCm: 200, lengthCm: 280, rollLengthM: null, productType: 'carpet', areaPerUnitM2: 5.6 },
+  '14x20': { widthCm: 140, lengthCm: 200, rollLengthM: null, productType: 'carpet', areaPerUnitM2: 2.8 },
+  '26x36': { widthCm: 260, lengthCm: 360, rollLengthM: null, productType: 'carpet', areaPerUnitM2: 9.36 },
   '16x22': { widthCm: 160, lengthCm: 220, rollLengthM: null, productType: 'carpet', areaPerUnitM2: 3.52 },
   '24x325': { widthCm: 240, lengthCm: 325, rollLengthM: null, productType: 'carpet', areaPerUnitM2: 7.8 },
   '6x25': { widthCm: 60, lengthCm: null, rollLengthM: 25, productType: 'roll', areaPerUnitM2: 15 },
@@ -35,16 +38,17 @@ export function resolveStorySize(sizeCode: string): StorySize | null {
   return key && SIZE_DEFINITIONS[key] ? { code: key, ...SIZE_DEFINITIONS[key]! } : null;
 }
 
-export function resolveStoryWeight(machineNumber: string, scheduleName: string): { gramsPerSquareMeter: number | null; gearCode: string } {
+export function resolveStoryWeight(machineNumber: string, scheduleName: string): { weightValue: number | null; gearCode: string } {
   const parts = String(scheduleName || '').trim().split('_').filter(Boolean);
   const gearCode = normalizeStorySizeCode(parts.slice(2).join('_'));
   const weights = String(machineNumber).replace(/^s/i, '') === '104' ? S104_WEIGHTS : GENERAL_WEIGHTS;
   const value = weights[gearCode];
-  return { gramsPerSquareMeter: Number.isFinite(value) ? value : null, gearCode };
+  return { weightValue: Number.isFinite(value) ? value : null, gearCode };
 }
 
-export function calculateStoryMetrics(adjustedCount: number, size: StorySize, gramsPerSquareMeter: number | null) {
+export function calculateStoryMetrics(adjustedCount: number, size: StorySize, weightValue: number | null) {
   const squareMeters = Number((adjustedCount * size.areaPerUnitM2).toFixed(4));
-  const weightKg = gramsPerSquareMeter == null ? null : Number((squareMeters * gramsPerSquareMeter / 1000).toFixed(4));
-  return { adjustedCount, squareMeters, gramsPerSquareMeter, weightKg };
+  // Source batch values are loom/gear lookup values; their unit is not confirmed as g/m².
+  // Preserve the source value and do not convert it to kilograms without an approved formula.
+  return { adjustedCount, squareMeters, weightValue, weightKg: null };
 }
