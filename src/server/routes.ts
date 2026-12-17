@@ -2234,9 +2234,13 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
     const machineMap = new Map(allMachines.map((m) => [m.id, m]));
     const orderMap = new Map(allOrders.map((o) => [o.id, o]));
     const designMap = new Map(allDesigns.map((d) => [d.id, d]));
+    const receivedRows = await db.select({ sourceStoryRowId: finishedGoodsTransactions.sourceStoryRowId }).from(finishedGoodsTransactions);
+    const receivedStoryIds = new Set(receivedRows.map((item) => Number(item.sourceStoryRowId)).filter(Number.isFinite));
     res.json({
       stories: rows.map((row) => ({
         ...row,
+        calculation: (row.rawPayload as any)?.calculation || null,
+        receivedInFinishedGoods: receivedStoryIds.has(Number(row.id)),
         sizeCode: (row.rawPayload as any)?.parsedSize?.sizeCode || '',
         rollWidthCm: (row.rawPayload as any)?.parsedSize?.rollWidthCm ?? null,
         rollLengthCm: (row.rawPayload as any)?.parsedSize?.rollLengthCm ?? null,
