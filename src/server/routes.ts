@@ -412,7 +412,7 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
   }
 });
 
-apiRouter.post('/storage/story-upload-url', requireAuth, requirePermission('imports.manage'), async (req: AuthRequest, res: Response) => {
+apiRouter.post('/storage/story-upload-url', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
   try {
     const { fileName, mimeType, fileSize } = req.body || {};
     if (!fileName || !mimeType || !Number.isFinite(Number(fileSize)) || Number(fileSize) <= 0 || Number(fileSize) > 20 * 1024 * 1024) {
