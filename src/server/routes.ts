@@ -2234,8 +2234,15 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
     const machineMap = new Map(allMachines.map((m) => [m.id, m]));
     const orderMap = new Map(allOrders.map((o) => [o.id, o]));
     const designMap = new Map(allDesigns.map((d) => [d.id, d]));
-    const receivedRows = await db.select({ sourceStoryRowId: finishedGoodsTransactions.sourceStoryRowId }).from(finishedGoodsTransactions);
-    const receivedStoryIds = new Set(receivedRows.map((item) => Number(item.sourceStoryRowId)).filter(Number.isFinite));
+    // The receipt-tracking column is introduced by a separate migration.
+    // Keep story browsing available before that migration reaches the database.
+    let receivedStoryIds = new Set<number>();
+    try {
+      const receivedRows = await db.select({ sourceStoryRowId: finishedGoodsTransactions.sourceStoryRowId }).from(finishedGoodsTransactions);
+      receivedStoryIds = new Set(receivedRows.map((item) => Number(item.sourceStoryRowId)).filter(Number.isFinite));
+    } catch (trackingError) {
+      console.warn('Story receipt status is unavailable until the finished-goods migration is applied:', trackingError);
+    }
     res.json({
       stories: rows.map((row) => ({
         ...row,
