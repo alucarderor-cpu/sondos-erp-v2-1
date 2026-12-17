@@ -287,7 +287,7 @@ interface StoryRecord {
   sourceRow: number;
   status: string;
   createdAt: string;
-  calculation?: { squareMeters?: number; gramsPerSquareMeter?: number | null; weightKg?: number | null; weightKey?: string; calculationStatus?: string } | null;
+  calculation?: { squareMeters?: number | null; weightValue?: number | null; weightKg?: number | null; weightKey?: string; calculationStatus?: string } | null;
   receivedInFinishedGoods?: boolean;
 }
 
@@ -636,6 +636,7 @@ export function CuttingView() {
   const machine = data?.machines.find(item => item.machineNumber === machineNumber);
   const adjustedTotal = previewRows.reduce((sum, row) => sum + row.count * 2, 0);
   const linkedCount = (data?.stories ?? []).filter(row => row.status === 'linked').length;
+  const totalStorySquareMeters = (data?.stories ?? []).reduce((sum, row) => sum + Number(row.calculation?.squareMeters || 0), 0);
 
   if (loading) return <LoadingRows cols={9} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
@@ -750,11 +751,12 @@ export function CuttingView() {
         </div>
       </section>
 
-      <section className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+      <section className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">عدد سجلات القصات</div><strong className="text-lg">{data.stories.length}</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">قصات مرتبطة بطلبية</div><strong className="text-lg">{linkedCount}</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">قصات غير مربوطة</div><strong className="text-lg">{data.stories.length - linkedCount}</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي العدد بعد ×2</div><strong className="text-lg">{data.stories.reduce((sum, row) => sum + Number(row.adjustedCount || 0), 0).toLocaleString('en-US')}</strong></div>
+        <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي الأمتار المربعة</div><strong className="text-lg">{totalStorySquareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م²</strong></div>
       </section>
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
@@ -764,7 +766,7 @@ export function CuttingView() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1200px] text-right text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','مسنن تشغيلي','مسنن الرسم','كود التصميم','اللون','المقاس','العدد الأصلي','العدد الفعلي ×2','CM','Picks','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
+            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','مسنن تشغيلي','مسنن الرسم','كود التصميم','اللون','المقاس','العدد الأصلي','العدد الفعلي ×2','الأمتار م²','قيمة الوزن بالجدول','CM','Picks','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filtered.map(row => <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                 <td className="p-3"><div className="font-semibold">{row.storyName}</div><div className="text-[10px] text-slate-500">{row.fileName}</div></td>
@@ -772,7 +774,7 @@ export function CuttingView() {
                 <td className="p-3">{row.machineNumber}</td><td className="p-3">{row.operatingGear ?? '—'}</td><td className="p-3">{row.drawingGear ?? '—'}</td>
                 <td className="p-3 font-mono">{row.designCode || row.drawingCode}</td><td className="p-3">{row.colorName || <span className="text-amber-700">غير معرف: {row.colorCode || '—'}</span>}</td><td className="p-3 font-mono">{row.sizeCode || '—'}</td>
                 <td className="p-3">{row.sourceCount}</td><td className="p-3 font-semibold">{row.adjustedCount}</td>
-                <td className="p-3 font-mono">{row.calculation?.squareMeters?.toFixed(2) ?? '—'}</td><td className="p-3 font-mono">{row.calculation?.weightKg?.toFixed(3) ?? 'غير محسوب'}</td>
+                <td className="p-3 font-mono">{row.calculation?.squareMeters != null ? row.calculation.squareMeters.toFixed(2) : 'المقاس غير معرف'}</td><td className="p-3 font-mono">{row.calculation?.weightValue != null ? row.calculation.weightValue.toLocaleString('en-US') : 'غير مسجل بالجدول'}</td>
                 <td className="p-3">{row.cmValue}</td><td className="p-3">{row.picksValue}</td>
                 <td className="p-3 flex flex-col gap-1"><button type="button" onClick={() => downloadOriginal(row)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل</button>
                   {row.receivedInFinishedGoods ? <span className="text-emerald-700 font-semibold">تم الترحيل للمخزن</span> : hasPermission('inventory.create') && row.orderNumber && row.calculation?.weightKg != null && <button type="button" disabled={receivingStoryId === row.id} onClick={() => void receiveStoryRow(row)} className="text-xs px-2 py-1 rounded border border-teal-600 text-teal-700 disabled:opacity-50">{receivingStoryId === row.id ? 'جارٍ الترحيل...' : 'ترحيل للمخزن'}</button>}
