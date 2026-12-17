@@ -19,14 +19,14 @@ const SIZE_DEFINITIONS: Record<string, Omit<StorySize, 'code'>> = {
 };
 
 const GENERAL_WEIGHTS: Record<string, number> = { '45': 1100, '44_5': 1100, '43_5': 1100, '43': 1100, '53_5': 1300, '47_5': 1200 };
-const S104_WEIGHTS: Record<string, number> = { '50_5': 1500, '57_5': 1500, '61_5': 1600, '69_5': 1800, '77_5': 2000 };
+const S104_WEIGHTS: Record<string, number> = { '45': 1200, '44_5': 1200, '43_5': 1200, '43': 1200, '50_5': 1500, '57_5': 1500, '61_5': 1600, '69_5': 1800, '77_5': 2000 };
 
 export function normalizeStorySizeCode(value: string): string {
-  return String(value || '').trim().replace(',', '.').replace(/\\./g, '_').toLowerCase();
+  return String(value || '').trim().replace(',', '.').replace(/\./g, '_').toLowerCase();
 }
 
 export function resolveStorySize(sizeCode: string): StorySize | null {
-  const normalized = normalizeStorySizeCode(sizeCode).replace(/_/g, '.').replace(/\\./g, 'x');
+  const normalized = normalizeStorySizeCode(sizeCode).replace(/_/g, '.').replace(/\./g, 'x');
   const key = Object.keys(SIZE_DEFINITIONS).find((candidate) => candidate.replace(/_/g, '.') === normalized);
   return key ? { code: key, ...SIZE_DEFINITIONS[key]! } : null;
 }
