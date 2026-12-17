@@ -658,6 +658,11 @@ export function CuttingView() {
   );
   const machine = data?.machines.find(item => item.machineNumber === machineNumber);
   const adjustedTotal = previewRows.reduce((sum, row) => sum + row.count * 2, 0);
+  const previewBuntTotal = (() => {
+    const bySheet = new Map<string, number>();
+    for (const row of previewRows) if (row.scheduleLength != null) bySheet.set(row.sheetName, Number(row.scheduleLength));
+    return [...bySheet.values()].reduce((sum, value) => sum + value, 0);
+  })();
   const linkedCount = (data?.stories ?? []).filter(row => row.status === 'linked').length;
   const totalStorySquareMeters = (data?.stories ?? []).reduce((sum, row) => sum + Number(row.calculation?.squareMeters || 0), 0);
   const storyBuntTotal = (() => {
@@ -728,6 +733,7 @@ export function CuttingView() {
                   </select>
                 </label>
                 <div className="text-xs space-y-1"><span>عدد التصميمات داخل الملف</span><div className="px-3 py-2 border rounded-md bg-slate-50 dark:bg-slate-800">{previewRows.length} تصميم — العدد بعد ×2: <strong>{adjustedTotal}</strong></div></div>
+                <div className="text-xs space-y-1"><span>إجمالي البنط من Schedule length</span><div className="px-3 py-2 border rounded-md bg-slate-50 dark:bg-slate-800"><strong>{previewRows.some(row => row.scheduleLength != null) ? previewBuntTotal.toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'غير موجود في الملف'}</strong></div></div>
               </div>
               <div className="overflow-x-auto border rounded-lg">
                 <table className="w-full min-w-[850px] text-right text-xs">
