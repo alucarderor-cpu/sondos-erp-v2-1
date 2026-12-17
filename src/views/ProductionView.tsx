@@ -288,7 +288,7 @@ export function ProductionView() {
               <label className="block text-slate-600 dark:text-slate-400 mb-1">الماكينة</label>
               <select
                 value={machineId}
-                onChange={(e) => { setMachineId(e.target.value); setStoryFileName(''); }}
+                onChange={(e) => setMachineId(e.target.value)}
                 className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
               >
                 {data.machines.map((m) => (
