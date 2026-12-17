@@ -585,6 +585,8 @@ export const finishedGoodsLots = pgTable('finished_goods_lots', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   lotNumber: text('lot_number').notNull().unique(),
   warehouseId: integer('warehouse_id').references(() => warehouses.id).notNull(),
+  orderId: integer('order_id').references(() => orders.id),
+  orderItemId: integer('order_item_id').references(() => orderItems.id),
   designId: bigint('design_id', { mode: 'number' }).references(() => designs.id),
   customerId: integer('customer_id').references(() => customers.id),
   productType: text('product_type').notNull(),
