@@ -451,7 +451,7 @@ export function CuttingView() {
         method: 'POST',
         body: JSON.stringify({ fileName: file.name, mimeType, fileSize: file.size }),
       });
-      const uploaded = await fetch(upload.signedUrl, { method: 'POST', headers: { 'Content-Type': mimeType }, body: file });
+      const uploaded = await fetch(upload.signedUrl, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: file });
       if (!uploaded.ok) {
         const detail = await uploaded.text().catch(() => '');
         throw new Error('فشل رفع ملف القصة (' + uploaded.status + '). ' + detail.slice(0, 180));
