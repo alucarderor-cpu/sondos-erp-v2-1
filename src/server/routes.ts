@@ -2277,6 +2277,25 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
     const gear = Number(operatingGear);
     const ratio = machine.pickRatio == null ? null : Number(machine.pickRatio);
     if (!Number.isFinite(gear) || gear <= 0) return res.status(400).json({ error: 'المسنن التشغيلي في اسم الملف غير صالح' });
+    // The converter chooses the weight table from the loom in the workbook Schedule.
+    // Refuse a mismatch rather than silently applying another loom's weight table.
+    const scheduleParts = String(scheduleName || '').trim().split('_').filter(Boolean);
+    const scheduleLoom = scheduleParts[0] || '';
+    if (scheduleLoom && /^s\d+$/i.test(scheduleLoom)) {
+      const scheduleMachineNumber = scheduleLoom.slice(1);
+      if (scheduleMachineNumber !== String(machineNumber).replace(/^s/i, '')) {
+        return res.status(400).json({ error: 'رقم النول في Schedule داخل ملف الإكسيل لا يطابق رقم النول في اسم الملف؛ راجع الملف قبل الاستيراد.' });
+      }
+      const scheduleGearParts = scheduleParts.slice(2);
+      if (scheduleGearParts.length) {
+        const scheduleGear = Number(scheduleGearParts.join('.').replace(/\.(?=\d{3}$)/, '.'));
+        const normalizedGear = Number(scheduleGearParts.join('.'));
+        const parsedScheduleGear = Number(scheduleGearParts.length > 1 ? scheduleGearParts[0] + '.' + scheduleGearParts.slice(1).join('') : scheduleGearParts[0]);
+        if (Number.isFinite(parsedScheduleGear) && Math.abs(parsedScheduleGear - gear) > 0.0001) {
+          return res.status(400).json({ error: 'المسنن في Schedule داخل ملف الإكسيل لا يطابق المسنن في اسم الملف؛ راجع الملف قبل الاستيراد.' });
+        }
+      }
+    }
     if (ratio == null || !Number.isFinite(ratio) || ratio <= 0) return res.status(409).json({ error: 'يجب تسجيل نسبة الطرح للماكينة قبل استيراد القصة' });
     const selectedOrderId = orderId ? Number(orderId) : null;
     if (selectedOrderId) {
