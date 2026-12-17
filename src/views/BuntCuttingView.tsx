@@ -300,6 +300,7 @@ interface StoriesPayload {
 
 interface ParsedStoryRow {
   sourceRow: number;
+  sheetName: string;
   drawingCode: string;
   sizeCode: string;
   rollWidthCm: number | null;
@@ -376,21 +377,8 @@ export function CuttingView() {
       if (!Number.isFinite(gear) || gear <= 0) throw new Error('المسنن التشغيلي في اسم الملف غير صالح');
       const buffer = await selected.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
-      const firstSheet = workbook.SheetNames[0];
-      if (!firstSheet) throw new Error('ملف القصة لا يحتوي على ورقة بيانات');
-      const worksheet = workbook.Sheets[firstSheet]!;
-      let workbookScheduleName = '';
-      for (let r = 0; r < 15 && !workbookScheduleName; r++) {
-        for (let c = 0; c < 10; c++) {
-          const value = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim();
-          if (value.toLowerCase() === 'schedule') {
-            workbookScheduleName = String(worksheet[XLSX.utils.encode_cell({ r, c: c + 1 })]?.v ?? '').trim();
-            break;
-          }
-        }
-      }
-      if (!workbookScheduleName) workbookScheduleName = String(worksheet['C2']?.v ?? '').trim();
-      const matrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, range: 4, defval: '' });
+      if (!workbook.SheetNames.length) throw new Error('ملف القصة لا يحتوي على أوراق بيانات');
+
       const parseNumeric = (value: unknown): number => {
         if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
         const normalized = String(value ?? '').replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/\s/g, '').replace(',', '.');
@@ -404,34 +392,105 @@ export function CuttingView() {
         const lengthM = size ? Number(size[2].replace(',', '.')) : NaN;
         return { code, isDrawingCode: Boolean(parsed), sizeCode: size ? size[1] + 'x' + size[2] : '', rollWidthCm: Number.isFinite(widthM) && widthM > 0 && widthM <= 4 ? widthM * 100 : null, rollLengthCm: Number.isFinite(lengthM) && lengthM > 0 && lengthM <= 100 ? lengthM * 100 : null };
       };
-      const rows = matrix.map((cells, index) => {
-        const codeIndex = cells.findIndex(cell => parseDrawingCode(cell).isDrawingCode);
-        const drawingIndex = codeIndex >= 0 ? codeIndex : 3;
-        const parsed = parseDrawingCode(cells[drawingIndex]);
-        return {
-          sourceRow: index + 5,
-          drawingCode: parsed.code,
-          sizeCode: parsed.sizeCode,
-          rollWidthCm: parsed.rollWidthCm,
-          rollLengthCm: parsed.rollLengthCm,
-          count: parseNumeric(cells[drawingIndex + 1]),
-          cm: parseNumeric(cells[drawingIndex + 2]),
-          picks: parseNumeric(cells[drawingIndex + 3]),
-          cutbar1: parseNumeric(cells[drawingIndex + 4]),
-          cutbar2: parseNumeric(cells[drawingIndex + 5]),
-        };
-      }).filter(row => row.drawingCode);
-      if (!rows.length) throw new Error('لم أجد صفوف تصميمات بعد صف العناوين الرابع');
-      if (rows.some(row => ![row.count, row.cm, row.picks, row.cutbar1, row.cutbar2].every(Number.isFinite) || row.count < 0)) {
-        throw new Error('يوجد عدد أو قيمة غير رقمية في صفوف القصة');
+      const readSchedule = (worksheet: XLSX.WorkSheet): string => {
+        for (let r = 0; r < Math.min(worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']).e.r + 1 : 0, 15); r++) {
+          for (let c = 0; c < 10; c++) {
+            const value = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim();
+            if (value.toLowerCase() === 'schedule') {
+              const adjacent = String(worksheet[XLSX.utils.encode_cell({ r, c: c + 1 })]?.v ?? '').trim();
+              if (adjacent) return adjacent;
+            }
+          }
+        }
+        return String(worksheet['C2']?.v ?? '').trim();
+      };
+
+      const allRows: ParsedStoryRow[] = [];
+      const schedules: string[] = [];
+      const processedSheets: string[] = [];
+      const skippedSheets: string[] = [];
+      for (const currentSheetName of workbook.SheetNames) {
+        const worksheet = workbook.Sheets[currentSheetName];
+        if (!worksheet) continue;
+        const matrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, defval: '' });
+        let headerIndex = -1;
+        let epIndex = -1;
+        let countIndex = -1;
+        let cmIndex = -1;
+        let picksIndex = -1;
+        let cutbarIndexes: number[] = [];
+        for (let r = 0; r < Math.min(matrix.length, 20); r++) {
+          const headers = (matrix[r] || []).map(value => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ''));
+          const ep = headers.findIndex(value => value === 'ep');
+          const count = headers.findIndex(value => value === 'count');
+          if (ep >= 0 && count >= 0) {
+            headerIndex = r;
+            epIndex = ep;
+            countIndex = count;
+            cmIndex = headers.findIndex(value => value === 'cm');
+            picksIndex = headers.findIndex(value => value === 'picks' || value === 'pick');
+            cutbarIndexes = headers.map((value, index) => /cutbar/.test(value) ? index : -1).filter(index => index >= 0);
+            break;
+          }
+        }
+        if (headerIndex < 0) {
+          skippedSheets.push(currentSheetName);
+          continue;
+        }
+        const sheetSchedule = readSchedule(worksheet);
+        if (sheetSchedule) schedules.push(sheetSchedule);
+        let sheetRows = 0;
+        for (let r = headerIndex + 1; r < matrix.length; r++) {
+          const cells = matrix[r] || [];
+          const epValue = String(cells[epIndex] ?? '').trim();
+          const countValue = cells[countIndex];
+          if (!epValue && (countValue === '' || countValue == null)) continue;
+          if (epValue === 'ملخص الأمتار المربعة والأعداد الفعلية للوجهين') break;
+          if (!epValue) continue;
+          const parsed = parseDrawingCode(epValue);
+          if (!parsed.isDrawingCode) {
+            throw new Error('قيمة EP غير معروفة في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1) + ': ' + epValue);
+          }
+          const cutbarValues = cutbarIndexes.map(index => parseNumeric(cells[index]));
+          const row: ParsedStoryRow = {
+            sourceRow: r + 1,
+            sheetName: currentSheetName,
+            drawingCode: parsed.code,
+            sizeCode: parsed.sizeCode,
+            rollWidthCm: parsed.rollWidthCm,
+            rollLengthCm: parsed.rollLengthCm,
+            count: parseNumeric(countValue),
+            cm: cmIndex >= 0 ? parseNumeric(cells[cmIndex]) : 0,
+            picks: picksIndex >= 0 ? parseNumeric(cells[picksIndex]) : 0,
+            cutbar1: cutbarValues[0] ?? 0,
+            cutbar2: cutbarValues[1] ?? 0,
+          };
+          if (![row.count, row.cm, row.picks, row.cutbar1, row.cutbar2].every(Number.isFinite) || row.count < 0) {
+            throw new Error('يوجد عدد أو قيمة غير رقمية في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1));
+          }
+          allRows.push(row);
+          sheetRows++;
+        }
+        if (sheetRows) processedSheets.push(currentSheetName);
       }
+      if (!allRows.length) {
+        throw new Error(skippedSheets.length === workbook.SheetNames.length
+          ? 'لم أجد عناوين EP وCount في أول 20 صفًا بأي شيت من الملف'
+          : 'لم أجد صفوف تصميمات صالحة أسفل عناوين EP وCount');
+      }
+      const uniqueSchedules = [...new Set(schedules)];
+      if (uniqueSchedules.length > 1) {
+        throw new Error('الملف يحتوي على أكثر من Schedule بين الشيتات. تم إيقاف الاستيراد حتى لا نطبق مسنن أو جدول وزن واحد على قصص مختلفة.');
+      }
+      const workbookScheduleName = uniqueSchedules[0] || '';
+      setNotice('تمت قراءة ' + allRows.length + ' صف من ' + processedSheets.length + ' شيت' + (skippedSheets.length ? '، وتم تجاهل ' + skippedSheets.length + ' شيت بدون عناوين EP وCount' : '') + '.');
       setFile(selected);
-      setSheetName(firstSheet);
+      setSheetName(processedSheets.join(', '));
       setStoryName(story);
       setScheduleName(workbookScheduleName);
       setMachineNumber(machine);
       setOperatingGear(gear);
-      setPreviewRows(rows);
+      setPreviewRows(allRows);
       if (!data?.machines.some(item => item.machineNumber === machine)) {
         setError('الماكينة ' + machine + ' غير موجودة في تعريفات الماكينات. أضفها أو راجع رقم النول في اسم الملف.');
       }
