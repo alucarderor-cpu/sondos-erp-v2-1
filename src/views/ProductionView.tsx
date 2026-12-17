@@ -95,10 +95,6 @@ export function ProductionView() {
       setData(res);
       if (res.machines[0] && !machineId) setMachineId(String(res.machines[0].id));
       if (res.shifts[0] && !shiftId) setShiftId(String(res.shifts[0].id));
-      if (res.orders[0] && !orderId) {
-        setOrderId(String(res.orders[0].id));
-        if (res.orders[0].items[0]) setOrderItemId(String(res.orders[0].items[0].id));
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل سجلات الإنتاج');
     } finally {
@@ -110,14 +106,8 @@ export function ProductionView() {
     load();
   }, []);
 
-  const selectedOrder = data?.orders.find((o) => String(o.id) === orderId);
-  const selectedItem = selectedOrder?.items.find((i) => String(i.id) === orderItemId);
   const selectedMachine = data?.machines.find((m) => String(m.id) === machineId);
   const selectedShift = data?.shifts.find((s) => String(s.id) === shiftId);
-  const availableStoryFiles = (data?.storyFiles ?? []).filter(story => String(story.machineId) === machineId && (!orderId || !story.orderId || String(story.orderId) === orderId));
-  const selectedStory = availableStoryFiles.find(story => story.fileName === storyFileName);
-  const estimatedSquareMetersPerBunt = selectedStory?.drawingGear ? (1000 / selectedStory.drawingGear * 10 * 8) / 100 : null;
-  const estimatedSquareMeters = estimatedSquareMetersPerBunt ? quantityProduced * estimatedSquareMetersPerBunt : null;
 
   const duplicateWarning =
     data && selectedMachine && selectedShift
@@ -132,11 +122,10 @@ export function ProductionView() {
   const hasDuplicateCrew = new Set(selectedCrewIds).size !== selectedCrewIds.length;
   const criteriaCheck = {
     qty: quantityProduced > 0,
-    order: Boolean(orderId && orderItemId),
-    crew: crew.filter((c) => c.participantRole === 'weaver' && Boolean(c.employeeId)).length >= 1 && crew.filter((c) => c.participantRole === 'assistant' && Boolean(c.employeeId)).length >= 2 && !hasDuplicateCrew,
+    crew: crew.filter((c) => c.participantRole === 'weaver' && Boolean(c.employeeId)).length === 1 && crew.filter((c) => c.participantRole === 'assistant' && Boolean(c.employeeId)).length === 2 && !hasDuplicateCrew,
     hours: operatingHours > 0,
   };
-  const allCriteriaMet = criteriaCheck.qty && criteriaCheck.order && criteriaCheck.crew && criteriaCheck.hours;
+  const allCriteriaMet = criteriaCheck.qty && criteriaCheck.crew && criteriaCheck.hours;
 
   const quantityForEachParticipant = Number(quantityProduced || 0).toFixed(2);
 
@@ -177,9 +166,6 @@ export function ProductionView() {
           productionDate,
           machineId: Number(machineId),
           shiftId: Number(shiftId),
-          orderId: orderId ? Number(orderId) : null,
-          orderItemId: orderItemId ? Number(orderItemId) : null,
-          storyFileName: storyFileName || null,
           quantityProduced: Number(quantityProduced),
           operatingHours: Number(operatingHours),
           downtimeMinutes: Number(downtimeMinutes),
@@ -241,7 +227,7 @@ export function ProductionView() {
     <div className="space-y-6">
       <PageHeader
         title="الإنتاج والنسج"
-        subtitle="كمية الوردية تسجل بالبنط، ويُنسب كامل الرقم لكل فرد من الطاقم. ربط القصة يتيح تحويل البنط إلى م² بمعادلة ملف القصات."
+        subtitle="تسجيل مستقل للإنتاج بالبنط حسب الماكينة والوردية والطاقم وساعات التشغيل والتوقف، دون ربط بالطلبيات أو ملفات القصات."
         action={
           hasPermission('production.create') && (
             <button
@@ -272,16 +258,12 @@ export function ProductionView() {
                 1. الكمية ({criteriaCheck.qty ? 'مكتمل' : 'ناقص'})
               </span>
               <span className="text-slate-300">·</span>
-              <span className={criteriaCheck.order ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-slate-400'}>
-                2. الطلبية والبند ({criteriaCheck.order ? 'مكتمل' : 'ناقص'})
-              </span>
-              <span className="text-slate-300">·</span>
               <span className={criteriaCheck.crew ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-slate-400'}>
-                3. طاقم 1 نساج + 2 مساعدين ({criteriaCheck.crew ? 'مكتمل' : 'ناقص'})
+                2. طاقم 1 نساج + 2 مساعدين ({criteriaCheck.crew ? 'مكتمل' : 'ناقص'})
               </span>
               <span className="text-slate-300">·</span>
               <span className={criteriaCheck.hours ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-slate-400'}>
-                4. ساعات التشغيل ({criteriaCheck.hours ? 'مكتمل' : 'ناقص'})
+                3. ساعات التشغيل ({criteriaCheck.hours ? 'مكتمل' : 'ناقص'})
               </span>
             </div>
           </div>
@@ -353,48 +335,8 @@ export function ProductionView() {
               />
             </div>
 
-            <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">الطلبية</label>
-              <select
-                value={orderId}
-                onChange={(e) => {
-                  setOrderId(e.target.value);
-                  setStoryFileName('');
-                  const ord = data.orders.find((o) => String(o.id) === e.target.value);
-                  setOrderItemId(ord?.items[0] ? String(ord.items[0].id) : '');
-                }}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-              >
-                <option value="">-- بدون طلبية (مسودة) --</option>
-                {data.orders.map((o) => (
-                  <option key={o.id} value={o.id}>{o.orderNumber}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">بند الطلبية</label>
-              <select
-                value={orderItemId}
-                onChange={(e) => setOrderItemId(e.target.value)}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
-              >
-                <option value="">-- اختر البند --</option>
-                {(selectedOrder?.items ?? []).map((it) => (
-                  <option key={it.id} value={it.id}>
-                    {it.productName} — {it.carpetType} — {it.widthCm}×{it.lengthCm} سم
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="md:col-span-2">
-              <label className="block text-slate-600 dark:text-slate-400 mb-1">ملف القصة (لتحويل البنط إلى م²)</label>
-              <select value={storyFileName} onChange={e => setStoryFileName(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md">
-                <option value="">-- بدون قصة مرتبطة --</option>
-                {availableStoryFiles.map(story => <option key={story.fileName} value={story.fileName}>{story.storyName} — مسنن {story.operatingGear} / مسنن الرسم {story.drawingGear}</option>)}
-              </select>
-              {selectedStory && estimatedSquareMetersPerBunt !== null ? (
-                <p className="mt-1 text-[10px] text-teal-700 dark:text-teal-400">معامل التحويل: {estimatedSquareMetersPerBunt.toFixed(4)} م²/بنط · الناتج التقديري لهذه الوردية: {(estimatedSquareMeters || 0).toFixed(2)} م² · المعادلة من ملف القصات.</p>
-              ) : <p className="mt-1 text-[10px] text-amber-700 dark:text-amber-400">بدون ملف قصة لن نحسب م² حتى لا نستخدم مسننًا غير مؤكد.</p>}
+            <div className="md:col-span-2 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-3 text-[11px] text-slate-600 dark:text-slate-400">
+              الإنتاج هنا مستقل: البنط والكمية تُسجل من الوردية نفسها. الأوزان والأمتار وبيانات ملفات القصات تُعالج في شاشة القصات والمخزون، ولا تُسحب إلى سجل الإنتاج.
             </div>
             <div>
               <label className="block text-slate-600 dark:text-slate-400 mb-1">ساعات التشغيل الفعلية</label>
@@ -616,7 +558,6 @@ export function ProductionView() {
               <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 <th className="py-2.5 px-4">السجل والتاريخ</th>
                 <th className="py-2.5 px-4">الماكينة والوردية</th>
-                <th className="py-2.5 px-4">الطلبية والصنف</th>
                 <th className="py-2.5 px-4">الكمية والساعات</th>
                 <th className="py-2.5 px-4">نفس كمية البنط لكل فرد</th>
                 <th className="py-2.5 px-4">الحالة والشروط</th>
@@ -643,20 +584,6 @@ export function ProductionView() {
                   <td className="py-3 px-4">
                     <div className="font-mono tabular-nums font-medium">ماكينة {entry.machineNumber}</div>
                     <div className="text-[11px] text-slate-500">{entry.shiftName}</div>
-                    {entry.storyFileName && <div className="mt-1 text-[10px] text-teal-700 dark:text-teal-400">{entry.storyFileName} · مسنن {entry.operatingGear} / الرسم {entry.drawingGear}</div>}
-                    {entry.squareMetersPerBunt && <div className="text-[10px] text-indigo-700 dark:text-indigo-300">{(entry.quantityProduced * entry.squareMetersPerBunt).toFixed(2)} م² محسوبة</div>}
-                  </td>
-                  <td className="py-3 px-4">
-                    {entry.orderNumber ? (
-                      <>
-                        <div className="font-mono tabular-nums text-teal-700 dark:text-teal-400 font-medium">
-                          {entry.orderNumber}
-                        </div>
-                        <div className="text-[11px] text-slate-500">{entry.productName}</div>
-                      </>
-                    ) : (
-                      <span className="text-red-600 text-[11px]">غير مربوط بطلبية</span>
-                    )}
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">
                     <div className="font-semibold">
@@ -687,7 +614,6 @@ export function ProductionView() {
                     <div className="text-[10px] text-slate-500">
                       {[
                         entry.criteria.hasQuantity ? 'كمية ✓' : 'كمية ✗',
-                        entry.criteria.hasOrderLink ? 'طلبية ✓' : 'طلبية ✗',
                         entry.criteria.hasCrew ? (entry.isHistoricalImport && entry.participants.length === 0 ? 'بدون طاقم بالملف ✓' : 'طاقم ✓') : 'طاقم ✗',
                         entry.criteria.hasHours ? 'ساعات ✓' : 'ساعات ✗',
                       ].join(' · ')}
