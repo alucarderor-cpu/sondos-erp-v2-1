@@ -2469,6 +2469,58 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
   }
 });
 
+apiRouter.delete('/stories/file/:fileName', requireAuth, requirePermission('cutting.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const fileName = decodeURIComponent(String(req.params.fileName || '')).trim();
+    if (!fileName || fileName.length > 255) return res.status(400).json({ error: 'اسم ملف القصة غير صالح' });
+    const deleted = await db.transaction(async (tx) => {
+      await tx.execute(sql\`select id from order_stories where file_name = \${fileName} for update\`);
+      const rows = await tx.select({ id: orderStories.id, storagePath: orderStories.storagePath }).from(orderStories).where(eq(orderStories.fileName, fileName));
+      if (!rows.length) throw new Error('STORY_FILE_NOT_FOUND');
+      const rowIds = rows.map((row) => Number(row.id));
+      const received = await tx.select({ id: finishedGoodsTransactions.id }).from(finishedGoodsTransactions)
+        .where(inArray(finishedGoodsTransactions.sourceStoryRowId, rowIds));
+      if (received.length) throw new Error('STORY_FILE_ALREADY_RECEIVED');
+      const storagePaths = [...new Set(rows.map((row) => String(row.storagePath || '')).filter(Boolean))];
+      if (storagePaths.some((path) => !path.startsWith('stories/'))) throw new Error('STORY_STORAGE_PATH_INVALID');
+      await tx.delete(orderStories).where(eq(orderStories.fileName, fileName));
+      return { deletedRows: rows.length, storagePaths };
+    });
+    let storageDeleted = true;
+    if (deleted.storagePaths.length) {
+      try {
+        const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
+        const response = await fetch(supabaseUrl + '/storage/v1/object/story-files', {
+          method: 'DELETE',
+          headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prefixes: deleted.storagePaths }),
+        });
+        if (!response.ok) {
+          storageDeleted = false;
+          console.warn('Story rows deleted but original storage object could not be removed:', await response.text().catch(() => ''));
+        }
+      } catch (storageError) {
+        storageDeleted = false;
+        console.warn('Story rows deleted but storage cleanup failed:', storageError);
+      }
+    }
+    await writeAuditLog({
+      actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole,
+      action: 'DELETE_STORY_FILE', tableName: 'order_stories', recordId: fileName,
+      summaryAr: 'حذف ملف قصة ' + fileName + ' — ' + deleted.deletedRows + ' صف',
+      beforeData: { fileName, deletedRows: deleted.deletedRows }, afterData: { storageDeleted },
+    });
+    res.json({ success: true, deletedRows: deleted.deletedRows, storageDeleted });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'STORY_FILE_NOT_FOUND') return res.status(404).json({ error: 'ملف القصة غير موجود' });
+    if (message === 'STORY_FILE_ALREADY_RECEIVED') return res.status(409).json({ error: 'لا يمكن حذف ملف القصة؛ تم ترحيل صف أو أكثر منه إلى مخزن السجاد. راجع حركات المخزون أولًا.' });
+    if (message === 'STORY_STORAGE_PATH_INVALID') return res.status(409).json({ error: 'مسار ملف القصة غير صالح؛ لم يتم تنفيذ الحذف.' });
+    console.error('Delete story file failed:', error);
+    res.status(500).json({ error: 'تعذر حذف ملف القصة' });
+  }
+});
+
 apiRouter.get('/stories/:id/download', requireAuth, requirePermission('cutting.view'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
