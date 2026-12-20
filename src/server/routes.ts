@@ -2302,12 +2302,12 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       if (scheduleMachineNumber !== String(machineNumber).replace(/^s/i, '')) {
         return res.status(400).json({ error: 'رقم النول في Schedule داخل ملف الإكسيل لا يطابق رقم النول في اسم الملف؛ راجع الملف قبل الاستيراد.' });
       }
-      const scheduleGearParts = scheduleParts.slice(2);
-      if (scheduleGearParts.length) {
-        const parsedScheduleGear = Number(scheduleGearParts.length > 1 ? scheduleGearParts[0] + '.' + scheduleGearParts.slice(1).join('') : scheduleGearParts[0]);
-        if (Number.isFinite(parsedScheduleGear) && Math.abs(parsedScheduleGear - gear) > 0.0001) {
-          return res.status(400).json({ error: 'المسنن في Schedule داخل ملف الإكسيل لا يطابق المسنن في اسم الملف؛ راجع الملف قبل الاستيراد.' });
-        }
+      const lastSchedulePart = scheduleParts[scheduleParts.length - 1] || '';
+      const previousSchedulePart = scheduleParts[scheduleParts.length - 2] || '';
+      const hasSplitScheduleGear = /^\\d+$/.test(previousSchedulePart) && /^\\d+$/.test(lastSchedulePart);
+      const parsedScheduleGear = Number(hasSplitScheduleGear ? previousSchedulePart + '.' + lastSchedulePart : lastSchedulePart.replace(',', '.'));
+      if (Number.isFinite(parsedScheduleGear) && parsedScheduleGear > 0 && Math.abs(parsedScheduleGear - gear) > 0.0001) {
+        return res.status(400).json({ error: 'المسنن في Schedule داخل ملف الإكسيل لا يطابق المسنن في اسم الملف؛ راجع الملف قبل الاستيراد.' });
       }
     }
     if (ratio == null || !Number.isFinite(ratio) || ratio <= 0) return res.status(409).json({ error: 'يجب تسجيل نسبة الطرح للماكينة قبل استيراد القصة' });
