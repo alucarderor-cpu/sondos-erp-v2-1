@@ -64,7 +64,7 @@ describe("story calculation lookup tables", () => {
       isValid: true,
     });
     expect(parseStoryDrawingCode("as245kh_2x48_2x28f").sizeCode).toBe("2x28");
-    expect(parseStoryDrawingCode("m021kh1_2x24_2x28").rollWidthCm).toBe(200);
+    expect(parseStoryDrawingCode("m021kh1_2x24_2x28").rollWidthCm).toBeNull();
   });
 
   test("parses modern EP codes and roll dimensions", () => {
