@@ -1,6 +1,6 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { calculateStoryMetrics, resolveStorySize, resolveStoryWeight } from "./story-calculations";
+import { calculateStoryMetrics, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from "./story-calculations";
 
 describe("story calculation lookup tables", () => {
   test("uses the general weight table for non-104 looms", () => {
@@ -54,4 +54,31 @@ describe("story calculation lookup tables", () => {
       weightKg: null,
     });
   });
+
+  test("parses legacy EP codes without guessing missing design or color metadata", () => {
+    expect(parseStoryDrawingCode("m021kh1_2x24_2x28")).toEqual({
+      drawingCode: "m021kh1_2x24_2x28",
+      designCode: "m021kh1_2x24_2x28",
+      colorCode: "",
+      sizeCode: "2x28",
+      isValid: true,
+    });
+    expect(parseStoryDrawingCode("as245kh_2x48_2x28f").sizeCode).toBe("2x28");
+  });
+
+  test("parses modern EP codes and roll dimensions", () => {
+    expect(parseStoryDrawingCode("as584fbr_257_1x25")).toMatchObject({
+      designCode: "as584",
+      colorCode: "br",
+      sizeCode: "1x25",
+      isValid: true,
+    });
+    expect(parseStoryDrawingCode("as366fggrl02_148_12x25")).toMatchObject({
+      designCode: "as366",
+      colorCode: "ggr",
+      sizeCode: "12x25",
+      isValid: true,
+    });
+  });
+
 });
