@@ -67,6 +67,15 @@ describe("story calculation lookup tables", () => {
     expect(parseStoryDrawingCode("m021kh1_2x24_2x28").rollWidthCm).toBeNull();
   });
 
+  test("rejects EP codes that have a color marker but no final size", () => {
+    expect(parseStoryDrawingCode("as584fbr_257")).toMatchObject({
+      designCode: "as584",
+      colorCode: "br",
+      sizeCode: "",
+      isValid: false,
+    });
+  });
+
   test("parses modern EP codes and roll dimensions", () => {
     expect(parseStoryDrawingCode("as584fbr_257_1x25")).toMatchObject({
       designCode: "as584",
