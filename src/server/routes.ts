@@ -2426,7 +2426,7 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
       const payload = (story.rawPayload || {}) as any;
       const size = payload.parsedSize || {};
       const calc = payload.calculation || {};
-      if (!size.productType || !Number.isFinite(Number(size.widthCm)) || !Number.isFinite(Number(calc.squareMeters)) || calc.weightKg == null) throw new Error('STORY_CALCULATION_INCOMPLETE');
+      if (!size.productType || !Number.isFinite(Number(size.widthCm)) || !Number.isFinite(Number(calc.squareMeters))) throw new Error('STORY_CALCULATION_INCOMPLETE');
       const quantity = Number(story.adjustedCount);
       if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('STORY_QUANTITY_INVALID');
       const [order] = await tx.select().from(orders).where(eq(orders.id, story.orderId));
@@ -2442,9 +2442,9 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
         productType: size.productType, color: story.colorName || story.colorCode || '',
         widthCm: Number(size.widthCm), lengthCm: size.productType === 'carpet' ? Number(size.lengthCm) : null,
         rollLengthM: size.productType === 'roll' ? Number(size.rollLengthM) : null,
-        squareMeters: Number(calc.squareMeters), weightKg: Number(calc.weightKg), sourceStoryFileName: story.fileName,
+        squareMeters: Number(calc.squareMeters), sourceStoryFileName: story.fileName,
         quantity, unit: size.productType === 'roll' ? 'رول' : 'قطعة',
-        notes: 'ترحيل تلقائي من صف القصة ' + story.fileName + ' / ' + story.sourceRow,
+        notes: 'ترحيل تلقائي من صف القصة ' + story.fileName + ' / ' + story.sourceRow + ' — الوزن غير محسوب، وقيمة 0 في المخزن تعني غير متاح وليست وزنًا فعليًا',
         createdByUid: req.authContext!.uid,
       }).returning();
       const [movement] = await tx.insert(finishedGoodsTransactions).values({
