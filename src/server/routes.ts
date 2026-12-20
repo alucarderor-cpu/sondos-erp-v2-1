@@ -2334,11 +2334,8 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       const resolvedSize = resolveStorySize(sizeCode);
       const weightInfo = resolveStoryWeight(String(machineNumber), String(scheduleName || ''));
       const storyMetrics = resolvedSize ? calculateStoryMetrics(sourceCount * 2, resolvedSize, weightInfo.weightValue) : null;
-      const sizeParts = sizeCode.match(/^(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)$/);
-      const rollWidthMeters = sizeParts ? Number(sizeParts[1].replace(',', '.')) : NaN;
-      const rollLengthMeters = sizeParts ? Number(sizeParts[2].replace(',', '.')) : NaN;
-      const rollWidthCm = resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : (Number.isFinite(rollWidthMeters) && rollWidthMeters > 0 && rollWidthMeters <= 4 ? rollWidthMeters * 100 : null);
-      const rollLengthCm = resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : (Number.isFinite(rollLengthMeters) && rollLengthMeters > 0 && rollLengthMeters <= 100 ? rollLengthMeters * 100 : null);
+      const rollWidthCm = resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : null;
+      const rollLengthCm = resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : null;
       return {
         storyKey: String(fileName).trim() + '::' + String(row.sheetName || sheetName || '') + '::' + String(row.sourceRow || index + 5),
         fileName: String(fileName).trim(),
