@@ -22,7 +22,8 @@ const SIZE_DEFINITIONS: Record<string, Omit<StorySize, 'code'>> = {
 };
 
 const GENERAL_WEIGHTS: Record<string, number> = { '45': 1100, '44_5': 1100, '43_5': 1100, '43': 1100, '53_5': 1300, '47_5': 1200 };
-const S104_WEIGHTS: Record<string, number> = { '45': 1200, '44_5': 1200, '43_5': 1200, '43': 1200, '50_5': 1500, '57_5': 1500, '61_5': 1600, '69_5': 1800, '77_5': 2000 };
+// Keep this table identical to weights_s104.txt. Do not fall back to the general loom table.
+const S104_WEIGHTS: Record<string, number> = { '50_5': 1500, '57_5': 1500, '61_5': 1600, '69_5': 1800, '77_5': 2000 };
 
 export function normalizeStorySizeCode(value: string): string {
   return String(value || '').trim().replace(',', '.').replace(/\./g, '_').toLowerCase();
