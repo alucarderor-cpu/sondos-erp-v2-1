@@ -41,7 +41,13 @@ export function resolveStorySize(sizeCode: string): StorySize | null {
 
 export function resolveStoryWeight(machineNumber: string, scheduleName: string): { weightValue: number | null; gearCode: string } {
   const parts = String(scheduleName || '').trim().split('_').filter(Boolean);
-  const gearCode = normalizeStorySizeCode(parts.slice(2).join('_'));
+  // Story names may themselves contain underscores. The operating gear is always
+  // the final token, or the final two numeric tokens for a split decimal (53_5).
+  const last = parts.at(-1) || '';
+  const previous = parts.at(-2) || '';
+  const hasSplitDecimal = /^\\d+$/.test(previous) && /^\\d+$/.test(last);
+  const gearTokens = hasSplitDecimal ? [previous, last] : [last];
+  const gearCode = normalizeStorySizeCode(gearTokens.join('_'));
   const weights = String(machineNumber).replace(/^s/i, '') === '104' ? S104_WEIGHTS : GENERAL_WEIGHTS;
   const value = weights[gearCode];
   return { weightValue: Number.isFinite(value) ? value : null, gearCode };
