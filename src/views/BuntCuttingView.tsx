@@ -412,13 +412,13 @@ export function CuttingView() {
         for (let r = 0; r < Math.min(range.e.r + 1, 20); r++) {
           for (let c = 0; c < Math.min(range.e.c + 1, 12); c++) {
             const rawLabel = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim();
-            const inlineValue = rawLabel.match(/^schedule\\s*length\\s*[:=]\\s*(-?[\\d٠-٩۰-۹]+(?:[.,][\\d٠-٩۰-۹]+)?)$/i);
-            const label = rawLabel.toLowerCase().replace(/[_-]+/g, ' ').replace(/[:=]/g, '').replace(/\\s+/g, ' ').trim();
+            const inlineValue = rawLabel.match(/^schedule\s*length\s*[:=]\s*(-?[\d٠-٩۰-۹]+(?:[.,][\d٠-٩۰-۹]+)?)$/i);
+            const label = rawLabel.toLowerCase().replace(/[_-]+/g, ' ').replace(/[:=]/g, '').replace(/\s+/g, ' ').trim();
             if (inlineValue) {
               const parsed = parseNumeric(inlineValue[1]);
               if (Number.isFinite(parsed) && parsed >= 0) return parsed;
             }
-            if (/^schedule\\s*length$/.test(label)) {
+            if (/^schedule\s*length$/.test(label)) {
               const candidates = [
                 ...Array.from({ length: 4 }, (_, offset) => worksheet[XLSX.utils.encode_cell({ r, c: c + offset + 1 })]?.v),
                 worksheet[XLSX.utils.encode_cell({ r: r + 1, c })]?.v,
