@@ -10,6 +10,17 @@ describe("story calculation lookup tables", () => {
     });
   });
 
+  test("reads the operating gear from the final Schedule tokens when story names contain underscores", () => {
+    expect(resolveStoryWeight("102", "s102_harir_special_53_5")).toEqual({
+      weightValue: 1300,
+      gearCode: "53_5",
+    });
+    expect(resolveStoryWeight("102", "s102_harir_special_45")).toEqual({
+      weightValue: 1100,
+      gearCode: "45",
+    });
+  });
+
   test("uses only the dedicated S104 weight table", () => {
     expect(resolveStoryWeight("104", "s104_story_50_5")).toEqual({
       weightValue: 1500,
