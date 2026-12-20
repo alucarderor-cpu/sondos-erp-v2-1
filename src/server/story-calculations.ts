@@ -59,3 +59,30 @@ export function calculateStoryMetrics(adjustedCount: number, size: StorySize, we
   // Preserve the source value and do not convert it to kilograms without an approved formula.
   return { adjustedCount, squareMeters, weightValue, weightKg: null };
 }
+
+
+export type ParsedStoryDrawingCode = { drawingCode: string; designCode: string; colorCode: string; sizeCode: string; isValid: boolean };
+
+/**
+ * Supports both the newer design+color notation (as584fbr_257_1x25)
+ * and legacy EP values without an explicit color separator (m021kh1_2x24_2x28).
+ * When multiple dimensions are present, the final dimension is the finished size.
+ * Unknown legacy design/color fragments are preserved rather than guessed.
+ */
+export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
+  const drawingCode = String(value || '').trim();
+  const colorMatch = drawingCode.match(/^(.+?)f([a-z]{2,3})(.*)$/i);
+  const sizeSource = colorMatch ? colorMatch[3] || '' : drawingCode;
+  const sizePattern = /(?:^|[_-])(\\d+(?:[.,]\\d+)?)x(\\d+(?:[.,]\\d+)?)(?=$|[_-]|[a-z])/gi;
+  let lastSize: RegExpExecArray | null = null;
+  let match: RegExpExecArray | null;
+  while ((match = sizePattern.exec(sizeSource)) !== null) lastSize = match;
+  const sizeCode = lastSize ? lastSize[1] + 'x' + lastSize[2] : '';
+  return {
+    drawingCode,
+    designCode: colorMatch?.[1] || drawingCode,
+    colorCode: colorMatch?.[2]?.toLowerCase() || '',
+    sizeCode,
+    isValid: Boolean(drawingCode && sizeCode),
+  };
+}
