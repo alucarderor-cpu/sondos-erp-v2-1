@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Download, FileSpreadsheet, Plus, Upload } from 'lucide-react';
+import { CheckCircle2, Download, FileSpreadsheet, Plus, Trash2, Upload } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -325,6 +325,7 @@ export function CuttingView() {
   const [storyName, setStoryName] = useState('');
   const [scheduleName, setScheduleName] = useState('');
   const [receivingStoryId, setReceivingStoryId] = useState<number | null>(null);
+  const [deletingStoryFile, setDeletingStoryFile] = useState<string | null>(null);
   const [machineNumber, setMachineNumber] = useState('');
   const [operatingGear, setOperatingGear] = useState(0);
   const [selectedOrderId, setSelectedOrderId] = useState('');
@@ -408,28 +409,28 @@ export function CuttingView() {
       };
 
       const readScheduleLength = (worksheet: XLSX.WorkSheet): number | null => {
-        const range = worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']) : { e: { r: 0, c: 0 } };
-        for (let r = 0; r < Math.min(range.e.r + 1, 20); r++) {
-          for (let c = 0; c < Math.min(range.e.c + 1, 12); c++) {
+        const range = worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']) : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
+        // Excel may expose an empty/formula cell as 0. Ignore it and keep looking for the positive Schedule length.
+        for (let r = range.s.r; r <= range.e.r; r++) {
+          for (let c = range.s.c; c <= range.e.c; c++) {
             const rawLabel = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim();
             const inlineValue = rawLabel.match(/^schedule\s*length\s*[:=]\s*(-?[\d٠-٩۰-۹]+(?:[.,][\d٠-٩۰-۹]+)?)$/i);
             const label = rawLabel.toLowerCase().replace(/[_-]+/g, ' ').replace(/[:=]/g, '').replace(/\s+/g, ' ').trim();
             if (inlineValue) {
               const parsed = parseNumeric(inlineValue[1]);
-              if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+              if (Number.isFinite(parsed) && parsed > 0) return parsed;
             }
             if (/^schedule\s*length$/.test(label)) {
               const candidates = [
-                ...Array.from({ length: 4 }, (_, offset) => worksheet[XLSX.utils.encode_cell({ r, c: c + offset + 1 })]?.v),
+                ...Array.from({ length: 8 }, (_, offset) => worksheet[XLSX.utils.encode_cell({ r, c: c + offset + 1 })]?.v),
                 worksheet[XLSX.utils.encode_cell({ r: r + 1, c })]?.v,
+                worksheet[XLSX.utils.encode_cell({ r: r + 1, c: c + 1 })]?.v,
               ];
               for (const candidate of candidates) {
-                if (candidate !== undefined && candidate !== null && String(candidate).trim() !== '') {
-                  const parsed = parseNumeric(candidate);
-                  if (Number.isFinite(parsed) && parsed >= 0) return parsed;
-                }
+                if (candidate === undefined || candidate === null || String(candidate).trim() === '') continue;
+                const parsed = parseNumeric(candidate);
+                if (Number.isFinite(parsed) && parsed > 0) return parsed;
               }
-              return null;
             }
           }
         }
@@ -663,6 +664,28 @@ export function CuttingView() {
     }
   };
 
+  const deleteStoryFile = async (story: { fileName: string; storyName: string }) => {
+    if (!hasPermission('cutting.manage')) return;
+    const label = story.storyName || story.fileName;
+    if (!window.confirm('تأكيد حذف ملف القصة بالكامل؟\\n' + label + '\\nسيتم حذف كل صفوف هذا الملف، ولن يُسمح بالحذف إذا تم ترحيل أي صف منه إلى مخزن السجاد.')) return;
+    try {
+      setDeletingStoryFile(story.fileName);
+      setError(null);
+      const result = await apiFetch<{ deletedRows: number; storageDeleted: boolean }>(
+        '/api/stories/file/' + encodeURIComponent(story.fileName),
+        { method: 'DELETE' },
+      );
+      setNotice(result.storageDeleted
+        ? 'تم حذف ملف القصة وكل صفوفه (' + result.deletedRows + ' صف).'
+        : 'تم حذف سجلات القصة، لكن تعذر حذف الملف الأصلي من التخزين؛ راجع سجل الخادم.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حذف ملف القصة');
+    } finally {
+      setDeletingStoryFile(null);
+    }
+  };
+
   const filtered = (data?.stories ?? []).filter(row =>
     [row.fileName, row.storyName, row.machineNumber, row.orderNumber, row.designCode, row.colorCode].join(' ').toLowerCase().includes(search.toLowerCase())
   );
@@ -849,7 +872,10 @@ export function CuttingView() {
             {storySummaries.map(story => <div key={story.key} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div><div className="font-semibold text-sm">{story.storyName || story.fileName}</div><div className="text-[11px] text-slate-500">{story.fileName} · نول {story.machineNumber}</div></div>
-                <span className="text-[10px] rounded bg-slate-100 dark:bg-slate-800 px-2 py-1">{story.orderNumber || 'غير مربوطة'}</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] rounded bg-slate-100 dark:bg-slate-800 px-2 py-1">{story.orderNumber || 'غير مربوطة'}</span>
+                  {hasPermission('cutting.manage') && <button type="button" disabled={deletingStoryFile === story.fileName} onClick={() => void deleteStoryFile(story)} className="inline-flex items-center gap-1 rounded-md border border-red-300 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"><Trash2 className="h-3.5 w-3.5" />{deletingStoryFile === story.fileName ? 'جارٍ الحذف...' : 'حذف القصة'}</button>}
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">العدد الأصلي</div><strong>{story.sourceCount.toLocaleString('en-US')}</strong></div>
