@@ -87,6 +87,6 @@ export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
     sizeCode,
     rollWidthCm: Number.isFinite(widthM) && widthM > 0 && widthM <= 4 ? widthM * 100 : null,
     rollLengthCm: Number.isFinite(lengthM) && lengthM > 0 && lengthM <= 100 ? lengthM * 100 : null,
-    isValid: Boolean(drawingCode && sizeCode),
+    isValid: Boolean(drawingCode && (colorMatch || sizeCode)),
   };
 }
