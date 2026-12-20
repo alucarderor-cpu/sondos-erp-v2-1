@@ -2478,9 +2478,14 @@ apiRouter.delete('/stories/file/:fileName', requireAuth, requirePermission('cutt
       const rows = await tx.select({ id: orderStories.id, storagePath: orderStories.storagePath }).from(orderStories).where(eq(orderStories.fileName, fileName));
       if (!rows.length) throw new Error('STORY_FILE_NOT_FOUND');
       const rowIds = rows.map((row) => Number(row.id));
-      const received = await tx.select({ id: finishedGoodsTransactions.id }).from(finishedGoodsTransactions)
-        .where(inArray(finishedGoodsTransactions.sourceStoryRowId, rowIds));
-      if (received.length) throw new Error('STORY_FILE_ALREADY_RECEIVED');
+      const [received, existingLots] = await Promise.all([
+        tx.select({ id: finishedGoodsTransactions.id }).from(finishedGoodsTransactions)
+          .where(inArray(finishedGoodsTransactions.sourceStoryRowId, rowIds)),
+        tx.select({ id: finishedGoodsLots.id }).from(finishedGoodsLots)
+          .where(eq(finishedGoodsLots.sourceStoryFileName, fileName)),
+      ]);
+      // Protect both the receipt movement and its finished-goods lot, including legacy or partially tracked receipts.
+      if (received.length || existingLots.length) throw new Error('STORY_FILE_ALREADY_RECEIVED');
       const storagePaths = [...new Set(rows.map((row) => String(row.storagePath || '')).filter(Boolean))];
       if (storagePaths.some((path) => !path.startsWith('stories/'))) throw new Error('STORY_STORAGE_PATH_INVALID');
       await tx.delete(orderStories).where(eq(orderStories.fileName, fileName));
