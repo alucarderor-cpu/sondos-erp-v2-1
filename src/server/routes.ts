@@ -2471,7 +2471,7 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
 
 apiRouter.delete('/stories/file/:fileName', requireAuth, requirePermission('cutting.manage'), async (req: AuthRequest, res: Response) => {
   try {
-    const fileName = decodeURIComponent(String(req.params.fileName || '')).trim();
+    const fileName = String(req.params.fileName || '').trim(); // Express already URL-decodes route parameters.
     if (!fileName || fileName.length > 255) return res.status(400).json({ error: 'اسم ملف القصة غير صالح' });
     const deleted = await db.transaction(async (tx) => {
       await tx.execute(sql\`select id from order_stories where file_name = \${fileName} for update\`);
