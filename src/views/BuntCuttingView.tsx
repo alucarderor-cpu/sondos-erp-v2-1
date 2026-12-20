@@ -667,7 +667,7 @@ export function CuttingView() {
   const deleteStoryFile = async (story: { fileName: string; storyName: string }) => {
     if (!hasPermission('cutting.manage')) return;
     const label = story.storyName || story.fileName;
-    if (!window.confirm('تأكيد حذف ملف القصة بالكامل؟\\n' + label + '\\nسيتم حذف كل صفوف هذا الملف، ولن يُسمح بالحذف إذا تم ترحيل أي صف منه إلى مخزن السجاد.')) return;
+    if (!window.confirm('تأكيد حذف ملف القصة بالكامل؟\n' + label + '\nسيتم حذف كل صفوف هذا الملف، ولن يُسمح بالحذف إذا تم ترحيل أي صف منه إلى مخزن السجاد.')) return;
     try {
       setDeletingStoryFile(story.fileName);
       setError(null);
