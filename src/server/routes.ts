@@ -2474,7 +2474,7 @@ apiRouter.delete('/stories/file/:fileName', requireAuth, requirePermission('cutt
     const fileName = String(req.params.fileName || '').trim(); // Express already URL-decodes route parameters.
     if (!fileName || fileName.length > 255) return res.status(400).json({ error: 'اسم ملف القصة غير صالح' });
     const deleted = await db.transaction(async (tx) => {
-      await tx.execute(sql\`select id from order_stories where file_name = \${fileName} for update\`);
+      await tx.execute(sql`select id from order_stories where file_name = ${fileName} for update`);
       const rows = await tx.select({ id: orderStories.id, storagePath: orderStories.storagePath }).from(orderStories).where(eq(orderStories.fileName, fileName));
       if (!rows.length) throw new Error('STORY_FILE_NOT_FOUND');
       const rowIds = rows.map((row) => Number(row.id));
