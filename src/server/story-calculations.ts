@@ -71,22 +71,21 @@ export type ParsedStoryDrawingCode = { drawingCode: string; designCode: string; 
  */
 export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
   const drawingCode = String(value || '').trim();
-  const colorMatch = drawingCode.match(/^(.+?)f([a-z]{2,3})(.*)$/i);
+  const colorMatch = drawingCode.match(/^(.+?)f([a-z0-9]{2,3})(.*)$/i);
   const sizeSource = colorMatch ? colorMatch[3] || '' : drawingCode;
   const sizePattern = /(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?=$|[_-]|[a-z])/gi;
   let lastSize: RegExpExecArray | null = null;
   let match: RegExpExecArray | null;
   while ((match = sizePattern.exec(sizeSource)) !== null) lastSize = match;
   const sizeCode = lastSize ? lastSize[1] + 'x' + lastSize[2] : '';
-  const widthM = lastSize ? Number(lastSize[1].replace(',', '.')) : NaN;
-  const lengthM = lastSize ? Number(lastSize[2].replace(',', '.')) : NaN;
+  const resolvedSize = resolveStorySize(sizeCode);
   return {
     drawingCode,
     designCode: colorMatch?.[1] || drawingCode,
     colorCode: colorMatch?.[2]?.toLowerCase() || '',
     sizeCode,
-    rollWidthCm: Number.isFinite(widthM) && widthM > 0 && widthM <= 4 ? widthM * 100 : null,
-    rollLengthCm: Number.isFinite(lengthM) && lengthM > 0 && lengthM <= 100 ? lengthM * 100 : null,
+    rollWidthCm: resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : null,
+    rollLengthCm: resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : null,
     isValid: Boolean(drawingCode && (colorMatch || sizeCode)),
   };
 }
