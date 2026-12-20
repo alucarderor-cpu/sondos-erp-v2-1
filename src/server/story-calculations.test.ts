@@ -78,6 +78,22 @@ describe("story calculation lookup tables", () => {
       designCode: "as366",
       colorCode: "ggr",
       sizeCode: "12x25",
+      rollWidthCm: 120,
+      rollLengthCm: 2500,
+      isValid: true,
+    });
+    expect(parseStoryDrawingCode("as583fbr1_257d_8x25")).toMatchObject({
+      designCode: "as583",
+      colorCode: "br1",
+      sizeCode: "8x25",
+      rollWidthCm: 80,
+      rollLengthCm: 2500,
+      isValid: true,
+    });
+    expect(parseStoryDrawingCode("as245kh_2x48_2x28")).toMatchObject({
+      sizeCode: "2x28",
+      rollWidthCm: null,
+      rollLengthCm: null,
       isValid: true,
     });
   });
