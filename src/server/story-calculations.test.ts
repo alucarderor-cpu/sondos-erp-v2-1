@@ -1,3 +1,4 @@
+// @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
 import { calculateStoryMetrics, resolveStorySize, resolveStoryWeight } from "./story-calculations";
 
