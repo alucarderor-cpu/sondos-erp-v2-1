@@ -362,9 +362,9 @@ export function CuttingView() {
     try {
       setError(null);
       setNotice('');
-      if (!/\.(xlsx|xlsm)$/i.test(selected.name)) throw new Error('ارفع ملف قصة بصيغة XLSX أو XLSM');
+      if (!/\.(xlsx|xlsm|xls)$/i.test(selected.name)) throw new Error('ارفع ملف قصة بصيغة XLS أو XLSX أو XLSM');
       if (selected.size > 20 * 1024 * 1024) throw new Error('حجم الملف أكبر من 20 ميجابايت');
-      const baseName = selected.name.replace(/\.(xlsx|xlsm)$/i, '').trim();
+      const baseName = selected.name.replace(/\.(xlsx|xlsm|xls)$/i, '').trim();
       // Read the machine prefix and final gear tokens from the right, preserving underscores inside story names.
       const nameParts = baseName.split('_');
       if (nameParts.length < 3 || !/^s\d+$/i.test(nameParts[0])) throw new Error('اسم الملف غير مطابق للنمط المتوقع: s102_harir010_53_5');
