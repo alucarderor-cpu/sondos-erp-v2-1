@@ -61,7 +61,7 @@ export function calculateStoryMetrics(adjustedCount: number, size: StorySize, we
 }
 
 
-export type ParsedStoryDrawingCode = { drawingCode: string; designCode: string; colorCode: string; sizeCode: string; isValid: boolean };
+export type ParsedStoryDrawingCode = { drawingCode: string; designCode: string; colorCode: string; sizeCode: string; rollWidthCm: number | null; rollLengthCm: number | null; isValid: boolean };
 
 /**
  * Supports both the newer design+color notation (as584fbr_257_1x25)
@@ -78,11 +78,15 @@ export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
   let match: RegExpExecArray | null;
   while ((match = sizePattern.exec(sizeSource)) !== null) lastSize = match;
   const sizeCode = lastSize ? lastSize[1] + 'x' + lastSize[2] : '';
+  const widthM = lastSize ? Number(lastSize[1].replace(',', '.')) : NaN;
+  const lengthM = lastSize ? Number(lastSize[2].replace(',', '.')) : NaN;
   return {
     drawingCode,
     designCode: colorMatch?.[1] || drawingCode,
     colorCode: colorMatch?.[2]?.toLowerCase() || '',
     sizeCode,
+    rollWidthCm: Number.isFinite(widthM) && widthM > 0 && widthM <= 4 ? widthM * 100 : null,
+    rollLengthCm: Number.isFinite(lengthM) && lengthM > 0 && lengthM <= 100 ? lengthM * 100 : null,
     isValid: Boolean(drawingCode && sizeCode),
   };
 }
