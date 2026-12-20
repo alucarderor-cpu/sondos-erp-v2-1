@@ -2304,7 +2304,7 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       }
       const lastSchedulePart = scheduleParts[scheduleParts.length - 1] || '';
       const previousSchedulePart = scheduleParts[scheduleParts.length - 2] || '';
-      const hasSplitScheduleGear = /^\\d+$/.test(previousSchedulePart) && /^\\d+$/.test(lastSchedulePart);
+      const hasSplitScheduleGear = /^\d+$/.test(previousSchedulePart) && /^\d+$/.test(lastSchedulePart);
       const parsedScheduleGear = Number(hasSplitScheduleGear ? previousSchedulePart + '.' + lastSchedulePart : lastSchedulePart.replace(',', '.'));
       if (Number.isFinite(parsedScheduleGear) && parsedScheduleGear > 0 && Math.abs(parsedScheduleGear - gear) > 0.0001) {
         return res.status(400).json({ error: 'المسنن في Schedule داخل ملف الإكسيل لا يطابق المسنن في اسم الملف؛ راجع الملف قبل الاستيراد.' });
