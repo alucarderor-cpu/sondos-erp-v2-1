@@ -410,26 +410,50 @@ export function CuttingView() {
 
       const readScheduleLength = (worksheet: XLSX.WorkSheet): number | null => {
         const range = worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']) : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
-        // Excel may expose an empty/formula cell as 0. Ignore it and keep looking for the positive Schedule length.
+        const readPositive = (cell: XLSX.CellObject | undefined): number | null => {
+          if (!cell) return null;
+          const values = [cell.v, cell.w];
+          for (const value of values) {
+            if (value === undefined || value === null || String(value).trim() === '') continue;
+            const parsed = parseNumeric(value);
+            if (Number.isFinite(parsed) && parsed > 0) return parsed;
+          }
+          return null;
+        };
+        const normalizedLabel = (value: unknown) => String(value ?? '').toLowerCase()
+          .replace(/[_-]+/g, ' ').replace(/[:=]/g, '').replace(/\s+/g, ' ').trim();
+        const readCandidates = (r: number, c: number): number | null => {
+          const candidates = [
+            ...Array.from({ length: 12 }, (_, offset) => worksheet[XLSX.utils.encode_cell({ r, c: c + offset + 1 })]),
+            ...Array.from({ length: 3 }, (_, offset) => worksheet[XLSX.utils.encode_cell({ r: r + offset + 1, c })]),
+            ...Array.from({ length: 3 }, (_, offset) => worksheet[XLSX.utils.encode_cell({ r: r + offset + 1, c: c + 1 })]),
+          ];
+          for (const candidate of candidates) {
+            const parsed = readPositive(candidate);
+            if (parsed != null) return parsed;
+          }
+          return null;
+        };
+
         for (let r = range.s.r; r <= range.e.r; r++) {
           for (let c = range.s.c; c <= range.e.c; c++) {
-            const rawLabel = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim();
-            const inlineValue = rawLabel.match(/^schedule\s*length\s*[:=]\s*(-?[\d٠-٩۰-۹]+(?:[.,][\d٠-٩۰-۹]+)?)$/i);
-            const label = rawLabel.toLowerCase().replace(/[_-]+/g, ' ').replace(/[:=]/g, '').replace(/\s+/g, ' ').trim();
-            if (inlineValue) {
-              const parsed = parseNumeric(inlineValue[1]);
+            const raw = worksheet[XLSX.utils.encode_cell({ r, c })];
+            const label = normalizedLabel(raw?.v ?? raw?.w);
+            const inline = String(raw?.v ?? raw?.w ?? '').trim().match(/^schedule\s*length(?:\s*\([^)]*\))?\s*[:=]\s*(-?[\d٠-٩۰-۹]+(?:[.,][\d٠-٩۰-۹]+)?)$/i);
+            if (inline) {
+              const parsed = parseNumeric(inline[1]);
               if (Number.isFinite(parsed) && parsed > 0) return parsed;
             }
-            if (/^schedule\s*length$/.test(label)) {
-              const candidates = [
-                ...Array.from({ length: 8 }, (_, offset) => worksheet[XLSX.utils.encode_cell({ r, c: c + offset + 1 })]?.v),
-                worksheet[XLSX.utils.encode_cell({ r: r + 1, c })]?.v,
-                worksheet[XLSX.utils.encode_cell({ r: r + 1, c: c + 1 })]?.v,
-              ];
-              for (const candidate of candidates) {
-                if (candidate === undefined || candidate === null || String(candidate).trim() === '') continue;
-                const parsed = parseNumeric(candidate);
-                if (Number.isFinite(parsed) && parsed > 0) return parsed;
+            if (/^schedule\s*length(?:\s*\([^)]*\))?$/.test(label)) {
+              const found = readCandidates(r, c);
+              if (found != null) return found;
+            }
+            // Some machine workbooks split the heading into two adjacent cells.
+            if (label === 'schedule') {
+              const nextLabel = normalizedLabel(worksheet[XLSX.utils.encode_cell({ r, c: c + 1 })]?.v);
+              if (/^length(?:\s*\([^)]*\))?$/.test(nextLabel)) {
+                const found = readCandidates(r, c + 1);
+                if (found != null) return found;
               }
             }
           }
