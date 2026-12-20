@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
+import { parseStoryDrawingCode } from '../server/story-calculations.ts';
 
 interface BuntPayload {
   calculations: Array<{
@@ -387,14 +388,6 @@ export function CuttingView() {
         const normalized = String(value ?? '').replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/\s/g, '').replace(',', '.');
         return normalized === '' ? 0 : Number(normalized);
       };
-      const parseDrawingCode = (value: unknown) => {
-        const code = String(value ?? '').trim();
-        const parsed = code.match(/^(.+?)f([a-z]{2,3})(.*)$/i);
-        const size = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
-        const widthM = size ? Number(size[1].replace(',', '.')) : NaN;
-        const lengthM = size ? Number(size[2].replace(',', '.')) : NaN;
-        return { code, isDrawingCode: Boolean(parsed), sizeCode: size ? size[1] + 'x' + size[2] : '', rollWidthCm: Number.isFinite(widthM) && widthM > 0 && widthM <= 4 ? widthM * 100 : null, rollLengthCm: Number.isFinite(lengthM) && lengthM > 0 && lengthM <= 100 ? lengthM * 100 : null };
-      };
       const readSchedule = (worksheet: XLSX.WorkSheet): string => {
         for (let r = 0; r < Math.min(worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']).e.r + 1 : 0, 15); r++) {
           for (let c = 0; c < 10; c++) {
@@ -504,15 +497,15 @@ export function CuttingView() {
           if (!epValue && (countValue === '' || countValue == null)) continue;
           if (epValue === 'ملخص الأمتار المربعة والأعداد الفعلية للوجهين') break;
           if (!epValue) continue;
-          const parsed = parseDrawingCode(epValue);
-          if (!parsed.isDrawingCode) {
+          const parsed = parseStoryDrawingCode(epValue);
+          if (!parsed.isValid) {
             throw new Error('قيمة EP غير معروفة في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1) + ': ' + epValue);
           }
           const cutbarValues = cutbarIndexes.map(index => parseNumeric(cells[index]));
           const row: ParsedStoryRow = {
             sourceRow: r + 1,
             sheetName: currentSheetName,
-            drawingCode: parsed.code,
+            drawingCode: parsed.drawingCode,
             sizeCode: parsed.sizeCode,
             rollWidthCm: parsed.rollWidthCm,
             rollLengthCm: parsed.rollLengthCm,
@@ -814,10 +807,9 @@ export function CuttingView() {
                 <table className="w-full min-w-[850px] text-right text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','معنى اللون','المقاس','العدد الأصلي','العدد بعد ×2','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
                   <tbody>{previewRows.map(row => {
-                    const parsed = row.drawingCode.match(/^([a-z0-9]+)f([a-z]{2,3})(.*)$/i);
-                    const colorCode = parsed?.[2]?.toLowerCase() || '';
-                    const sizeMatch = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
-                    const sizeCode = sizeMatch ? sizeMatch[1] + 'x' + sizeMatch[2] : '—';
+                    const parsed = parseStoryDrawingCode(row.drawingCode);
+                    const colorCode = parsed.colorCode;
+                    const sizeCode = parsed.sizeCode || '—';
                     return <tr key={row.sourceRow} className="border-t">
                       <td className="p-2">{row.sourceRow}</td><td className="p-2 font-mono">{row.drawingCode}</td>
                       <td className="p-2 font-mono">{colorCode || '—'}</td><td className="p-2">{data.colorCodes.find(item => item.code.toLowerCase() === colorCode)?.nameAr || <span className="text-amber-700 font-semibold">كود غير معرف</span>}</td><td className="p-2 font-mono">{sizeCode}</td><td className="p-2">{row.count}</td><td className="p-2 font-semibold">{row.count * 2}</td>
