@@ -86,6 +86,6 @@ export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
     sizeCode,
     rollWidthCm: resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : null,
     rollLengthCm: resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : null,
-    isValid: Boolean(drawingCode && (colorMatch || sizeCode)),
+    isValid: Boolean(drawingCode && sizeCode),
   };
 }
