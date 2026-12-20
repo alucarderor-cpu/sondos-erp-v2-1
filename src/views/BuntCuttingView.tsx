@@ -885,7 +885,7 @@ export function CuttingView() {
                 <td className="p-3 font-mono">{group.weightValues.size === 1 ? [...group.weightValues][0].toLocaleString('en-US') : group.weightValues.size ? 'قيم متعددة' : 'غير مسجل بالجدول'}</td>
                 <td className="p-3">{group.rows.length}</td>
                 <td className="p-3 flex flex-col gap-1"><button type="button" onClick={() => downloadOriginal(group.rows[0]!)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل الملف</button>
-                  {group.rows.filter(row => !row.receivedInFinishedGoods && hasPermission('inventory.create') && row.orderNumber && row.calculation?.weightKg != null).map(row => <button key={row.id} type="button" disabled={receivingStoryId === row.id} onClick={() => void receiveStoryRow(row)} className="text-xs px-2 py-1 rounded border border-teal-600 text-teal-700 disabled:opacity-50">{receivingStoryId === row.id ? 'جارٍ الترحيل...' : 'ترحيل صف ' + row.sourceRow}</button>)}
+                  {group.rows.filter(row => !row.receivedInFinishedGoods && hasPermission('inventory.create') && row.orderNumber).map(row => <button key={row.id} type="button" disabled={receivingStoryId === row.id} onClick={() => void receiveStoryRow(row)} className="text-xs px-2 py-1 rounded border border-teal-600 text-teal-700 disabled:opacity-50">{receivingStoryId === row.id ? 'جارٍ الترحيل...' : 'ترحيل صف ' + row.sourceRow}</button>)}
                   {group.rows.every(row => row.receivedInFinishedGoods) && <span className="text-emerald-700 font-semibold">تم الترحيل للمخزن</span>}
                 </td>
               </tr>)}
