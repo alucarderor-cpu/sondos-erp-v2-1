@@ -411,9 +411,19 @@ export function CuttingView() {
         const range = worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']) : { e: { r: 0, c: 0 } };
         for (let r = 0; r < Math.min(range.e.r + 1, 20); r++) {
           for (let c = 0; c < Math.min(range.e.c + 1, 12); c++) {
-            const label = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
-            if (/^schedule\s*length$/.test(label)) {
-              for (const candidate of [worksheet[XLSX.utils.encode_cell({ r, c: c + 1 })]?.v, worksheet[XLSX.utils.encode_cell({ r: r + 1, c })]?.v]) {
+            const rawLabel = String(worksheet[XLSX.utils.encode_cell({ r, c })]?.v ?? '').trim();
+            const inlineValue = rawLabel.match(/^schedule\\s*length\\s*[:=]\\s*(-?[\\d٠-٩۰-۹]+(?:[.,][\\d٠-٩۰-۹]+)?)$/i);
+            const label = rawLabel.toLowerCase().replace(/[_-]+/g, ' ').replace(/[:=]/g, '').replace(/\\s+/g, ' ').trim();
+            if (inlineValue) {
+              const parsed = parseNumeric(inlineValue[1]);
+              if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+            }
+            if (/^schedule\\s*length$/.test(label)) {
+              const candidates = [
+                ...Array.from({ length: 4 }, (_, offset) => worksheet[XLSX.utils.encode_cell({ r, c: c + offset + 1 })]?.v),
+                worksheet[XLSX.utils.encode_cell({ r: r + 1, c })]?.v,
+              ];
+              for (const candidate of candidates) {
                 if (candidate !== undefined && candidate !== null && String(candidate).trim() !== '') {
                   const parsed = parseNumeric(candidate);
                   if (Number.isFinite(parsed) && parsed >= 0) return parsed;
@@ -673,6 +683,24 @@ export function CuttingView() {
     }
     return [...bySheet.values()].reduce((sum, value) => sum + value, 0);
   })();
+  const storySummaries = (() => {
+    const summaries = new Map<string, { key: string; fileName: string; storyName: string; orderNumber: string; machineNumber: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; sheetLengths: Map<string, number> }>();
+    for (const row of filtered) {
+      const key = row.fileName || String(row.id);
+      let summary = summaries.get(key);
+      if (!summary) {
+        summary = { key, fileName: row.fileName, storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), sheetLengths: new Map<string, number>() };
+        summaries.set(key, summary);
+      }
+      summary.sourceCount += Number(row.sourceCount || 0);
+      summary.adjustedCount += Number(row.adjustedCount || 0);
+      summary.squareMeters += Number(row.calculation?.squareMeters || 0);
+      if (row.calculation?.weightValue != null) summary.weightValues.add(Number(row.calculation.weightValue));
+      if (row.scheduleLength != null && Number.isFinite(Number(row.scheduleLength)) && !summary.sheetLengths.has(row.sheetName)) summary.sheetLengths.set(row.sheetName, Number(row.scheduleLength));
+    }
+    return [...summaries.values()].map(summary => ({ ...summary, scheduleLength: [...summary.sheetLengths.values()].reduce((sum, value) => sum + value, 0) }));
+  })();
+
   const groupedStories = (() => {
     const groups = new Map<string, { key: string; fileName: string; storyName: string; orderNumber: string; machineNumber: string; designCode: string; colorCode: string; colorName: string; sizeCode: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; rows: StoryRecord[] }>();
     for (const row of filtered) {
@@ -813,6 +841,27 @@ export function CuttingView() {
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي الأمتار المربعة</div><strong className="text-lg">{totalStorySquareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م²</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي البنط (Schedule length)</div><strong className="text-lg">{storyBuntTotal.toLocaleString('en-US', { maximumFractionDigits: 2 })}</strong></div>
       </section>
+
+      {storySummaries.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold">ملخص كل قصة</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {storySummaries.map(story => <div key={story.key} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div><div className="font-semibold text-sm">{story.storyName || story.fileName}</div><div className="text-[11px] text-slate-500">{story.fileName} · نول {story.machineNumber}</div></div>
+                <span className="text-[10px] rounded bg-slate-100 dark:bg-slate-800 px-2 py-1">{story.orderNumber || 'غير مربوطة'}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">العدد الأصلي</div><strong>{story.sourceCount.toLocaleString('en-US')}</strong></div>
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">العدد الفعلي ×2</div><strong>{story.adjustedCount.toLocaleString('en-US')}</strong></div>
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">إجمالي الأمتار</div><strong>{story.squareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م²</strong></div>
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">إجمالي البنط</div><strong>{story.sheetLengths.size ? story.scheduleLength.toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'غير مسجل'}</strong></div>
+              </div>
+              <div className="text-xs"><span className="text-slate-500">قيمة الوزن بالجدول: </span><strong>{story.weightValues.size ? [...story.weightValues].sort((a,b) => a-b).join(' / ') : 'غير مسجلة'}</strong></div>
+            </div>)}
+          </div>
+        </section>
+      )}
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         <div className="p-4 border-b flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
