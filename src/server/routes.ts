@@ -47,7 +47,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateStoryMetrics, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateStoryMetrics, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 
 export const apiRouter = Router();
 
@@ -2326,16 +2326,17 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       if (!drawingCode || ![sourceCount, cmValue, picksValue, cutbar1, cutbar2].every(Number.isFinite) || sourceCount < 0) {
         throw new Error('يوجد صف غير صالح في ملف القصة عند السطر ' + String(row.sourceRow || index + 5));
       }
-      const parsed = drawingCode.match(/^(.+?)f([a-z]{2,3})(.*)$/i);
-      const designCode = parsed?.[1] || drawingCode;
-      const colorCode = parsed?.[2]?.toLowerCase() || '';
-      const sizeMatch = parsed?.[3]?.match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
-      const sizeCode = sizeMatch ? sizeMatch[1] + 'x' + sizeMatch[2] : '';
+      const parsedDrawing = parseStoryDrawingCode(drawingCode);
+      if (!parsedDrawing.isValid) throw new Error('كود EP لا يحتوي على مقاس نهائي معروف عند السطر ' + String(row.sourceRow || index + 5));
+      const designCode = parsedDrawing.designCode;
+      const colorCode = parsedDrawing.colorCode;
+      const sizeCode = parsedDrawing.sizeCode;
       const resolvedSize = resolveStorySize(sizeCode);
       const weightInfo = resolveStoryWeight(String(machineNumber), String(scheduleName || ''));
       const storyMetrics = resolvedSize ? calculateStoryMetrics(sourceCount * 2, resolvedSize, weightInfo.weightValue) : null;
-      const rollWidthMeters = sizeMatch ? Number(sizeMatch[1].replace(',', '.')) : NaN;
-      const rollLengthMeters = sizeMatch ? Number(sizeMatch[2].replace(',', '.')) : NaN;
+      const sizeParts = sizeCode.match(/^(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)$/);
+      const rollWidthMeters = sizeParts ? Number(sizeParts[1].replace(',', '.')) : NaN;
+      const rollLengthMeters = sizeParts ? Number(sizeParts[2].replace(',', '.')) : NaN;
       const rollWidthCm = resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : (Number.isFinite(rollWidthMeters) && rollWidthMeters > 0 && rollWidthMeters <= 4 ? rollWidthMeters * 100 : null);
       const rollLengthCm = resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : (Number.isFinite(rollLengthMeters) && rollLengthMeters > 0 && rollLengthMeters <= 100 ? rollLengthMeters * 100 : null);
       return {
