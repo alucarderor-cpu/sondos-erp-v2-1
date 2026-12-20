@@ -56,7 +56,7 @@ describe("story calculation lookup tables", () => {
   });
 
   test("parses legacy EP codes without guessing missing design or color metadata", () => {
-    expect(parseStoryDrawingCode("m021kh1_2x24_2x28")).toEqual({
+    expect(parseStoryDrawingCode("m021kh1_2x24_2x28")).toMatchObject({
       drawingCode: "m021kh1_2x24_2x28",
       designCode: "m021kh1_2x24_2x28",
       colorCode: "",
@@ -64,6 +64,7 @@ describe("story calculation lookup tables", () => {
       isValid: true,
     });
     expect(parseStoryDrawingCode("as245kh_2x48_2x28f").sizeCode).toBe("2x28");
+    expect(parseStoryDrawingCode("m021kh1_2x24_2x28").rollWidthCm).toBe(200);
   });
 
   test("parses modern EP codes and roll dimensions", () => {
