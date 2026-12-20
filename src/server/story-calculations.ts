@@ -45,7 +45,7 @@ export function resolveStoryWeight(machineNumber: string, scheduleName: string):
   // the final token, or the final two numeric tokens for a split decimal (53_5).
   const last = parts.at(-1) || '';
   const previous = parts.at(-2) || '';
-  const hasSplitDecimal = /^\\d+$/.test(previous) && /^\\d+$/.test(last);
+  const hasSplitDecimal = /^\d+$/.test(previous) && /^\d+$/.test(last);
   const gearTokens = hasSplitDecimal ? [previous, last] : [last];
   const gearCode = normalizeStorySizeCode(gearTokens.join('_'));
   const weights = String(machineNumber).replace(/^s/i, '') === '104' ? S104_WEIGHTS : GENERAL_WEIGHTS;
