@@ -73,7 +73,7 @@ export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
   const drawingCode = String(value || '').trim();
   const colorMatch = drawingCode.match(/^(.+?)f([a-z]{2,3})(.*)$/i);
   const sizeSource = colorMatch ? colorMatch[3] || '' : drawingCode;
-  const sizePattern = /(?:^|[_-])(\\d+(?:[.,]\\d+)?)x(\\d+(?:[.,]\\d+)?)(?=$|[_-]|[a-z])/gi;
+  const sizePattern = /(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?=$|[_-]|[a-z])/gi;
   let lastSize: RegExpExecArray | null = null;
   let match: RegExpExecArray | null;
   while ((match = sizePattern.exec(sizeSource)) !== null) lastSize = match;
