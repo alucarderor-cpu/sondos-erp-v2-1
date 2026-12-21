@@ -725,15 +725,16 @@ export function CuttingView() {
     return [...bySheet.values()].reduce((sum, value) => sum + value, 0);
   })();
   const storySummaries = (() => {
-    const summaries = new Map<string, { key: string; fileName: string; storyName: string; orderNumber: string; machineNumber: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; sheetLengths: Map<string, number> }>();
+    const summaries = new Map<string, { key: string; fileName: string; storagePath: string; storyName: string; orderNumber: string; machineNumber: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; sheetLengths: Map<string, number>; rows: StoryRecord[] }>();
     for (const row of filtered) {
       const key = row.storagePath || row.fileName || String(row.id);
       let summary = summaries.get(key);
       if (!summary) {
-        summary = { key, fileName: row.fileName, storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), sheetLengths: new Map<string, number>() };
+        summary = { key, fileName: row.fileName, storagePath: row.storagePath, storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), sheetLengths: new Map<string, number>(), rows: [] };
         summaries.set(key, summary);
       }
       summary.sourceCount += Number(row.sourceCount || 0);
+      summary.rows.push(row);
       summary.adjustedCount += Number(row.adjustedCount || 0);
       summary.squareMeters += Number(row.calculation?.squareMeters || 0);
       if (row.calculation?.weightValue != null) summary.weightValues.add(Number(row.calculation.weightValue));
@@ -891,7 +892,7 @@ export function CuttingView() {
                 <div><div className="font-semibold text-sm">{story.storyName || story.fileName}</div><div className="text-[11px] text-slate-500">{story.fileName} · نول {story.machineNumber}</div></div>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] rounded bg-slate-100 dark:bg-slate-800 px-2 py-1">{story.orderNumber || 'غير مربوطة'}</span>
-                  {hasPermission('cutting.manage') && <button type="button" disabled={deletingStoryFile === story.storagePath} onClick={() => void deleteStoryFile(story)} className="inline-flex items-center gap-1 rounded-md border border-red-300 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"><Trash2 className="h-3.5 w-3.5" />{deletingStoryFile === story.storagePath ? 'جارٍ الحذف...' : 'حذف القصة'}</button>}
+                  {hasPermission('cutting.manage') && <button type="button" disabled={deletingStoryFile === story.storagePath} onClick={() => void deleteStoryFile(story.rows[0]!)} className="inline-flex items-center gap-1 rounded-md border border-red-300 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"><Trash2 className="h-3.5 w-3.5" />{deletingStoryFile === story.storagePath ? 'جارٍ الحذف...' : 'حذف القصة'}</button>}
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
