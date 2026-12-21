@@ -48,6 +48,7 @@ import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
 import { calculateStoryMetrics, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 
 export const apiRouter = Router();
 
@@ -2483,10 +2484,20 @@ apiRouter.delete('/stories/file', requireAuth, requirePermission('cutting.manage
       const [received, existingLots] = await Promise.all([
         tx.select({ id: finishedGoodsTransactions.id }).from(finishedGoodsTransactions)
           .where(inArray(finishedGoodsTransactions.sourceStoryRowId, rowIds)),
-        tx.select({ id: finishedGoodsLots.id }).from(finishedGoodsLots)
+        tx.select({ id: finishedGoodsLots.id, sourceStoryFileName: finishedGoodsLots.sourceStoryFileName }).from(finishedGoodsLots)
           .where(eq(finishedGoodsLots.sourceStoryFileName, fileName)),
       ]);
-      if (received.length || existingLots.length) throw new Error('STORY_FILE_ALREADY_RECEIVED');
+      // New lots are traceable through source_story_row_id. Only keep the
+      // filename-based fallback for legacy lots that have no such row link.
+      // This prevents a received upload from blocking a separate upload with
+      // the same original filename.
+      const lotIds = existingLots.map((lot) => Number(lot.id));
+      const lotMovements = lotIds.length
+        ? await tx.select({ lotId: finishedGoodsTransactions.lotId, sourceStoryRowId: finishedGoodsTransactions.sourceStoryRowId })
+            .from(finishedGoodsTransactions).where(inArray(finishedGoodsTransactions.lotId, lotIds))
+        : [];
+      const hasLegacyLot = hasLegacyFinishedGoodsLotForStoryFile(fileName, existingLots, lotMovements);
+      if (received.length || hasLegacyLot) throw new Error('STORY_FILE_ALREADY_RECEIVED');
       await tx.delete(orderStories).where(eq(orderStories.storagePath, storagePath));
       return { fileName, deletedRows: rows.length, storagePaths: [storagePath] };
     });
