@@ -2284,6 +2284,7 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
 apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
   try {
     const { fileName, mimeType, fileBase64, storagePath: uploadedStoragePath, sheetName, storyName, scheduleName, machineNumber, operatingGear, orderId, rows } = req.body || {};
+    const importBatchKey = String(uploadedStoragePath || ('legacy-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10)));
     if (!String(fileName || '').trim() || (!String(uploadedStoragePath || '').trim() && !String(fileBase64 || '').trim()) || !Array.isArray(rows) || rows.length === 0) {
       return res.status(400).json({ error: 'ملف القصة أو صفوفه غير مكتملة' });
     }
@@ -2337,7 +2338,7 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       const rollWidthCm = resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : null;
       const rollLengthCm = resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : null;
       return {
-        storyKey: String(fileName).trim() + '::' + String(row.sheetName || sheetName || '') + '::' + String(row.sourceRow || index + 5),
+        storyKey: importBatchKey + '::' + String(row.sheetName || sheetName || '') + '::' + String(row.sourceRow || index + 5),
         fileName: String(fileName).trim(),
         storagePath: '',
         sheetName: String(row.sheetName || sheetName || ''),
@@ -2467,14 +2468,17 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
   }
 });
 
-apiRouter.delete('/stories/file/:fileName', requireAuth, requirePermission('cutting.manage'), async (req: AuthRequest, res: Response) => {
+apiRouter.delete('/stories/file', requireAuth, requirePermission('cutting.manage'), async (req: AuthRequest, res: Response) => {
   try {
-    const fileName = String(req.params.fileName || '').trim(); // Express already URL-decodes route parameters.
-    if (!fileName || fileName.length > 255) return res.status(400).json({ error: 'اسم ملف القصة غير صالح' });
+    const storagePath = String(req.query.storagePath || '').trim();
+    if (!storagePath || storagePath.length > 512 || !storagePath.startsWith('stories/')) {
+      return res.status(400).json({ error: 'مسار ملف القصة غير صالح' });
+    }
     const deleted = await db.transaction(async (tx) => {
-      await tx.execute(sql`select id from order_stories where file_name = ${fileName} for update`);
-      const rows = await tx.select({ id: orderStories.id, storagePath: orderStories.storagePath }).from(orderStories).where(eq(orderStories.fileName, fileName));
+      await tx.execute(sql`select id from order_stories where storage_path = ${storagePath} for update`);
+      const rows = await tx.select({ id: orderStories.id, fileName: orderStories.fileName, storagePath: orderStories.storagePath }).from(orderStories).where(eq(orderStories.storagePath, storagePath));
       if (!rows.length) throw new Error('STORY_FILE_NOT_FOUND');
+      const fileName = String(rows[0]!.fileName || '');
       const rowIds = rows.map((row) => Number(row.id));
       const [received, existingLots] = await Promise.all([
         tx.select({ id: finishedGoodsTransactions.id }).from(finishedGoodsTransactions)
@@ -2482,43 +2486,37 @@ apiRouter.delete('/stories/file/:fileName', requireAuth, requirePermission('cutt
         tx.select({ id: finishedGoodsLots.id }).from(finishedGoodsLots)
           .where(eq(finishedGoodsLots.sourceStoryFileName, fileName)),
       ]);
-      // Protect both the receipt movement and its finished-goods lot, including legacy or partially tracked receipts.
       if (received.length || existingLots.length) throw new Error('STORY_FILE_ALREADY_RECEIVED');
-      const storagePaths = [...new Set(rows.map((row) => String(row.storagePath || '')).filter(Boolean))];
-      if (storagePaths.some((path) => !path.startsWith('stories/'))) throw new Error('STORY_STORAGE_PATH_INVALID');
-      await tx.delete(orderStories).where(eq(orderStories.fileName, fileName));
-      return { deletedRows: rows.length, storagePaths };
+      await tx.delete(orderStories).where(eq(orderStories.storagePath, storagePath));
+      return { fileName, deletedRows: rows.length, storagePaths: [storagePath] };
     });
     let storageDeleted = true;
-    if (deleted.storagePaths.length) {
-      try {
-        const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
-        const response = await fetch(supabaseUrl + '/storage/v1/object/story-files', {
-          method: 'DELETE',
-          headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prefixes: deleted.storagePaths }),
-        });
-        if (!response.ok) {
-          storageDeleted = false;
-          console.warn('Story rows deleted but original storage object could not be removed:', await response.text().catch(() => ''));
-        }
-      } catch (storageError) {
+    try {
+      const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
+      const response = await fetch(supabaseUrl + '/storage/v1/object/story-files', {
+        method: 'DELETE',
+        headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefixes: deleted.storagePaths }),
+      });
+      if (!response.ok) {
         storageDeleted = false;
-        console.warn('Story rows deleted but storage cleanup failed:', storageError);
+        console.warn('Story rows deleted but original storage object could not be removed:', await response.text().catch(() => ''));
       }
+    } catch (storageError) {
+      storageDeleted = false;
+      console.warn('Story rows deleted but storage cleanup failed:', storageError);
     }
     await writeAuditLog({
       actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole,
-      action: 'DELETE_STORY_FILE', tableName: 'order_stories', recordId: fileName,
-      summaryAr: 'حذف ملف قصة ' + fileName + ' — ' + deleted.deletedRows + ' صف',
-      beforeData: { fileName, deletedRows: deleted.deletedRows }, afterData: { storageDeleted },
+      action: 'DELETE_STORY_FILE', tableName: 'order_stories', recordId: storagePath,
+      summaryAr: 'حذف نسخة ملف قصة ' + deleted.fileName + ' — ' + deleted.deletedRows + ' صف',
+      beforeData: { fileName: deleted.fileName, storagePath, deletedRows: deleted.deletedRows }, afterData: { storageDeleted },
     });
     res.json({ success: true, deletedRows: deleted.deletedRows, storageDeleted });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    if (message === 'STORY_FILE_NOT_FOUND') return res.status(404).json({ error: 'ملف القصة غير موجود' });
-    if (message === 'STORY_FILE_ALREADY_RECEIVED') return res.status(409).json({ error: 'لا يمكن حذف ملف القصة؛ تم ترحيل صف أو أكثر منه إلى مخزن السجاد. راجع حركات المخزون أولًا.' });
-    if (message === 'STORY_STORAGE_PATH_INVALID') return res.status(409).json({ error: 'مسار ملف القصة غير صالح؛ لم يتم تنفيذ الحذف.' });
+    if (message === 'STORY_FILE_NOT_FOUND') return res.status(404).json({ error: 'نسخة ملف القصة غير موجودة' });
+    if (message === 'STORY_FILE_ALREADY_RECEIVED') return res.status(409).json({ error: 'لا يمكن حذف نسخة ملف القصة؛ تم ترحيل صف أو أكثر منها إلى مخزن السجاد. راجع حركات المخزون أولًا.' });
     console.error('Delete story file failed:', error);
     res.status(500).json({ error: 'تعذر حذف ملف القصة' });
   }
