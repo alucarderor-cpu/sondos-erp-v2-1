@@ -264,6 +264,7 @@ interface CuttingPayload {
 interface StoryRecord {
   id: number;
   fileName: string;
+  storagePath: string;
   sheetName: string;
   storyName: string;
   machineNumber: string;
@@ -681,15 +682,15 @@ export function CuttingView() {
     }
   };
 
-  const deleteStoryFile = async (story: { fileName: string; storyName: string }) => {
+  const deleteStoryFile = async (story: StoryRecord) => {
     if (!hasPermission('cutting.manage')) return;
     const label = story.storyName || story.fileName;
     if (!window.confirm('تأكيد حذف ملف القصة بالكامل؟\n' + label + '\nسيتم حذف كل صفوف هذا الملف، ولن يُسمح بالحذف إذا تم ترحيل أي صف منه إلى مخزن السجاد.')) return;
     try {
-      setDeletingStoryFile(story.fileName);
+      setDeletingStoryFile(story.storagePath);
       setError(null);
       const result = await apiFetch<{ deletedRows: number; storageDeleted: boolean }>(
-        '/api/stories/file/' + encodeURIComponent(story.fileName),
+        '/api/stories/file?storagePath=' + encodeURIComponent(story.storagePath),
         { method: 'DELETE' },
       );
       setNotice(result.storageDeleted
@@ -718,7 +719,7 @@ export function CuttingView() {
   const storyBuntTotal = (() => {
     const bySheet = new Map<string, number>();
     for (const row of data?.stories ?? []) {
-      const key = row.fileName + '|' + row.sheetName;
+      const key = (row.storagePath || row.fileName) + '|' + row.sheetName;
       if (!bySheet.has(key) && row.scheduleLength != null && Number.isFinite(Number(row.scheduleLength))) bySheet.set(key, Number(row.scheduleLength));
     }
     return [...bySheet.values()].reduce((sum, value) => sum + value, 0);
@@ -726,7 +727,7 @@ export function CuttingView() {
   const storySummaries = (() => {
     const summaries = new Map<string, { key: string; fileName: string; storyName: string; orderNumber: string; machineNumber: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; sheetLengths: Map<string, number> }>();
     for (const row of filtered) {
-      const key = row.fileName || String(row.id);
+      const key = row.storagePath || row.fileName || String(row.id);
       let summary = summaries.get(key);
       if (!summary) {
         summary = { key, fileName: row.fileName, storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), sheetLengths: new Map<string, number>() };
@@ -744,7 +745,7 @@ export function CuttingView() {
   const groupedStories = (() => {
     const groups = new Map<string, { key: string; fileName: string; storyName: string; orderNumber: string; machineNumber: string; designCode: string; colorCode: string; colorName: string; sizeCode: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; rows: StoryRecord[] }>();
     for (const row of filtered) {
-      const key = [row.fileName, row.designCode || row.drawingCode, row.colorCode, row.sizeCode].join('|').toLowerCase();
+      const key = [row.storagePath || row.fileName, row.designCode || row.drawingCode, row.colorCode, row.sizeCode].join('|').toLowerCase();
       let group = groups.get(key);
       if (!group) {
         group = { key, fileName: row.fileName, storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, designCode: row.designCode || row.drawingCode, colorCode: row.colorCode, colorName: row.colorName, sizeCode: row.sizeCode, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), rows: [] };
@@ -890,7 +891,7 @@ export function CuttingView() {
                 <div><div className="font-semibold text-sm">{story.storyName || story.fileName}</div><div className="text-[11px] text-slate-500">{story.fileName} · نول {story.machineNumber}</div></div>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] rounded bg-slate-100 dark:bg-slate-800 px-2 py-1">{story.orderNumber || 'غير مربوطة'}</span>
-                  {hasPermission('cutting.manage') && <button type="button" disabled={deletingStoryFile === story.fileName} onClick={() => void deleteStoryFile(story)} className="inline-flex items-center gap-1 rounded-md border border-red-300 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"><Trash2 className="h-3.5 w-3.5" />{deletingStoryFile === story.fileName ? 'جارٍ الحذف...' : 'حذف القصة'}</button>}
+                  {hasPermission('cutting.manage') && <button type="button" disabled={deletingStoryFile === story.storagePath} onClick={() => void deleteStoryFile(story)} className="inline-flex items-center gap-1 rounded-md border border-red-300 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"><Trash2 className="h-3.5 w-3.5" />{deletingStoryFile === story.storagePath ? 'جارٍ الحذف...' : 'حذف القصة'}</button>}
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
