@@ -76,6 +76,17 @@ describe("story calculation lookup tables", () => {
     });
   });
 
+  test("rejects syntactically valid but unconfigured final sizes", () => {
+    expect(parseStoryDrawingCode("as584fbr_257_99x99")).toMatchObject({
+      designCode: "as584",
+      colorCode: "br",
+      sizeCode: "99x99",
+      isValid: false,
+      rollWidthCm: null,
+      rollLengthCm: null,
+    });
+  });
+
   test("parses modern EP codes and roll dimensions", () => {
     expect(parseStoryDrawingCode("as584fbr_257_1x25")).toMatchObject({
       designCode: "as584",
