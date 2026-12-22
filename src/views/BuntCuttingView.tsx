@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
-import { parseStoryDrawingCode } from '../server/story-calculations.ts';
+import { normalizeStoryColorCode, parseStoryDrawingCode } from '../server/story-calculations.ts';
 
 interface BuntPayload {
   calculations: Array<{
@@ -773,10 +773,11 @@ export function CuttingView() {
   const groupedStories = (() => {
     const groups = new Map<string, { key: string; fileName: string; storyName: string; orderNumber: string; machineNumber: string; designCode: string; colorCode: string; colorName: string; sizeCode: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; rows: StoryRecord[] }>();
     for (const row of filtered) {
-      const key = [row.storagePath || row.fileName, row.designCode || row.drawingCode, row.colorCode, row.sizeCode].join('|').toLowerCase();
+      const normalizedColorCode = normalizeStoryColorCode(row.colorCode);
+      const key = [row.storagePath || row.fileName, row.designCode || row.drawingCode, normalizedColorCode, row.sizeCode].join('|').toLowerCase();
       let group = groups.get(key);
       if (!group) {
-        group = { key, fileName: row.fileName, storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, designCode: row.designCode || row.drawingCode, colorCode: row.colorCode, colorName: row.colorName, sizeCode: row.sizeCode, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), rows: [] };
+        group = { key, fileName: row.fileName, storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, designCode: row.designCode || row.drawingCode, colorCode: normalizedColorCode, colorName: row.colorName, sizeCode: row.sizeCode, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), rows: [] };
         groups.set(key, group);
       }
       group.sourceCount += Number(row.sourceCount || 0);
