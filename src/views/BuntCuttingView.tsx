@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
-import { normalizeStoryColorCode, parseStoryDrawingCode } from '../server/story-calculations.ts';
+import { calculateStoryLinearMeters, normalizeStoryColorCode, parseStoryDrawingCode } from '../server/story-calculations.ts';
 
 interface BuntPayload {
   calculations: Array<{
@@ -744,6 +744,7 @@ export function CuttingView() {
   })();
   const linkedCount = (data?.stories ?? []).filter(row => row.status === 'linked').length;
   const totalStorySquareMeters = (data?.stories ?? []).reduce((sum, row) => sum + Number(row.calculation?.squareMeters || 0), 0);
+  const totalStoryRollLinearMeters = (data?.stories ?? []).reduce((sum, row) => sum + (calculateStoryLinearMeters(Number(row.adjustedCount || 0), row.rollLengthCm) ?? 0), 0);
   const storyBuntTotal = (() => {
     const bySheet = new Map<string, number>();
     for (const row of data?.stories ?? []) {
@@ -753,18 +754,19 @@ export function CuttingView() {
     return [...bySheet.values()].reduce((sum, value) => sum + value, 0);
   })();
   const storySummaries = (() => {
-    const summaries = new Map<string, { key: string; fileName: string; storagePath: string; storyName: string; orderNumber: string; machineNumber: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; sheetLengths: Map<string, number>; rows: StoryRecord[] }>();
+    const summaries = new Map<string, { key: string; fileName: string; storagePath: string; storyName: string; orderNumber: string; machineNumber: string; sourceCount: number; adjustedCount: number; squareMeters: number; linearMeters: number; weightValues: Set<number>; sheetLengths: Map<string, number>; rows: StoryRecord[] }>();
     for (const row of filtered) {
       const key = row.storagePath || row.fileName || String(row.id);
       let summary = summaries.get(key);
       if (!summary) {
-        summary = { key, fileName: row.fileName, storagePath: row.storagePath, storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), sheetLengths: new Map<string, number>(), rows: [] };
+        summary = { key, fileName: row.fileName, storagePath: row.storagePath, storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, sourceCount: 0, adjustedCount: 0, squareMeters: 0, linearMeters: 0, weightValues: new Set<number>(), sheetLengths: new Map<string, number>(), rows: [] };
         summaries.set(key, summary);
       }
       summary.sourceCount += Number(row.sourceCount || 0);
       summary.rows.push(row);
       summary.adjustedCount += Number(row.adjustedCount || 0);
       summary.squareMeters += Number(row.calculation?.squareMeters || 0);
+      summary.linearMeters += calculateStoryLinearMeters(Number(row.adjustedCount || 0), row.rollLengthCm) ?? 0;
       if (row.calculation?.weightValue != null) summary.weightValues.add(Number(row.calculation.weightValue));
       if (row.scheduleLength != null && Number.isFinite(Number(row.scheduleLength)) && !summary.sheetLengths.has(row.sheetName)) summary.sheetLengths.set(row.sheetName, Number(row.scheduleLength));
     }
@@ -772,20 +774,21 @@ export function CuttingView() {
   })();
 
   const groupedStories = (() => {
-    const groups = new Map<string, { key: string; fileName: string; fileNames: Set<string>; storyName: string; orderNumber: string; machineNumber: string; designCode: string; colorCode: string; colorName: string; sizeCode: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; rows: StoryRecord[] }>();
+    const groups = new Map<string, { key: string; fileName: string; fileNames: Set<string>; storyName: string; orderNumber: string; machineNumber: string; designCode: string; colorCode: string; colorName: string; sizeCode: string; sourceCount: number; adjustedCount: number; squareMeters: number; linearMeters: number; weightValues: Set<number>; rows: StoryRecord[] }>();
     for (const row of filtered) {
       const normalizedColorCode = normalizeStoryColorCode(row.colorCode);
       const orderScope = row.orderId == null ? 'unlinked:' + (row.storagePath || row.fileName) : 'order:' + row.orderId;
       const key = [orderScope, row.designCode || row.drawingCode, normalizedColorCode, row.sizeCode].join('|').toLowerCase();
       let group = groups.get(key);
       if (!group) {
-        group = { key, fileName: row.fileName, fileNames: new Set<string>(), storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, designCode: row.designCode || row.drawingCode, colorCode: normalizedColorCode, colorName: row.colorName, sizeCode: row.sizeCode, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), rows: [] };
+        group = { key, fileName: row.fileName, fileNames: new Set<string>(), storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, designCode: row.designCode || row.drawingCode, colorCode: normalizedColorCode, colorName: row.colorName, sizeCode: row.sizeCode, sourceCount: 0, adjustedCount: 0, squareMeters: 0, linearMeters: 0, weightValues: new Set<number>(), rows: [] };
         groups.set(key, group);
       }
       group.fileNames.add(row.fileName);
       group.sourceCount += Number(row.sourceCount || 0);
       group.adjustedCount += Number(row.adjustedCount || 0);
       group.squareMeters += Number(row.calculation?.squareMeters || 0);
+      group.linearMeters += calculateStoryLinearMeters(Number(row.adjustedCount || 0), row.rollLengthCm) ?? 0;
       if (row.calculation?.weightValue != null) group.weightValues.add(Number(row.calculation.weightValue));
       group.rows.push(row);
     }
@@ -914,6 +917,7 @@ export function CuttingView() {
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">قصات غير مربوطة</div><strong className="text-lg">{data.stories.length - linkedCount}</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي العدد بعد المعامل</div><strong className="text-lg">{data.stories.reduce((sum, row) => sum + Number(row.adjustedCount || 0), 0).toLocaleString('en-US')}</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي الأمتار المربعة</div><strong className="text-lg">{totalStorySquareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م²</strong></div>
+        <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي المتر الطولي للرولات</div><strong className="text-lg">{totalStoryRollLinearMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م ط</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي البنط (Schedule length)</div><strong className="text-lg">{storyBuntTotal.toLocaleString('en-US', { maximumFractionDigits: 2 })}</strong></div>
       </section>
 
@@ -932,7 +936,8 @@ export function CuttingView() {
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">العدد الأصلي</div><strong>{story.sourceCount.toLocaleString('en-US')}</strong></div>
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">العدد الفعلي بعد المعامل</div><strong>{story.adjustedCount.toLocaleString('en-US')}</strong></div>
-                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">إجمالي الأمتار</div><strong>{story.squareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م²</strong></div>
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">المتر المربع</div><strong>{story.squareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م²</strong></div>
+                {story.linearMeters > 0 && <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">المتر الطولي للرولات</div><strong>{story.linearMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م ط</strong></div>}
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">إجمالي البنط</div><strong>{story.sheetLengths.size ? story.scheduleLength.toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'غير مسجل'}</strong></div>
               </div>
               <div className="text-xs"><span className="text-slate-500">قيمة الوزن بالجدول: </span><strong>{story.weightValues.size ? [...story.weightValues].sort((a,b) => a-b).join(' / ') : 'غير مسجلة'}</strong></div>
@@ -948,7 +953,7 @@ export function CuttingView() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1200px] text-right text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','كود التصميم','اللون','المقاس','عدد Count','العدد الفعلي بعد المعامل','الأمتار م²','قيمة الوزن بالجدول','عدد الصفوف','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
+            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','كود التصميم','اللون','المقاس','عدد Count','العدد الفعلي بعد المعامل','الأمتار م²','الأمتار الطولية للرولات','قيمة الوزن بالجدول','عدد الصفوف','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {groupedStories.map(group => <tr key={group.key} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                 <td className="p-3"><div className="font-semibold">{group.storyName}</div><div className="text-[10px] text-slate-500">{[...group.fileNames].join('، ')}</div></td>
@@ -960,6 +965,7 @@ export function CuttingView() {
                 <td className="p-3">{group.sourceCount.toLocaleString('en-US')}</td>
                 <td className="p-3 font-semibold">{group.adjustedCount.toLocaleString('en-US')}</td>
                 <td className="p-3 font-mono">{group.squareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })}</td>
+                <td className="p-3 font-mono">{group.linearMeters > 0 ? group.linearMeters.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' م ط' : '—'}</td>
                 <td className="p-3 font-mono">{group.weightValues.size === 1 ? [...group.weightValues][0].toLocaleString('en-US') : group.weightValues.size ? 'قيم متعددة' : 'غير مسجل بالجدول'}</td>
                 <td className="p-3">{group.rows.length}</td>
                 <td className="p-3 flex flex-col gap-1"><button type="button" onClick={() => downloadOriginal(group.rows[0]!)} className="inline-flex items-center gap-1 text-teal-700"><Download className="w-3.5 h-3.5" /> تنزيل الملف</button>
