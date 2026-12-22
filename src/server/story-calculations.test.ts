@@ -1,6 +1,6 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, normalizeStoryColorCode, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from "./story-calculations";
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from "./story-calculations";
 
 describe("story calculation lookup tables", () => {
   test("applies a configurable piece multiplier while preserving the historical default", () => {
@@ -159,6 +159,16 @@ describe("story calculation lookup tables", () => {
       rollLengthCm: null,
       isValid: true,
     });
+  });
+
+  test("deduplicates Schedule length per uploaded file and sheet without merging separate uploads", () => {
+    const fileAFirstRow = getStoryScheduleKey("stories/a.xlsx", "same-name.xlsx", "Sheet1");
+    const fileASecondRow = getStoryScheduleKey("stories/a.xlsx", "same-name.xlsx", "Sheet1");
+    const fileASecondSheet = getStoryScheduleKey("stories/a.xlsx", "same-name.xlsx", "Sheet2");
+    const fileB = getStoryScheduleKey("stories/b.xlsx", "same-name.xlsx", "Sheet1");
+    expect(fileAFirstRow).toBe(fileASecondRow);
+    expect(fileAFirstRow).not.toBe(fileASecondSheet);
+    expect(fileAFirstRow).not.toBe(fileB);
   });
 
 });
