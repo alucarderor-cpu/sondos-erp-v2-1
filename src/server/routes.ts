@@ -2562,7 +2562,7 @@ apiRouter.patch('/stories/file/link-order', requireAuth, requirePermission('cutt
     if (message === 'STORY_FILE_NOT_FOUND') return res.status(404).json({ error: 'ملف القصة غير موجود' });
     if (message === 'STORY_ORDER_NOT_FOUND') return res.status(404).json({ error: 'الطلبية المختارة غير موجودة' });
     if (message === 'STORY_FILE_ALREADY_LINKED') return res.status(409).json({ error: 'ملف القصة مرتبط بالفعل بطلبية أخرى؛ لن نغيّر ربطه تلقائيًا.' });
-    if (message.includes('DESIGN_CUSTOMER_MISMATCH')) return res.status(409).json({ error: 'يوجد تصميم في الملف لا يتبع عميل الطلبية المختارة.' });
+    if (message.includes('عميل مختلف') || message.includes('مخصص لعميل')) return res.status(409).json({ error: 'يوجد تصميم في الملف لا يتبع عميل الطلبية المختارة.' });
     console.error('Link story file to order failed:', error);
     res.status(500).json({ error: 'تعذر ربط ملف القصة بالطلبية' });
   }
