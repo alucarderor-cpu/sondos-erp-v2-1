@@ -52,8 +52,11 @@ describe("story calculation lookup tables", () => {
     expect(resolveStorySize("1x25")?.widthCm).toBe(100);
   });
 
-  test("calculates roll linear meters from adjusted roll count and length in centimeters", () => {
-    expect(calculateStoryLinearMeters(6, 2500)).toBe(150);
+  test("calculates roll linear meters from parsed roll dimensions and adjusted count", () => {
+    const roll = parseStoryDrawingCode("as584fbr_257_8x25");
+    expect(roll.rollLengthCm).toBe(2500);
+    expect(calculateStoryLinearMeters(6, roll.rollLengthCm)).toBe(150);
+    expect(calculateStoryLinearMeters(3, 2000)).toBe(60);
     expect(calculateStoryLinearMeters(3, 2000)).toBe(60);
     expect(calculateStoryLinearMeters(6, null)).toBeNull();
     expect(calculateStoryLinearMeters(6, 0)).toBeNull();
