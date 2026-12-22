@@ -2503,6 +2503,71 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
 });
 
 
+apiRouter.patch('/stories/file/link-order', requireAuth, requirePermission('cutting.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const storagePath = String(req.body?.storagePath || '').trim();
+    const orderId = Number(req.body?.orderId);
+    if (!storagePath || storagePath.length > 512 || !storagePath.startsWith('stories/')) {
+      return res.status(400).json({ error: 'مسار ملف القصة غير صالح' });
+    }
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'اختر طلبية صحيحة لربط القصة بها' });
+    }
+    const linked = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from order_stories where storage_path = ${storagePath} for update`);
+      const rows = await tx.select({
+        id: orderStories.id,
+        orderId: orderStories.orderId,
+        designId: orderStories.designId,
+      }).from(orderStories).where(eq(orderStories.storagePath, storagePath));
+      if (!rows.length) throw new Error('STORY_FILE_NOT_FOUND');
+      const [order] = await tx.select({ id: orders.id, customerId: orders.customerId }).from(orders).where(eq(orders.id, orderId));
+      if (!order) throw new Error('STORY_ORDER_NOT_FOUND');
+      const existingOrderIds = [...new Set(rows.map(row => row.orderId).filter((id): id is number => id != null))];
+      if (existingOrderIds.length && (existingOrderIds.length !== 1 || existingOrderIds[0] !== orderId)) {
+        throw new Error('STORY_FILE_ALREADY_LINKED');
+      }
+      if (existingOrderIds.length === 1 && existingOrderIds[0] === orderId) {
+        return { orderId, rowsCount: rows.length, alreadyLinked: true, designIds: [] as number[] };
+      }
+      const designIds = [...new Set(rows.map(row => row.designId).filter((id): id is number => id != null))];
+      for (const designId of designIds) await assertDesignCustomer(tx, designId, order.customerId);
+      await tx.update(orderStories).set({ orderId, status: 'linked' }).where(eq(orderStories.storagePath, storagePath));
+      const priorLinks = designIds.length
+        ? await tx.select({ designId: orderDesigns.designId }).from(orderDesigns)
+            .where(and(eq(orderDesigns.orderId, orderId), inArray(orderDesigns.designId, designIds)))
+        : [];
+      const alreadyLinked = new Set(priorLinks.map(link => link.designId));
+      const newLinks = designIds.filter(id => !alreadyLinked.has(id)).map(designId => ({
+        orderId, designId, linkedByUid: req.authContext!.uid,
+      }));
+      if (newLinks.length) await tx.insert(orderDesigns).values(newLinks);
+      return { orderId, rowsCount: rows.length, alreadyLinked: false, designIds };
+    });
+    if (!linked.alreadyLinked) {
+      await writeAuditLog({
+        actorUid: req.authContext!.uid,
+        actorEmail: req.authContext!.email,
+        actorRole: req.authContext!.actualRole,
+        action: 'LINK',
+        tableName: 'order_stories',
+        recordId: storagePath,
+        summaryAr: 'ربط ملف قصة بطلبية — ' + linked.rowsCount + ' صف',
+        afterData: { storagePath, orderId, rows: linked.rowsCount, designIds: linked.designIds },
+      });
+    }
+    res.json({ success: true, ...linked });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'STORY_FILE_NOT_FOUND') return res.status(404).json({ error: 'ملف القصة غير موجود' });
+    if (message === 'STORY_ORDER_NOT_FOUND') return res.status(404).json({ error: 'الطلبية المختارة غير موجودة' });
+    if (message === 'STORY_FILE_ALREADY_LINKED') return res.status(409).json({ error: 'ملف القصة مرتبط بالفعل بطلبية أخرى؛ لن نغيّر ربطه تلقائيًا.' });
+    if (message.includes('DESIGN_CUSTOMER_MISMATCH')) return res.status(409).json({ error: 'يوجد تصميم في الملف لا يتبع عميل الطلبية المختارة.' });
+    console.error('Link story file to order failed:', error);
+    res.status(500).json({ error: 'تعذر ربط ملف القصة بالطلبية' });
+  }
+});
+
 apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory.create'), async (req: AuthRequest, res: Response) => {
   try {
     const storyId = Number(req.params.id);
