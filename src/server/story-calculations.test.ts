@@ -137,7 +137,7 @@ describe("story calculation lookup tables", () => {
     });
     expect(parseStoryDrawingCode("as583fbr1_257d_8x25")).toMatchObject({
       designCode: "as583",
-      colorCode: "br1",
+      colorCode: "br",
       sizeCode: "8x25",
       rollWidthCm: 80,
       rollLengthCm: 2500,
