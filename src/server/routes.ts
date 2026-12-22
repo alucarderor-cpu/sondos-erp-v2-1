@@ -2397,6 +2397,14 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       }
     }
     if (uploadedStoragePath && !String(uploadedStoragePath).startsWith('stories/')) return res.status(400).json({ error: 'مسار ملف القصة غير صالح' });
+    if (uploadedStoragePath) {
+      const [priorCleanup] = await db.select({ id: auditLogs.id }).from(auditLogs).where(and(
+        eq(auditLogs.action, 'DELETE_STORY_FILE'),
+        eq(auditLogs.tableName, 'order_stories'),
+        eq(auditLogs.recordId, String(uploadedStoragePath)),
+      )).limit(1);
+      if (priorCleanup) return res.status(409).json({ error: 'مسار ملف القصة سبق استخدامه وحذفه؛ ارفع الملف من جديد للحصول على مسار مستقل.' });
+    }
     const storagePath = uploadedStoragePath ? String(uploadedStoragePath) : await uploadStoryWorkbook(String(fileName), String(mimeType || 'application/octet-stream'), String(fileBase64));
     const inserted = await db.insert(orderStories).values(rowsWithDesigns.map((row) => ({
       ...row,
