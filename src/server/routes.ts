@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { Response } from 'express';
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   appRoles,
@@ -661,7 +661,17 @@ apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_
       db.select({ id: customers.id, nameAr: customers.nameAr, code: customers.code }).from(customers),
       db.select().from(orderDesigns),
       db.select().from(designs).where(eq(designs.status, 'active')),
-      db.select().from(orderStories),
+      db.select({
+        orderId: orderStories.orderId,
+        storyKey: orderStories.storyKey,
+        fileName: orderStories.fileName,
+        sheetName: orderStories.sheetName,
+        drawingCode: orderStories.drawingCode,
+        colorCode: orderStories.colorCode,
+        sourceCount: orderStories.sourceCount,
+        adjustedCount: orderStories.adjustedCount,
+        rawPayload: orderStories.rawPayload,
+      }).from(orderStories).where(isNotNull(orderStories.orderId)),
     ]);
     const designsWithPreviews = await Promise.all(allDesigns.map(async (design) => ({
       ...design,
