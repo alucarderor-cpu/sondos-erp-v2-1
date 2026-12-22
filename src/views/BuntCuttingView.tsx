@@ -832,7 +832,7 @@ export function CuttingView() {
                     {data.orders.map(order => <option key={order.id} value={order.id}>{order.orderNumber}</option>)}
                   </select>
                 </label>
-                <div className="text-xs space-y-1"><span>معامل العدد (الافتراضي 2)</span><input type="number" min="1" max="10" step="1" value={countMultiplier} onChange={e => setCountMultiplier(Math.max(1, Math.min(10, Math.floor(Number(e.target.value) || 1)))} className="w-full px-3 py-2 border rounded-md bg-transparent"/><div className="text-[11px] text-slate-500">{previewRows.length} تصميم — العدد بعد المعامل: <strong>{adjustedTotal}</strong></div></div>
+                <div className="text-xs space-y-1"><span>معامل العدد (الافتراضي 2)</span><input type="number" min="1" max="10" step="1" value={countMultiplier} onChange={e => setCountMultiplier(e.target.value === "" ? 2 : Math.max(1, Math.min(10, Math.floor(Number(e.target.value) || 1))))} className="w-full px-3 py-2 border rounded-md bg-transparent"/><div className="text-[11px] text-slate-500">{previewRows.length} تصميم — العدد بعد المعامل: <strong>{adjustedTotal}</strong></div></div>
                 <div className="text-xs space-y-1"><span>إجمالي البنط من Schedule length</span><div className="px-3 py-2 border rounded-md bg-slate-50 dark:bg-slate-800"><strong>{previewRows.some(row => row.scheduleLength != null) ? previewBuntTotal.toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'غير موجود في الملف'}</strong></div></div>
               </div>
               <div className="overflow-x-auto border rounded-lg">
