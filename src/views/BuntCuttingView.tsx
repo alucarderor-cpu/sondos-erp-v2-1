@@ -331,6 +331,7 @@ export function CuttingView() {
   const [retryingStorageCleanup, setRetryingStorageCleanup] = useState(false);
   const [machineNumber, setMachineNumber] = useState('');
   const [operatingGear, setOperatingGear] = useState(0);
+  const [countMultiplier, setCountMultiplier] = useState(2);
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [previewRows, setPreviewRows] = useState<ParsedStoryRow[]>([]);
   const [importing, setImporting] = useState(false);
@@ -587,6 +588,7 @@ export function CuttingView() {
           scheduleName,
           machineNumber,
           operatingGear,
+          countMultiplier,
           orderId: selectedOrderId ? Number(selectedOrderId) : null,
           rows: previewRows,
         }),
@@ -598,6 +600,7 @@ export function CuttingView() {
       setScheduleName('');
       setMachineNumber('');
       setOperatingGear(0);
+      setCountMultiplier(2);
       setSelectedOrderId('');
       await load();
     } catch (err) {
@@ -732,7 +735,7 @@ export function CuttingView() {
     [row.fileName, row.storyName, row.machineNumber, row.orderNumber, row.designCode, row.colorCode].join(' ').toLowerCase().includes(search.toLowerCase())
   );
   const machine = data?.machines.find(item => item.machineNumber === machineNumber);
-  const adjustedTotal = previewRows.reduce((sum, row) => sum + row.count * 2, 0);
+  const adjustedTotal = previewRows.reduce((sum, row) => sum + row.count * countMultiplier, 0);
   const previewBuntTotal = (() => {
     const bySheet = new Map<string, number>();
     for (const row of previewRows) if (row.scheduleLength != null) bySheet.set(row.sheetName, Number(row.scheduleLength));
@@ -805,7 +808,7 @@ export function CuttingView() {
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-4">
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="w-5 h-5 text-teal-700" />
-            <div><h2 className="text-sm font-semibold">استيراد قصة من Weave Link</h2><p className="text-[11px] text-slate-500">اسم الملف يحدد رقم النول واسم القصة والمسنن التشغيلي، والكمية المعدلة = العدد الأصلي × 2.</p></div>
+            <div><h2 className="text-sm font-semibold">استيراد قصة من Weave Link</h2><p className="text-[11px] text-slate-500">اسم الملف يحدد رقم النول واسم القصة والمسنن التشغيلي، والكمية المعدلة = العدد الأصلي × معامل قابل للتعديل (الافتراضي 2).</p></div>
           </div>
           <label className="block border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg p-5 text-center cursor-pointer hover:border-teal-600">
             <Upload className="w-6 h-6 mx-auto mb-2 text-teal-700" />
@@ -829,19 +832,19 @@ export function CuttingView() {
                     {data.orders.map(order => <option key={order.id} value={order.id}>{order.orderNumber}</option>)}
                   </select>
                 </label>
-                <div className="text-xs space-y-1"><span>عدد التصميمات داخل الملف</span><div className="px-3 py-2 border rounded-md bg-slate-50 dark:bg-slate-800">{previewRows.length} تصميم — العدد بعد ×2: <strong>{adjustedTotal}</strong></div></div>
+                <div className="text-xs space-y-1"><span>معامل العدد (الافتراضي 2)</span><input type="number" min="1" max="10" step="1" value={countMultiplier} onChange={e => setCountMultiplier(Math.max(1, Math.min(10, Math.floor(Number(e.target.value) || 1)))} className="w-full px-3 py-2 border rounded-md bg-transparent"/><div className="text-[11px] text-slate-500">{previewRows.length} تصميم — العدد بعد المعامل: <strong>{adjustedTotal}</strong></div></div>
                 <div className="text-xs space-y-1"><span>إجمالي البنط من Schedule length</span><div className="px-3 py-2 border rounded-md bg-slate-50 dark:bg-slate-800"><strong>{previewRows.some(row => row.scheduleLength != null) ? previewBuntTotal.toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'غير موجود في الملف'}</strong></div></div>
               </div>
               <div className="overflow-x-auto border rounded-lg">
                 <table className="w-full min-w-[850px] text-right text-xs">
-                  <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','معنى اللون','المقاس','العدد الأصلي','العدد بعد ×2','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
+                  <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','معنى اللون','المقاس','العدد الأصلي','العدد بعد المعامل','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
                   <tbody>{previewRows.map(row => {
                     const parsed = parseStoryDrawingCode(row.drawingCode);
                     const colorCode = parsed.colorCode;
                     const sizeCode = parsed.sizeCode || '—';
                     return <tr key={row.sourceRow} className="border-t">
                       <td className="p-2">{row.sourceRow}</td><td className="p-2 font-mono">{row.drawingCode}</td>
-                      <td className="p-2 font-mono">{colorCode || '—'}</td><td className="p-2">{data.colorCodes.find(item => item.code.toLowerCase() === colorCode)?.nameAr || <span className="text-amber-700 font-semibold">كود غير معرف</span>}</td><td className="p-2 font-mono">{sizeCode}</td><td className="p-2">{row.count}</td><td className="p-2 font-semibold">{row.count * 2}</td>
+                      <td className="p-2 font-mono">{colorCode || '—'}</td><td className="p-2">{data.colorCodes.find(item => item.code.toLowerCase() === colorCode)?.nameAr || <span className="text-amber-700 font-semibold">كود غير معرف</span>}</td><td className="p-2 font-mono">{sizeCode}</td><td className="p-2">{row.count}</td><td className="p-2 font-semibold">{row.count * countMultiplier}</td>
                       <td className="p-2">{row.cm}</td><td className="p-2">{row.picks}</td><td className="p-2">{row.cutbar1}</td><td className="p-2">{row.cutbar2}</td>
                     </tr>;
                   })}</tbody>
@@ -905,7 +908,7 @@ export function CuttingView() {
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">عدد سجلات القصات</div><strong className="text-lg">{data.stories.length}</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">قصات مرتبطة بطلبية</div><strong className="text-lg">{linkedCount}</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">قصات غير مربوطة</div><strong className="text-lg">{data.stories.length - linkedCount}</strong></div>
-        <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي العدد بعد ×2</div><strong className="text-lg">{data.stories.reduce((sum, row) => sum + Number(row.adjustedCount || 0), 0).toLocaleString('en-US')}</strong></div>
+        <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي العدد بعد المعامل</div><strong className="text-lg">{data.stories.reduce((sum, row) => sum + Number(row.adjustedCount || 0), 0).toLocaleString('en-US')}</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي الأمتار المربعة</div><strong className="text-lg">{totalStorySquareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م²</strong></div>
         <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><div className="text-slate-500">إجمالي البنط (Schedule length)</div><strong className="text-lg">{storyBuntTotal.toLocaleString('en-US', { maximumFractionDigits: 2 })}</strong></div>
       </section>
@@ -924,7 +927,7 @@ export function CuttingView() {
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">العدد الأصلي</div><strong>{story.sourceCount.toLocaleString('en-US')}</strong></div>
-                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">العدد الفعلي ×2</div><strong>{story.adjustedCount.toLocaleString('en-US')}</strong></div>
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">العدد الفعلي بعد المعامل</div><strong>{story.adjustedCount.toLocaleString('en-US')}</strong></div>
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">إجمالي الأمتار</div><strong>{story.squareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م²</strong></div>
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">إجمالي البنط</div><strong>{story.sheetLengths.size ? story.scheduleLength.toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'غير مسجل'}</strong></div>
               </div>
