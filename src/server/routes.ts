@@ -47,7 +47,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateAdjustedStoryCount, calculateStoryMetrics, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 
@@ -655,28 +655,79 @@ apiRouter.patch('/designs/:id', requireAuth, requirePermission('orders.update'),
 
 apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [allOrders, allItems, allCustomers, allDesignLinks, allDesigns] = await Promise.all([
+    const [allOrders, allItems, allCustomers, allDesignLinks, allDesigns, allStories] = await Promise.all([
       db.select().from(orders).orderBy(desc(orders.id)),
       db.select().from(orderItems),
       db.select({ id: customers.id, nameAr: customers.nameAr, code: customers.code }).from(customers),
       db.select().from(orderDesigns),
       db.select().from(designs).where(eq(designs.status, 'active')),
+      db.select().from(orderStories),
     ]);
     const designsWithPreviews = await Promise.all(allDesigns.map(async (design) => ({
       ...design,
       previewPath: design.storagePath ? await createDesignSignedUrl(design.storagePath) : design.previewPath,
     })));
     const custMap = new Map(allCustomers.map((c) => [c.id, c]));
-    const enriched = allOrders.map((o) => ({
-      ...o,
-      customerName: custMap.get(o.customerId)?.nameAr ?? 'عميل',
-      customerCode: custMap.get(o.customerId)?.code ?? '',
-      items: allItems.filter((i) => i.orderId === o.id).map((item) => {
-        const link = allDesignLinks.find((d) => d.orderItemId === item.id);
-        const design = link ? designsWithPreviews.find((d) => d.id === link.designId) : undefined;
-        return { ...item, design: design ? { id: design.id, designCode: design.designCode, nameAr: design.nameAr, colors: design.colors, drawingGear: design.drawingGear, previewPath: design.previewPath, mimeType: design.mimeType, fileName: design.fileName } : null };
-      }),
-    }));
+    const storiesByOrder = new Map<number, typeof allStories>();
+    for (const story of allStories) {
+      if (story.orderId == null) continue;
+      const list = storiesByOrder.get(story.orderId) ?? [];
+      list.push(story);
+      storiesByOrder.set(story.orderId, list);
+    }
+    const enriched = allOrders.map((o) => {
+      const orderStories = storiesByOrder.get(o.id) ?? [];
+      const scheduleLengths = new Map<string, number>();
+      let cutSourceCount = 0;
+      let cutAdjustedCount = 0;
+      let cutSquareMeters = 0;
+      let cutLinearMeters = 0;
+      const cutColors = new Set<string>();
+      for (const story of orderStories) {
+        const sourceCount = Number(story.sourceCount || 0);
+        const adjustedCount = Number(story.adjustedCount || 0);
+        const payload = (story.rawPayload || {}) as Record<string, any>;
+        const parsedSizeCode = String(payload?.parsedSize?.sizeCode || parseStoryDrawingCode(String(story.drawingCode || '')).sizeCode || '');
+        const resolvedSize = resolveStorySize(parsedSizeCode);
+        const storedSquareMeters = Number(payload?.calculation?.squareMeters);
+        const squareMeters = Number.isFinite(storedSquareMeters) && storedSquareMeters >= 0
+          ? storedSquareMeters
+          : resolvedSize ? calculateStoryMetrics(adjustedCount, resolvedSize, null).squareMeters : 0;
+        const rollLengthCm = resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : null;
+        cutSourceCount += Number.isFinite(sourceCount) ? sourceCount : 0;
+        cutAdjustedCount += Number.isFinite(adjustedCount) ? adjustedCount : 0;
+        cutSquareMeters += squareMeters;
+        cutLinearMeters += calculateStoryLinearMeters(adjustedCount, rollLengthCm) ?? 0;
+        if (story.colorCode) cutColors.add(String(story.colorCode));
+        const scheduleLength = Number(payload?.scheduleLength);
+        if (Number.isFinite(scheduleLength) && scheduleLength > 0) {
+          const keyParts = String(story.storyKey || '').split('::');
+          const scheduleKey = keyParts.length >= 2
+            ? keyParts.slice(0, 2).join('::')
+            : String(story.fileName || '') + '|' + String(story.sheetName || '');
+          if (!scheduleLengths.has(scheduleKey)) scheduleLengths.set(scheduleKey, scheduleLength);
+        }
+      }
+      return {
+        ...o,
+        customerName: custMap.get(o.customerId)?.nameAr ?? 'عميل',
+        customerCode: custMap.get(o.customerId)?.code ?? '',
+        cuttingSummary: {
+          rowsCount: orderStories.length,
+          sourceCount: Number(cutSourceCount.toFixed(4)),
+          adjustedCount: Number(cutAdjustedCount.toFixed(4)),
+          squareMeters: Number(cutSquareMeters.toFixed(4)),
+          linearMeters: Number(cutLinearMeters.toFixed(4)),
+          scheduleLength: Number([...scheduleLengths.values()].reduce((sum, value) => sum + value, 0).toFixed(4)),
+          colors: [...cutColors].sort(),
+        },
+        items: allItems.filter((i) => i.orderId === o.id).map((item) => {
+          const link = allDesignLinks.find((d) => d.orderItemId === item.id);
+          const design = link ? designsWithPreviews.find((d) => d.id === link.designId) : undefined;
+          return { ...item, design: design ? { id: design.id, designCode: design.designCode, nameAr: design.nameAr, colors: design.colors, drawingGear: design.drawingGear, previewPath: design.previewPath, mimeType: design.mimeType, fileName: design.fileName } : null };
+        }),
+      };
+    });
     res.json({ orders: enriched, customers: allCustomers });
   } catch (error) {
     console.error('Fetch orders failed:', error);
