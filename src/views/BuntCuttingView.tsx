@@ -421,10 +421,14 @@ export function CuttingView() {
           // Schedule length is a row-level metadata field. Never search below the
           // label: adjacent metadata rows can contain Path lengths or the separate
           // "Schedule length in mm." value and must not be mistaken for this field.
-          for (let offset = 1; offset <= 12; offset++) {
+          for (let offset = 1; offset <= 3; offset++) {
             const candidate = worksheet[XLSX.utils.encode_cell({ r, c: c + offset })];
+            if (!candidate) continue;
             const parsed = readPositive(candidate);
             if (parsed != null) return parsed;
+            // A different non-empty text label means the Schedule length value
+            // was not found in the expected adjacent metadata cells.
+            if (typeof candidate.v === 'string' && candidate.v.trim()) return null;
           }
           return null;
         };
