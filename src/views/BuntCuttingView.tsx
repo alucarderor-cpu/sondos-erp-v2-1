@@ -269,6 +269,7 @@ interface StoryRecord {
   storyName: string;
   machineNumber: string;
   orderNumber: string;
+  orderId: number | null;
   designName: string;
   drawingCode: string;
   designCode: string;
@@ -771,15 +772,17 @@ export function CuttingView() {
   })();
 
   const groupedStories = (() => {
-    const groups = new Map<string, { key: string; fileName: string; storyName: string; orderNumber: string; machineNumber: string; designCode: string; colorCode: string; colorName: string; sizeCode: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; rows: StoryRecord[] }>();
+    const groups = new Map<string, { key: string; fileName: string; fileNames: Set<string>; storyName: string; orderNumber: string; machineNumber: string; designCode: string; colorCode: string; colorName: string; sizeCode: string; sourceCount: number; adjustedCount: number; squareMeters: number; weightValues: Set<number>; rows: StoryRecord[] }>();
     for (const row of filtered) {
       const normalizedColorCode = normalizeStoryColorCode(row.colorCode);
-      const key = [row.storagePath || row.fileName, row.designCode || row.drawingCode, normalizedColorCode, row.sizeCode].join('|').toLowerCase();
+      const orderScope = row.orderId == null ? 'unlinked:' + (row.storagePath || row.fileName) : 'order:' + row.orderId;
+      const key = [orderScope, row.designCode || row.drawingCode, normalizedColorCode, row.sizeCode].join('|').toLowerCase();
       let group = groups.get(key);
       if (!group) {
-        group = { key, fileName: row.fileName, storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, designCode: row.designCode || row.drawingCode, colorCode: normalizedColorCode, colorName: row.colorName, sizeCode: row.sizeCode, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), rows: [] };
+        group = { key, fileName: row.fileName, fileNames: new Set<string>(), storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, designCode: row.designCode || row.drawingCode, colorCode: normalizedColorCode, colorName: row.colorName, sizeCode: row.sizeCode, sourceCount: 0, adjustedCount: 0, squareMeters: 0, weightValues: new Set<number>(), rows: [] };
         groups.set(key, group);
       }
+      group.fileNames.add(row.fileName);
       group.sourceCount += Number(row.sourceCount || 0);
       group.adjustedCount += Number(row.adjustedCount || 0);
       group.squareMeters += Number(row.calculation?.squareMeters || 0);
@@ -948,7 +951,7 @@ export function CuttingView() {
             <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','كود التصميم','اللون','المقاس','عدد Count','العدد الفعلي بعد المعامل','الأمتار م²','قيمة الوزن بالجدول','عدد الصفوف','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {groupedStories.map(group => <tr key={group.key} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                <td className="p-3"><div className="font-semibold">{group.storyName}</div><div className="text-[10px] text-slate-500">{group.fileName}</div></td>
+                <td className="p-3"><div className="font-semibold">{group.storyName}</div><div className="text-[10px] text-slate-500">{[...group.fileNames].join('، ')}</div></td>
                 <td className="p-3">{group.orderNumber || <span className="text-amber-700">غير مربوطة</span>}</td>
                 <td className="p-3">{group.machineNumber}</td>
                 <td className="p-3 font-mono">{group.designCode}</td>
