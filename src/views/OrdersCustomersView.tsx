@@ -96,6 +96,15 @@ interface OrderRow {
   dueDate: string;
   status: string;
   notes: string;
+  cuttingSummary?: {
+    rowsCount: number;
+    sourceCount: number;
+    adjustedCount: number;
+    squareMeters: number;
+    linearMeters: number;
+    scheduleLength: number;
+    colors: string[];
+  };
   items: OrderItemRow[];
 }
 
@@ -637,6 +646,20 @@ export function OrdersView() {
                       <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-700 font-semibold text-teal-800 dark:text-teal-300">
                         إجمالي مساحة الطلبية: {totalOrderAreaM2(o).toFixed(2)} م²
                       </div>
+                      {!!o.cuttingSummary?.rowsCount && (
+                        <div className="mt-2 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/20 p-2 space-y-1 text-[11px]">
+                          <div className="font-semibold text-amber-800 dark:text-amber-300">ملخص القصات المرتبطة بالطلبية</div>
+                          <div className="flex flex-wrap gap-x-3 gap-y-1 text-slate-700 dark:text-slate-300">
+                            <span>صفوف القصات: {o.cuttingSummary.rowsCount}</span>
+                            <span>العدد الأصلي: {o.cuttingSummary.sourceCount}</span>
+                            <span>العدد بعد المعامل: {o.cuttingSummary.adjustedCount}</span>
+                            <span>مساحة القصات: {o.cuttingSummary.squareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م²</span>
+                            {o.cuttingSummary.linearMeters > 0 && <span>المتر الطولي للرولات: {o.cuttingSummary.linearMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م ط</span>}
+                            {o.cuttingSummary.scheduleLength > 0 && <span>Schedule length: {o.cuttingSummary.scheduleLength.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>}
+                          </div>
+                          {!!o.cuttingSummary.colors.length && <div className="text-slate-600 dark:text-slate-400">الألوان المسجلة في القصات: {o.cuttingSummary.colors.join('، ')}</div>}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4">
                       <StatusLabel status={o.status} />
