@@ -93,3 +93,15 @@ export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
     isValid: Boolean(drawingCode && sizeCode && resolvedSize),
   };
 }
+
+
+/** Apply the per-import piece multiplier. The historical default remains 2. */
+export function calculateAdjustedStoryCount(sourceCount: number, multiplier = 2): number {
+  if (!Number.isFinite(sourceCount) || sourceCount < 0) {
+    throw new Error('Story source count must be a finite non-negative number');
+  }
+  if (!Number.isInteger(multiplier) || multiplier < 1 || multiplier > 10) {
+    throw new Error('Story count multiplier must be an integer between 1 and 10');
+  }
+  return Number((sourceCount * multiplier).toFixed(4));
+}
