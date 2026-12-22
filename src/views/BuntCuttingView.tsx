@@ -667,6 +667,20 @@ export function CuttingView() {
     }
   };
 
+  const linkStoryFile = async (storagePath: string, orderId: number) => {
+    try {
+      setError(null);
+      await apiFetch('/api/stories/file/link-order', {
+        method: 'PATCH',
+        body: JSON.stringify({ storagePath, orderId }),
+      });
+      setNotice('تم ربط ملف القصة بالطلبية، وسيظهر ملخصه ضمن بيانات الطلبية بعد التحديث.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر ربط ملف القصة بالطلبية');
+    }
+  };
+
   const receiveStoryRow = async (story: StoryRecord) => {
     try {
       setReceivingStoryId(story.id);
@@ -933,6 +947,15 @@ export function CuttingView() {
                   {hasPermission('cutting.manage') && <button type="button" disabled={deletingStoryFile === story.storagePath} onClick={() => void deleteStoryFile(story.rows[0]!)} className="inline-flex items-center gap-1 rounded-md border border-red-300 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"><Trash2 className="h-3.5 w-3.5" />{deletingStoryFile === story.storagePath ? 'جارٍ الحذف...' : 'حذف القصة'}</button>}
                 </div>
               </div>
+              {story.rows.every(row => row.orderId == null) && hasPermission('cutting.manage') && (
+                <label className="block text-xs space-y-1">
+                  ربط القصة بطلبية موجودة
+                  <select defaultValue="" onChange={e => { const orderId = Number(e.target.value); if (orderId > 0) void linkStoryFile(story.storagePath, orderId); }} className="w-full px-3 py-2 border rounded-md bg-transparent">
+                    <option value="">اختر الطلبية...</option>
+                    {(data?.orders || []).map(order => <option key={order.id} value={order.id}>{order.orderNumber}</option>)}
+                  </select>
+                </label>
+              )}
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">العدد الأصلي</div><strong>{story.sourceCount.toLocaleString('en-US')}</strong></div>
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2"><div className="text-slate-500">العدد الفعلي بعد المعامل</div><strong>{story.adjustedCount.toLocaleString('en-US')}</strong></div>
