@@ -112,7 +112,15 @@ describe("story calculation lookup tables", () => {
     });
   });
 
-  test("normalizes equivalent color spellings and numeric suffixes", () => {\n    expect(normalizeStoryColorCode("br1")).toBe("br");\n    expect(normalizeStoryColorCode("BR 1")).toBe("br");\n    expect(normalizeStoryColorCode("br")).toBe("br");\n    expect(parseStoryDrawingCode("as583fbr1_257d_8x25").colorCode).toBe("br");\n    expect(parseStoryDrawingCode("as583fbr 1_257d_8x25").colorCode).toBe("br");\n  });\n\n  test("parses modern EP codes and roll dimensions", () => {
+  test("normalizes equivalent color spellings and numeric suffixes", () => {
+    expect(normalizeStoryColorCode("br1")).toBe("br");
+    expect(normalizeStoryColorCode("BR 1")).toBe("br");
+    expect(normalizeStoryColorCode("br")).toBe("br");
+    expect(parseStoryDrawingCode("as583fbr1_257d_8x25").colorCode).toBe("br");
+    expect(parseStoryDrawingCode("as583fbr 1_257d_8x25").colorCode).toBe("br");
+  });
+
+  test("parses modern EP codes and roll dimensions", () => {
     expect(parseStoryDrawingCode("as584fbr_257_1x25")).toMatchObject({
       designCode: "as584",
       colorCode: "br",
