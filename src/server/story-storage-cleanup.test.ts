@@ -22,6 +22,26 @@ describe("story storage cleanup queue state", () => {
     }))).toBeNull();
   });
 
+  test("recovers failed cleanup records written by the previous release", () => {
+    expect(parseStoryStorageCleanupState(
+      '{"storageDeleted":false}',
+      '{"fileName":"old.xlsx","storagePath":"stories/old-file.xlsx"}',
+      "stories/old-file.xlsx",
+    )).toEqual({
+      status: "pending",
+      storagePath: "stories/old-file.xlsx",
+      attempts: 0,
+    });
+  });
+
+  test("does not recover a legacy record when its audit path does not match", () => {
+    expect(parseStoryStorageCleanupState(
+      '{"storageDeleted":false}',
+      '{"storagePath":"stories/another-file.xlsx"}',
+      "stories/old-file.xlsx",
+    )).toBeNull();
+  });
+
   test("normalizes invalid attempt counts before serialization", () => {
     const value = serializeStoryStorageCleanupState({
       status: "pending", storagePath: "stories/file.xlsx", attempts: 3,
