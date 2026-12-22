@@ -973,7 +973,7 @@ export function CuttingView() {
                   {group.rows.every(row => row.receivedInFinishedGoods) && <span className="text-emerald-700 font-semibold">تم الترحيل للمخزن</span>}
                 </td>
               </tr>)}
-              {!filtered.length && <tr><td colSpan={12} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
+              {!filtered.length && <tr><td colSpan={13} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
             </tbody>
           </table>
         </div>
