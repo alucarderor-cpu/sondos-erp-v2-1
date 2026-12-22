@@ -47,7 +47,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateStoryMetrics, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateAdjustedStoryCount, calculateStoryMetrics, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 
@@ -2302,6 +2302,10 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
 apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
   try {
     const { fileName, mimeType, fileBase64, storagePath: uploadedStoragePath, sheetName, storyName, scheduleName, machineNumber, operatingGear, orderId, rows } = req.body || {};
+    const countMultiplier = Number(req.body?.countMultiplier ?? 2);
+    if (!Number.isInteger(countMultiplier) || countMultiplier < 1 || countMultiplier > 10) {
+      return res.status(400).json({ error: 'معامل العدد يجب أن يكون رقمًا صحيحًا من 1 إلى 10' });
+    }
     const importBatchKey = String(uploadedStoragePath || ('legacy-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10)));
     if (!String(fileName || '').trim() || (!String(uploadedStoragePath || '').trim() && !String(fileBase64 || '').trim()) || !Array.isArray(rows) || rows.length === 0) {
       return res.status(400).json({ error: 'ملف القصة أو صفوفه غير مكتملة' });
@@ -2352,7 +2356,8 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       const sizeCode = parsedDrawing.sizeCode;
       const resolvedSize = resolveStorySize(sizeCode);
       const weightInfo = resolveStoryWeight(String(machineNumber), String(scheduleName || ''));
-      const storyMetrics = resolvedSize ? calculateStoryMetrics(sourceCount * 2, resolvedSize, weightInfo.weightValue) : null;
+      const adjustedCount = calculateAdjustedStoryCount(sourceCount, countMultiplier);
+      const storyMetrics = resolvedSize ? calculateStoryMetrics(adjustedCount, resolvedSize, weightInfo.weightValue) : null;
       const rollWidthCm = resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : null;
       const rollLengthCm = resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : null;
       return {
@@ -2370,14 +2375,14 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
         drawingGear: Number((gear + ratio).toFixed(4)),
         pickRatio: ratio,
         sourceCount,
-        adjustedCount: sourceCount * 2,
+        adjustedCount,
         cmValue,
         picksValue,
         cutbar1,
         cutbar2,
         sourceRow: Number(row.sourceRow || index + 5),
         drawingCode,
-        rawPayload: { ...row, scheduleName: String(scheduleName || ''), scheduleLength: row.scheduleLength == null || !Number.isFinite(Number(row.scheduleLength)) ? null : Number(row.scheduleLength), parsedSize: { sizeCode, rollWidthCm, rollLengthCm, widthCm: resolvedSize?.widthCm ?? null, lengthCm: resolvedSize?.lengthCm ?? null, rollLengthM: resolvedSize?.rollLengthM ?? null, productType: resolvedSize?.productType ?? null, areaPerUnitM2: resolvedSize?.areaPerUnitM2 ?? null }, calculation: storyMetrics ? { ...storyMetrics, sizeCode, weightKey: weightInfo.gearCode, calculationStatus: weightInfo.weightValue == null ? 'weight_unconfigured' : 'calculated' } : { calculationStatus: 'size_unconfigured', sizeCode, weightKey: weightInfo.gearCode } },
+        rawPayload: { ...row, scheduleName: String(scheduleName || ''), scheduleLength: row.scheduleLength == null || !Number.isFinite(Number(row.scheduleLength)) ? null : Number(row.scheduleLength), parsedSize: { sizeCode, rollWidthCm, rollLengthCm, widthCm: resolvedSize?.widthCm ?? null, lengthCm: resolvedSize?.lengthCm ?? null, rollLengthM: resolvedSize?.rollLengthM ?? null, productType: resolvedSize?.productType ?? null, areaPerUnitM2: resolvedSize?.areaPerUnitM2 ?? null }, calculation: storyMetrics ? { ...storyMetrics, sizeCode, countMultiplier, weightKey: weightInfo.gearCode, calculationStatus: weightInfo.weightValue == null ? 'weight_unconfigured' : 'calculated' } : { calculationStatus: 'size_unconfigured', sizeCode, countMultiplier, weightKey: weightInfo.gearCode } },
       };
     });
     const existing = await db.select({ id: orderStories.id }).from(orderStories).where(inArray(orderStories.storyKey, normalizedRows.map((r) => r.storyKey)));
@@ -2427,9 +2432,9 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       tableName: 'order_stories',
       recordId: String(inserted.length),
       summaryAr: 'استيراد قصة ' + String(storyName || fileName) + ' للنول ' + String(machineNumber) + ' — ' + inserted.length + ' تصميم',
-      afterData: { fileName, machineNumber, operatingGear: gear, drawingGear: gear + ratio, pickRatio: ratio, scheduleName: String(scheduleName || ''), orderId: selectedOrderId, rows: inserted.length },
+      afterData: { fileName, machineNumber, operatingGear: gear, drawingGear: gear + ratio, pickRatio: ratio, scheduleName: String(scheduleName || ''), countMultiplier, orderId: selectedOrderId, rows: inserted.length },
     });
-    res.status(201).json({ success: true, importedRows: inserted.length, machineNumber, operatingGear: gear, drawingGear: Number((gear + ratio).toFixed(4)), pickRatio: ratio, storagePath, calculatedRows: rowsWithDesigns.filter((row) => Boolean((row.rawPayload as any)?.calculation?.squareMeters)).length, weightConfigured: resolveStoryWeight(String(machineNumber), String(scheduleName || '')).weightValue != null });
+    res.status(201).json({ success: true, importedRows: inserted.length, machineNumber, operatingGear: gear, drawingGear: Number((gear + ratio).toFixed(4)), pickRatio: ratio, countMultiplier, storagePath, calculatedRows: rowsWithDesigns.filter((row) => Boolean((row.rawPayload as any)?.calculation?.squareMeters)).length, weightConfigured: resolveStoryWeight(String(machineNumber), String(scheduleName || '')).weightValue != null });
   } catch (error) {
     console.error('Import story workbook failed:', error);
     res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر استيراد ملف القصة' });
