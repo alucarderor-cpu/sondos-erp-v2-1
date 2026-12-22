@@ -201,7 +201,14 @@ export function OrdersView() {
           { 'البيان': 'ملاحظات', 'القيمة': order.notes || '—' },
           { 'البيان': 'عدد البنود', 'القيمة': items.length },
           { 'البيان': 'إجمالي القطع', 'القيمة': items.reduce((sum, row) => sum + row['الكمية'], 0) },
-          { 'البيان': 'إجمالي المساحة م²', 'القيمة': Number(items.reduce((sum, row) => sum + row['إجمالي المساحة م²'], 0).toFixed(2)) }
+          { 'البيان': 'إجمالي المساحة م²', 'القيمة': Number(items.reduce((sum, row) => sum + row['إجمالي المساحة م²'], 0).toFixed(2)) },
+          { 'البيان': 'عدد صفوف القصات المرتبطة', 'القيمة': order.cuttingSummary?.rowsCount ?? 0 },
+          { 'البيان': 'عدد القصات الأصلي', 'القيمة': order.cuttingSummary?.sourceCount ?? 0 },
+          { 'البيان': 'عدد القصات بعد المعامل', 'القيمة': order.cuttingSummary?.adjustedCount ?? 0 },
+          { 'البيان': 'مساحة القصات م²', 'القيمة': order.cuttingSummary?.squareMeters ?? 0 },
+          { 'البيان': 'المتر الطولي للرولات', 'القيمة': order.cuttingSummary?.linearMeters ?? 0 },
+          { 'البيان': 'Schedule length', 'القيمة': order.cuttingSummary?.scheduleLength ?? 0 },
+          { 'البيان': 'ألوان القصات', 'القيمة': order.cuttingSummary?.colors.join('، ') || '—' }
         ]},
         { name: 'بنود أمر الإنتاج', rows: items }
       ],
