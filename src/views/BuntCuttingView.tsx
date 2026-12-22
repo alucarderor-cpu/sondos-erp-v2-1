@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
-import { calculateStoryLinearMeters, normalizeStoryColorCode, parseStoryDrawingCode } from '../server/story-calculations.ts';
+import { calculateStoryLinearMeters, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode } from '../server/story-calculations.ts';
 
 interface BuntPayload {
   calculations: Array<{
@@ -762,7 +762,7 @@ export function CuttingView() {
   const storyBuntTotal = (() => {
     const bySheet = new Map<string, number>();
     for (const row of data?.stories ?? []) {
-      const key = (row.storagePath || row.fileName) + '|' + row.sheetName;
+      const key = getStoryScheduleKey(row.storagePath, row.fileName, row.sheetName);
       if (!bySheet.has(key) && row.scheduleLength != null && Number.isFinite(Number(row.scheduleLength))) bySheet.set(key, Number(row.scheduleLength));
     }
     return [...bySheet.values()].reduce((sum, value) => sum + value, 0);
