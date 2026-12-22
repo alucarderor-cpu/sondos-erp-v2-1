@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { Response } from 'express';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   appRoles,
@@ -2585,17 +2585,25 @@ apiRouter.post('/stories/storage-cleanup/retry', requireAuth, requirePermission(
     const candidates = await db.select({
       id: auditLogs.id,
       recordId: auditLogs.recordId,
+      beforeData: auditLogs.beforeData,
       afterData: auditLogs.afterData,
     }).from(auditLogs)
-      .where(and(eq(auditLogs.action, 'DELETE_STORY_FILE'), eq(auditLogs.tableName, 'order_stories')))
+      .where(and(
+        eq(auditLogs.action, 'DELETE_STORY_FILE'),
+        eq(auditLogs.tableName, 'order_stories'),
+        or(
+          sql`${auditLogs.afterData} like ${'%"status":"pending"%'}`,
+          sql`${auditLogs.afterData} like ${'%"storageDeleted":false%'}`,
+        ),
+      ))
       .orderBy(desc(auditLogs.id))
-      .limit(500);
+      .limit(50);
     const pending = candidates.flatMap((entry) => {
-      const state = parseStoryStorageCleanupState(entry.afterData || '');
+      const state = parseStoryStorageCleanupState(entry.afterData || '', entry.beforeData || '', entry.recordId);
       return state?.status === 'pending' && state.storagePath === entry.recordId
         ? [{ ...entry, state }]
         : [];
-    }).slice(0, 50);
+    });
 
     let deletedCount = 0;
     let skippedCount = 0;
