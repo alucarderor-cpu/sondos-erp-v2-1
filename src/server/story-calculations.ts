@@ -65,7 +65,7 @@ export type ParsedStoryDrawingCode = { drawingCode: string; designCode: string; 
 
 /** Normalize harmless color suffixes and formatting differences (e.g. br1, br 1, BR -> br). */
 export function normalizeStoryColorCode(value: string): string {
-  return String(value || '').normalize('NFKC').toLowerCase().replace(/[\\s_-]+/g, '').replace(/\\d+$/, '');
+  return String(value || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '').replace(/\d+$/, '');
 }
 
 /**
@@ -76,8 +76,8 @@ export function normalizeStoryColorCode(value: string): string {
  */
 export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
   const drawingCode = String(value || '').trim();
-  const compactDrawingCode = drawingCode.replace(/\\s+/g, '');
-  const colorMatch = compactDrawingCode.match(/^(.+?)f([a-z]{2,3}\\d*)(.*)$/i);
+  const compactDrawingCode = drawingCode.replace(/\s+/g, '');
+  const colorMatch = compactDrawingCode.match(/^(.+?)f([a-z]{2,3}\d*)(.*)$/i);
   const sizeSource = (colorMatch ? colorMatch[3] || '' : compactDrawingCode)
     .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
     .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
