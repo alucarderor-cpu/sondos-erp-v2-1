@@ -53,6 +53,15 @@ export function resolveStoryWeight(machineNumber: string, scheduleName: string):
   return { weightValue: Number.isFinite(value) ? value : null, gearCode };
 }
 
+/** Linear meters apply only to rolls with a known roll length; carpets return null. */
+export function calculateStoryLinearMeters(adjustedCount: number, rollLengthCm: number | null): number | null {
+  if (rollLengthCm == null || !Number.isFinite(rollLengthCm) || rollLengthCm <= 0) return null;
+  if (!Number.isFinite(adjustedCount) || adjustedCount < 0) {
+    throw new Error('Story adjusted count must be a finite non-negative number');
+  }
+  return Number((adjustedCount * (rollLengthCm / 100)).toFixed(4));
+}
+
 export function calculateStoryMetrics(adjustedCount: number, size: StorySize, weightValue: number | null) {
   const squareMeters = Number((adjustedCount * size.areaPerUnitM2).toFixed(4));
   // Source batch values are loom/gear lookup values; their unit is not confirmed as g/m².
