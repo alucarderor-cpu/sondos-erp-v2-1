@@ -328,6 +328,7 @@ export function CuttingView() {
   const [scheduleName, setScheduleName] = useState('');
   const [receivingStoryId, setReceivingStoryId] = useState<number | null>(null);
   const [deletingStoryFile, setDeletingStoryFile] = useState<string | null>(null);
+  const [retryingStorageCleanup, setRetryingStorageCleanup] = useState(false);
   const [machineNumber, setMachineNumber] = useState('');
   const [operatingGear, setOperatingGear] = useState(0);
   const [selectedOrderId, setSelectedOrderId] = useState('');
@@ -695,12 +696,32 @@ export function CuttingView() {
       );
       setNotice(result.storageDeleted
         ? 'تم حذف ملف القصة وكل صفوفه (' + result.deletedRows + ' صف).'
-        : 'تم حذف سجلات القصة، لكن تعذر حذف الملف الأصلي من التخزين؛ راجع سجل الخادم.');
+        : 'تم حذف سجلات القصة وحُفظت مهمة تنظيف الملف؛ استخدم زر إعادة محاولة حذف الملفات المعلقة.');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر حذف ملف القصة');
     } finally {
       setDeletingStoryFile(null);
+    }
+  };
+
+  const retryStoryStorageCleanup = async () => {
+    if (!hasPermission('cutting.manage')) return;
+    try {
+      setRetryingStorageCleanup(true);
+      setError(null);
+      const result = await apiFetch<{ attempted: number; deleted: number; skipped: number; remainingInBatch: number }>(
+        '/api/stories/storage-cleanup/retry',
+        { method: 'POST', body: JSON.stringify({}) },
+      );
+      setNotice(result.attempted === 0
+        ? 'لا توجد ملفات معلقة تحتاج إلى تنظيف.'
+        : 'إعادة المحاولة: تم حذف ' + result.deleted + ' ملف، والمتبقي ' + result.remainingInBatch + '، والمتجاوز مؤقتًا ' + result.skipped + '.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذرت إعادة محاولة حذف الملفات المعلقة');
+    } finally {
+      setRetryingStorageCleanup(false);
     }
   };
 
@@ -769,7 +790,10 @@ export function CuttingView() {
       <PageHeader
         title="قصات الطلبيات"
         subtitle="استيراد ملفات القصص الناتجة من Weave Link، وربط كل قصة بالنول والطلبية والتصميم مع الاحتفاظ بالملف الأصلي."
-        action={<button type="button" onClick={load} className="px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-lg">تحديث السجلات</button>}
+        action={<div className="flex flex-wrap items-center gap-2">
+          {hasPermission('cutting.manage') && <button type="button" disabled={retryingStorageCleanup} onClick={() => void retryStoryStorageCleanup()} className="px-3 py-2 text-xs border border-amber-300 text-amber-800 dark:border-amber-800 dark:text-amber-300 rounded-lg disabled:opacity-50">{retryingStorageCleanup ? 'جارٍ تنظيف الملفات...' : 'إعادة محاولة حذف الملفات المعلقة'}</button>}
+          <button type="button" onClick={load} className="px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-lg">تحديث السجلات</button>
+        </div>}
       />
       {error && <ErrorBanner message={error} onRetry={load} />}
       {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 dark:border-emerald-900 p-3 text-xs text-emerald-800 dark:text-emerald-300">{notice}</div>}
