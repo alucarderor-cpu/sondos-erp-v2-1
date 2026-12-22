@@ -120,3 +120,14 @@ export function calculateAdjustedStoryCount(sourceCount: number, multiplier = 2)
   }
   return Number((sourceCount * multiplier).toFixed(4));
 }
+
+
+/**
+ * Identifies one Schedule length value per uploaded workbook and worksheet.
+ * The storage path separates different uploads even when their file names match.
+ */
+export function getStoryScheduleKey(storagePath: string, fileName: string, sheetName: string): string {
+  const source = String(storagePath || fileName || '').trim();
+  const sheet = String(sheetName || '').trim();
+  return JSON.stringify([source, sheet]);
+}
