@@ -87,6 +87,23 @@ describe("story calculation lookup tables", () => {
     });
   });
 
+  test("accepts alternate dimension separators and Arabic numerals in EP size tokens", () => {
+    expect(parseStoryDrawingCode("as584fbr_257_8×25")).toMatchObject({
+      sizeCode: "8x25",
+      isValid: true,
+      rollWidthCm: 80,
+      rollLengthCm: 2500,
+    });
+    expect(parseStoryDrawingCode("as584fbr_257_16X22")).toMatchObject({
+      sizeCode: "16x22",
+      isValid: true,
+    });
+    expect(parseStoryDrawingCode("as584fbr_257_٨x٢٥")).toMatchObject({
+      sizeCode: "8x25",
+      isValid: true,
+    });
+  });
+
   test("parses modern EP codes and roll dimensions", () => {
     expect(parseStoryDrawingCode("as584fbr_257_1x25")).toMatchObject({
       designCode: "as584",
