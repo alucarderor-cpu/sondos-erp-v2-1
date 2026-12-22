@@ -72,7 +72,11 @@ export type ParsedStoryDrawingCode = { drawingCode: string; designCode: string; 
 export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
   const drawingCode = String(value || '').trim();
   const colorMatch = drawingCode.match(/^(.+?)f([a-z0-9]{2,3})(.*)$/i);
-  const sizeSource = colorMatch ? colorMatch[3] || '' : drawingCode;
+  const sizeSource = (colorMatch ? colorMatch[3] || '' : drawingCode)
+    .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+    .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/[×*X]/g, 'x')
+    .replace(/\s+/g, '');
   const sizePattern = /(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?=$|[_-]|[a-z])/gi;
   let lastSize: RegExpExecArray | null = null;
   let match: RegExpExecArray | null;
