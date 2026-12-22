@@ -47,7 +47,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryScheduleKey, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 
@@ -664,6 +664,7 @@ apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_
       db.select({
         orderId: orderStories.orderId,
         storyKey: orderStories.storyKey,
+        storagePath: orderStories.storagePath,
         fileName: orderStories.fileName,
         sheetName: orderStories.sheetName,
         drawingCode: orderStories.drawingCode,
@@ -711,10 +712,11 @@ apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_
         if (story.colorCode) cutColors.add(String(story.colorCode));
         const scheduleLength = Number(payload?.scheduleLength);
         if (Number.isFinite(scheduleLength) && scheduleLength > 0) {
-          const keyParts = String(story.storyKey || '').split('::');
-          const scheduleKey = keyParts.length >= 2
-            ? keyParts.slice(0, 2).join('::')
-            : String(story.fileName || '') + '|' + String(story.sheetName || '');
+          const scheduleKey = getStoryScheduleKey(
+            String(story.storagePath || ''),
+            String(story.fileName || ''),
+            String(story.sheetName || ''),
+          );
           if (!scheduleLengths.has(scheduleKey)) scheduleLengths.set(scheduleKey, scheduleLength);
         }
       }
