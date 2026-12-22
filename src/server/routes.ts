@@ -49,8 +49,25 @@ import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
 import { calculateStoryMetrics, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
+import { parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 
 export const apiRouter = Router();
+async function deleteStoryStorageObject(storagePath: string): Promise<void> {
+  if (!storagePath || storagePath.length > 512 || !storagePath.startsWith('stories/')) {
+    throw new Error('مسار ملف القصة غير صالح لتنظيف التخزين');
+  }
+  const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
+  const response = await fetch(supabaseUrl + '/storage/v1/object/story-files', {
+    method: 'DELETE',
+    headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prefixes: [storagePath] }),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error('Supabase Storage delete failed (' + response.status + '): ' + detail.slice(0, 300));
+  }
+}
+
 
 function normalizeEmployeeAliasName(value: string): string {
   return String(value || '').normalize('NFKC').replace(/[\u0640\u064B-\u065F\u0670]/g, '').replace(/\s+/g, '').trim();
@@ -2487,10 +2504,6 @@ apiRouter.delete('/stories/file', requireAuth, requirePermission('cutting.manage
         tx.select({ id: finishedGoodsLots.id, sourceStoryFileName: finishedGoodsLots.sourceStoryFileName }).from(finishedGoodsLots)
           .where(eq(finishedGoodsLots.sourceStoryFileName, fileName)),
       ]);
-      // New lots are traceable through source_story_row_id. Only keep the
-      // filename-based fallback for legacy lots that have no such row link.
-      // This prevents a received upload from blocking a separate upload with
-      // the same original filename.
       const lotIds = existingLots.map((lot) => Number(lot.id));
       const lotMovements = lotIds.length
         ? await tx.select({ lotId: finishedGoodsTransactions.lotId, sourceStoryRowId: finishedGoodsTransactions.sourceStoryRowId })
@@ -2498,38 +2511,131 @@ apiRouter.delete('/stories/file', requireAuth, requirePermission('cutting.manage
         : [];
       const hasLegacyLot = hasLegacyFinishedGoodsLotForStoryFile(fileName, existingLots, lotMovements);
       if (received.length || hasLegacyLot) throw new Error('STORY_FILE_ALREADY_RECEIVED');
+
+      // Persist the cleanup job in the same transaction as row deletion. If
+      // Storage is temporarily unavailable, the job survives for a later retry.
+      const [cleanupLog] = await tx.insert(auditLogs).values({
+        actorUid: req.authContext!.uid,
+        actorEmail: req.authContext!.email,
+        actorRole: req.authContext!.actualRole,
+        action: 'DELETE_STORY_FILE',
+        tableName: 'order_stories',
+        recordId: storagePath,
+        summaryAr: 'حذف نسخة ملف قصة ' + fileName + ' — ' + rows.length + ' صف',
+        beforeData: JSON.stringify({ fileName, storagePath, deletedRows: rows.length }),
+        afterData: serializeStoryStorageCleanupState({ status: 'pending', storagePath, attempts: 0 }),
+      }).returning({ id: auditLogs.id });
+      if (!cleanupLog) throw new Error('STORY_CLEANUP_JOB_NOT_CREATED');
+
       await tx.delete(orderStories).where(eq(orderStories.storagePath, storagePath));
-      return { fileName, deletedRows: rows.length, storagePaths: [storagePath] };
+      return { fileName, deletedRows: rows.length, cleanupAuditId: cleanupLog.id };
     });
-    let storageDeleted = true;
+
+    let storageDeleted = false;
+    let lastError = '';
+    let attempts = 1;
     try {
-      const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
-      const response = await fetch(supabaseUrl + '/storage/v1/object/story-files', {
-        method: 'DELETE',
-        headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prefixes: deleted.storagePaths }),
-      });
-      if (!response.ok) {
-        storageDeleted = false;
-        console.warn('Story rows deleted but original storage object could not be removed:', await response.text().catch(() => ''));
-      }
+      await deleteStoryStorageObject(storagePath);
+      storageDeleted = true;
     } catch (storageError) {
-      storageDeleted = false;
-      console.warn('Story rows deleted but storage cleanup failed:', storageError);
+      lastError = storageError instanceof Error ? storageError.message : 'تعذر حذف الملف من التخزين';
+      console.warn('Story storage cleanup remains pending:', storageError);
     }
-    await writeAuditLog({
-      actorUid: req.authContext!.uid, actorEmail: req.authContext!.email, actorRole: req.authContext!.actualRole,
-      action: 'DELETE_STORY_FILE', tableName: 'order_stories', recordId: storagePath,
-      summaryAr: 'حذف نسخة ملف قصة ' + deleted.fileName + ' — ' + deleted.deletedRows + ' صف',
-      beforeData: { fileName: deleted.fileName, storagePath, deletedRows: deleted.deletedRows }, afterData: { storageDeleted },
+    try {
+      await db.update(auditLogs).set({
+        afterData: serializeStoryStorageCleanupState({
+          status: storageDeleted ? 'deleted' : 'pending',
+          storagePath,
+          attempts,
+          ...(lastError ? { lastError } : {}),
+        }),
+      }).where(eq(auditLogs.id, deleted.cleanupAuditId));
+    } catch (auditError) {
+      // The initial pending record was committed with the row deletion. If
+      // this status update fails, leave it pending so the retry endpoint can
+      // safely attempt cleanup again.
+      storageDeleted = false;
+      console.error('Could not update story storage cleanup status:', auditError);
+    }
+    res.json({
+      success: true,
+      deletedRows: deleted.deletedRows,
+      storageDeleted,
+      cleanupPending: !storageDeleted,
     });
-    res.json({ success: true, deletedRows: deleted.deletedRows, storageDeleted });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     if (message === 'STORY_FILE_NOT_FOUND') return res.status(404).json({ error: 'نسخة ملف القصة غير موجودة' });
     if (message === 'STORY_FILE_ALREADY_RECEIVED') return res.status(409).json({ error: 'لا يمكن حذف نسخة ملف القصة؛ تم ترحيل صف أو أكثر منها إلى مخزن السجاد. راجع حركات المخزون أولًا.' });
     console.error('Delete story file failed:', error);
     res.status(500).json({ error: 'تعذر حذف ملف القصة' });
+  }
+});
+
+apiRouter.post('/stories/storage-cleanup/retry', requireAuth, requirePermission('cutting.manage'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const candidates = await db.select({
+      id: auditLogs.id,
+      recordId: auditLogs.recordId,
+      afterData: auditLogs.afterData,
+    }).from(auditLogs)
+      .where(and(eq(auditLogs.action, 'DELETE_STORY_FILE'), eq(auditLogs.tableName, 'order_stories')))
+      .orderBy(desc(auditLogs.id))
+      .limit(500);
+    const pending = candidates.flatMap((entry) => {
+      const state = parseStoryStorageCleanupState(entry.afterData || '');
+      return state?.status === 'pending' && state.storagePath === entry.recordId
+        ? [{ ...entry, state }]
+        : [];
+    }).slice(0, 50);
+
+    let deletedCount = 0;
+    let skippedCount = 0;
+    for (const entry of pending) {
+      const [stillReferenced] = await db.select({ id: orderStories.id }).from(orderStories)
+        .where(eq(orderStories.storagePath, entry.state.storagePath)).limit(1);
+      if (stillReferenced) {
+        skippedCount++;
+        continue;
+      }
+      const nextAttempts = entry.state.attempts + 1;
+      try {
+        await deleteStoryStorageObject(entry.state.storagePath);
+        await db.update(auditLogs).set({
+          afterData: serializeStoryStorageCleanupState({
+            status: 'deleted',
+            storagePath: entry.state.storagePath,
+            attempts: nextAttempts,
+          }),
+        }).where(eq(auditLogs.id, entry.id));
+        deletedCount++;
+      } catch (cleanupError) {
+        const lastError = cleanupError instanceof Error ? cleanupError.message : 'تعذر حذف الملف من التخزين';
+        try {
+          await db.update(auditLogs).set({
+            afterData: serializeStoryStorageCleanupState({
+              status: 'pending',
+              storagePath: entry.state.storagePath,
+              attempts: nextAttempts,
+              lastError,
+            }),
+          }).where(eq(auditLogs.id, entry.id));
+        } catch (auditError) {
+          console.error('Could not update pending story cleanup attempt:', auditError);
+        }
+        console.warn('Retrying story storage cleanup failed:', cleanupError);
+      }
+    }
+    res.json({
+      success: true,
+      attempted: pending.length,
+      deleted: deletedCount,
+      skipped: skippedCount,
+      remainingInBatch: pending.length - deletedCount - skippedCount,
+    });
+  } catch (error) {
+    console.error('Retry story storage cleanup failed:', error);
+    res.status(500).json({ error: 'تعذر إعادة محاولة تنظيف ملفات القصص' });
   }
 });
 
