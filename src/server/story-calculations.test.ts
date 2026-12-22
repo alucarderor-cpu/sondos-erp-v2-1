@@ -1,6 +1,6 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { calculateAdjustedStoryCount, calculateStoryMetrics, normalizeStoryColorCode, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from "./story-calculations";
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, normalizeStoryColorCode, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from "./story-calculations";
 
 describe("story calculation lookup tables", () => {
   test("applies a configurable piece multiplier while preserving the historical default", () => {
@@ -50,6 +50,14 @@ describe("story calculation lookup tables", () => {
       areaPerUnitM2: 20,
     });
     expect(resolveStorySize("1x25")?.widthCm).toBe(100);
+  });
+
+  test("calculates roll linear meters from adjusted roll count and length in centimeters", () => {
+    expect(calculateStoryLinearMeters(6, 2500)).toBe(150);
+    expect(calculateStoryLinearMeters(3, 2000)).toBe(60);
+    expect(calculateStoryLinearMeters(6, null)).toBeNull();
+    expect(calculateStoryLinearMeters(6, 0)).toBeNull();
+    expect(() => calculateStoryLinearMeters(-1, 2500)).toThrow();
   });
 
   test("calculates area from actual quantity without inventing kilogram weight", () => {
