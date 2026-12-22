@@ -63,6 +63,11 @@ export function calculateStoryMetrics(adjustedCount: number, size: StorySize, we
 
 export type ParsedStoryDrawingCode = { drawingCode: string; designCode: string; colorCode: string; sizeCode: string; rollWidthCm: number | null; rollLengthCm: number | null; isValid: boolean };
 
+/** Normalize harmless color suffixes and formatting differences (e.g. br1, br 1, BR -> br). */
+export function normalizeStoryColorCode(value: string): string {
+  return String(value || '').normalize('NFKC').toLowerCase().replace(/[\\s_-]+/g, '').replace(/\\d+$/, '');
+}
+
 /**
  * Supports both the newer design+color notation (as584fbr_257_1x25)
  * and legacy EP values without an explicit color separator (m021kh1_2x24_2x28).
@@ -71,8 +76,9 @@ export type ParsedStoryDrawingCode = { drawingCode: string; designCode: string; 
  */
 export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
   const drawingCode = String(value || '').trim();
-  const colorMatch = drawingCode.match(/^(.+?)f([a-z0-9]{2,3})(.*)$/i);
-  const sizeSource = (colorMatch ? colorMatch[3] || '' : drawingCode)
+  const compactDrawingCode = drawingCode.replace(/\\s+/g, '');
+  const colorMatch = compactDrawingCode.match(/^(.+?)f([a-z]{2,3}\\d*)(.*)$/i);
+  const sizeSource = (colorMatch ? colorMatch[3] || '' : compactDrawingCode)
     .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
     .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
     .replace(/[×*X]/g, 'x')
@@ -85,8 +91,8 @@ export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
   const resolvedSize = resolveStorySize(sizeCode);
   return {
     drawingCode,
-    designCode: colorMatch?.[1] || drawingCode,
-    colorCode: colorMatch?.[2]?.toLowerCase() || '',
+    designCode: colorMatch?.[1] || compactDrawingCode,
+    colorCode: colorMatch ? normalizeStoryColorCode(colorMatch[2]) : '',
     sizeCode,
     rollWidthCm: resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : null,
     rollLengthCm: resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : null,
