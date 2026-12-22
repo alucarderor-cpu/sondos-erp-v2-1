@@ -1,8 +1,16 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { calculateStoryMetrics, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from "./story-calculations";
+import { calculateAdjustedStoryCount, calculateStoryMetrics, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from "./story-calculations";
 
 describe("story calculation lookup tables", () => {
+  test("applies a configurable piece multiplier while preserving the historical default", () => {
+    expect(calculateAdjustedStoryCount(5)).toBe(10);
+    expect(calculateAdjustedStoryCount(5, 1)).toBe(5);
+    expect(calculateAdjustedStoryCount(5, 3)).toBe(15);
+    expect(() => calculateAdjustedStoryCount(5, 0)).toThrow();
+    expect(() => calculateAdjustedStoryCount(5, 11)).toThrow();
+  });
+
   test("uses the general weight table for non-104 looms", () => {
     expect(resolveStoryWeight("102", "s102_harir010_53_5")).toEqual({
       weightValue: 1300,
