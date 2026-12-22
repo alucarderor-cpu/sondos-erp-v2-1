@@ -57,7 +57,6 @@ describe("story calculation lookup tables", () => {
     expect(roll.rollLengthCm).toBe(2500);
     expect(calculateStoryLinearMeters(6, roll.rollLengthCm)).toBe(150);
     expect(calculateStoryLinearMeters(3, 2000)).toBe(60);
-    expect(calculateStoryLinearMeters(3, 2000)).toBe(60);
     expect(calculateStoryLinearMeters(6, null)).toBeNull();
     expect(calculateStoryLinearMeters(6, 0)).toBeNull();
     expect(() => calculateStoryLinearMeters(-1, 2500)).toThrow();
