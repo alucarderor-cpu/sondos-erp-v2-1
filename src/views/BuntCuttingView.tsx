@@ -418,12 +418,11 @@ export function CuttingView() {
         const normalizedLabel = (value: unknown) => String(value ?? '').toLowerCase()
           .replace(/[_-]+/g, ' ').replace(/[:=]/g, '').replace(/\s+/g, ' ').trim();
         const readCandidates = (r: number, c: number): number | null => {
-          const candidates = [
-            ...Array.from({ length: 12 }, (_, offset) => worksheet[XLSX.utils.encode_cell({ r, c: c + offset + 1 })]),
-            ...Array.from({ length: 3 }, (_, offset) => worksheet[XLSX.utils.encode_cell({ r: r + offset + 1, c })]),
-            ...Array.from({ length: 3 }, (_, offset) => worksheet[XLSX.utils.encode_cell({ r: r + offset + 1, c: c + 1 })]),
-          ];
-          for (const candidate of candidates) {
+          // Schedule length is a row-level metadata field. Never search below the
+          // label: adjacent metadata rows can contain Path lengths or the separate
+          // "Schedule length in mm." value and must not be mistaken for this field.
+          for (let offset = 1; offset <= 12; offset++) {
+            const candidate = worksheet[XLSX.utils.encode_cell({ r, c: c + offset })];
             const parsed = readPositive(candidate);
             if (parsed != null) return parsed;
           }
