@@ -4803,7 +4803,7 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         if (row.reviewStatus !== 'accepted') continue;
 
         const splitNames = (value: string | null) => Array.from(new Set(
-          (value || '').split(/[،,;+\n]+').map((name) => name.trim()).filter((name) => !isPlaceholderEmployeeName(name))
+          (value || '').split(/[،,;+\n]+/).map((name) => name.trim()).filter((name) => !isPlaceholderEmployeeName(name))
         ));
         const weaverNames = splitNames(row.weaverNames);
         const assistantNames = splitNames(row.assistantNames);
