@@ -150,8 +150,8 @@ export function calculateAdjustedStoryCount(sourceCount: number, multiplier = 2)
 /** Match the Schedule length metadata field, excluding the separate millimetre field. */
 export function isStoryScheduleLengthLabel(value: unknown): boolean {
   const label = String(value ?? '').toLowerCase()
-    .replace(/[_-]+/g, ' ').replace(/[:=]/g, '').replace(/\\s+/g, ' ').trim();
-  return /^schedule\\s*length(?:\\s*\\([^)]*\\))?$/.test(label);
+    .replace(/[_-]+/g, ' ').replace(/[:=]/g, '').replace(/\s+/g, ' ').trim();
+  return /^schedule\s*length(?:\s*\([^)]*\))?$/.test(label);
 }
 
 export function getStoryScheduleKey(storagePath: string, fileName: string, sheetName: string): string {
