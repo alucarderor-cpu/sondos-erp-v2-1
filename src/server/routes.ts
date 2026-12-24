@@ -2480,32 +2480,50 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       if (priorCleanup) return res.status(409).json({ error: 'مسار ملف القصة سبق استخدامه وحذفه؛ ارفع الملف من جديد للحصول على مسار مستقل.' });
     }
     const storagePath = uploadedStoragePath ? String(uploadedStoragePath) : await uploadStoryWorkbook(String(fileName), String(mimeType || 'application/octet-stream'), String(fileBase64));
-    const inserted = await db.insert(orderStories).values(rowsWithDesigns.map((row) => ({
-      ...row,
-      storagePath,
-      status: selectedOrderId ? 'linked' : 'unlinked',
-      createdByUid: req.authContext!.uid,
-    }))).returning();
-    if (selectedOrderId) {
-      const linkedDesignIds = [...new Set(rowsWithDesigns.map((row) => row.designId).filter((id): id is number => id !== null))];
-      const priorLinks = linkedDesignIds.length ? await db.select({ designId: orderDesigns.designId }).from(orderDesigns).where(and(eq(orderDesigns.orderId, selectedOrderId), inArray(orderDesigns.designId, linkedDesignIds))) : [];
-      const alreadyLinked = new Set(priorLinks.map((link) => link.designId));
-      const newLinks = linkedDesignIds.filter((id) => !alreadyLinked.has(id)).map((designId) => ({ orderId: selectedOrderId, designId, linkedByUid: req.authContext!.uid }));
-      if (newLinks.length) await db.insert(orderDesigns).values(newLinks);
-    }
-    await writeAuditLog({
-      actorUid: req.authContext!.uid,
-      actorEmail: req.authContext!.email,
-      actorRole: req.authContext!.actualRole,
-      action: 'IMPORT',
-      tableName: 'order_stories',
-      recordId: String(inserted.length),
-      summaryAr: 'استيراد قصة ' + String(storyName || fileName) + ' للنول ' + String(machineNumber) + ' — ' + inserted.length + ' تصميم',
-      afterData: { fileName, machineNumber, operatingGear: gear, drawingGear: gear + ratio, pickRatio: ratio, scheduleName: String(scheduleName || ''), countMultiplier, orderId: selectedOrderId, rows: inserted.length },
+    const imported = await db.transaction(async (tx) => {
+      if (uploadedStoragePath) {
+        await tx.execute(sql`select pg_advisory_xact_lock(0, hashtext(${storagePath}))`);
+        const [cleanupMarker] = await tx.select({ id: auditLogs.id }).from(auditLogs).where(and(
+          eq(auditLogs.action, 'DELETE_STORY_FILE'),
+          eq(auditLogs.tableName, 'order_stories'),
+          eq(auditLogs.recordId, storagePath),
+        )).limit(1);
+        if (cleanupMarker) throw new Error('STORY_UPLOAD_ALREADY_ABORTED');
+      }
+      const inserted = await tx.insert(orderStories).values(rowsWithDesigns.map((row) => ({
+        ...row,
+        storagePath,
+        status: selectedOrderId ? 'linked' : 'unlinked',
+        createdByUid: req.authContext!.uid,
+      }))).returning();
+      if (selectedOrderId) {
+        const linkedDesignIds = [...new Set(rowsWithDesigns.map((row) => row.designId).filter((id): id is number => id !== null))];
+        const priorLinks = linkedDesignIds.length ? await tx.select({ designId: orderDesigns.designId }).from(orderDesigns).where(and(eq(orderDesigns.orderId, selectedOrderId), inArray(orderDesigns.designId, linkedDesignIds))) : [];
+        const alreadyLinked = new Set(priorLinks.map((link) => link.designId));
+        const newLinks = linkedDesignIds.filter((id) => !alreadyLinked.has(id)).map((designId) => ({ orderId: selectedOrderId, designId, linkedByUid: req.authContext!.uid }));
+        if (newLinks.length) await tx.insert(orderDesigns).values(newLinks);
+      }
+      const [importLog] = await tx.insert(auditLogs).values({
+        actorUid: req.authContext!.uid,
+        actorEmail: req.authContext!.email,
+        actorRole: req.authContext!.actualRole,
+        action: 'IMPORT',
+        tableName: 'order_stories',
+        recordId: String(inserted.length),
+        summaryAr: 'استيراد قصة ' + String(storyName || fileName) + ' للنول ' + String(machineNumber) + ' — ' + inserted.length + ' تصميم',
+        afterData: JSON.stringify({ fileName, machineNumber, operatingGear: gear, drawingGear: gear + ratio, pickRatio: ratio, scheduleName: String(scheduleName || ''), countMultiplier, orderId: selectedOrderId, rows: inserted.length }),
+      }).returning({ id: auditLogs.id });
+      if (!importLog) throw new Error('STORY_IMPORT_AUDIT_FAILED');
+      return inserted;
     });
+    const inserted = imported;
     res.status(201).json({ success: true, importedRows: inserted.length, machineNumber, operatingGear: gear, drawingGear: Number((gear + ratio).toFixed(4)), pickRatio: ratio, countMultiplier, storagePath, calculatedRows: rowsWithDesigns.filter((row) => Boolean((row.rawPayload as any)?.calculation?.squareMeters)).length, weightConfigured: resolveStoryWeight(String(machineNumber), String(scheduleName || '')).weightValue != null });
   } catch (error) {
     console.error('Import story workbook failed:', error);
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'STORY_UPLOAD_ALREADY_ABORTED') {
+      return res.status(409).json({ error: 'تم إلغاء رفع ملف القصة وتنظيفه؛ ارفع الملف مرة أخرى قبل الاستيراد.' });
+    }
     res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر استيراد ملف القصة' });
   }
 });
@@ -2641,38 +2659,43 @@ apiRouter.post('/stories/upload-abort', requireAuth, requirePermission('cutting.
       return res.status(400).json({ error: 'مسار ملف القصة غير صالح لتنظيف الرفع' });
     }
 
-    // Never remove an object that has become visible to imported story rows,
-    // including the partial-success case where a later import step returned 500.
-    const [referenced] = await db.select({ id: orderStories.id }).from(orderStories)
-      .where(eq(orderStories.storagePath, storagePath)).limit(1);
-    if (referenced) return res.json({ success: true, deleted: false, skipped: true, reason: 'referenced' });
+    // Serialize abort and import for the same object key. If import wins, its
+    // rows are visible before abort checks; if abort wins, its audit marker
+    // prevents a later import from claiming an object being removed.
+    const decision = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(0, hashtext(${storagePath}))`);
+      const [referenced] = await tx.select({ id: orderStories.id }).from(orderStories)
+        .where(eq(orderStories.storagePath, storagePath)).limit(1);
+      if (referenced) return { skipped: true as const, reason: 'referenced' as const };
 
-    // A path is unique to one signed upload. Existing cleanup history means
-    // this path has already been handled or queued; do not create duplicate jobs.
-    const [priorCleanup] = await db.select({ id: auditLogs.id }).from(auditLogs).where(and(
-      eq(auditLogs.action, 'DELETE_STORY_FILE'),
-      eq(auditLogs.tableName, 'order_stories'),
-      eq(auditLogs.recordId, storagePath),
-    )).limit(1);
-    if (priorCleanup) return res.json({ success: true, deleted: false, skipped: true, reason: 'already_processed' });
+      const [priorCleanup] = await tx.select({ id: auditLogs.id }).from(auditLogs).where(and(
+        eq(auditLogs.action, 'DELETE_STORY_FILE'),
+        eq(auditLogs.tableName, 'order_stories'),
+        eq(auditLogs.recordId, storagePath),
+      )).limit(1);
+      if (priorCleanup) return { skipped: true as const, reason: 'already_processed' as const };
 
-    const [cleanupLog] = await db.insert(auditLogs).values({
-      actorUid: req.authContext!.uid,
-      actorEmail: req.authContext!.email,
-      actorRole: req.authContext!.actualRole,
-      action: 'DELETE_STORY_FILE',
-      tableName: 'order_stories',
-      recordId: storagePath,
-      summaryAr: 'تنظيف ملف قصة مرفوع لم يكتمل استيراده' + (fileName ? ': ' + fileName : ''),
-      beforeData: JSON.stringify({ fileName, storagePath, uploadAborted: true }),
-      afterData: serializeStoryStorageCleanupState({ status: 'pending', storagePath, attempts: 0 }),
-    }).returning({ id: auditLogs.id });
-    if (!cleanupLog) throw new Error('STORY_UPLOAD_CLEANUP_JOB_NOT_CREATED');
+      const [cleanupLog] = await tx.insert(auditLogs).values({
+        actorUid: req.authContext!.uid,
+        actorEmail: req.authContext!.email,
+        actorRole: req.authContext!.actualRole,
+        action: 'DELETE_STORY_FILE',
+        tableName: 'order_stories',
+        recordId: storagePath,
+        summaryAr: 'تنظيف ملف قصة مرفوع لم يكتمل استيراده' + (fileName ? ': ' + fileName : ''),
+        beforeData: JSON.stringify({ fileName, storagePath, uploadAborted: true }),
+        afterData: serializeStoryStorageCleanupState({ status: 'pending', storagePath, attempts: 0 }),
+      }).returning({ id: auditLogs.id });
+      if (!cleanupLog) throw new Error('STORY_UPLOAD_CLEANUP_JOB_NOT_CREATED');
+      return { skipped: false as const, cleanupAuditId: cleanupLog.id };
+    });
+    if (decision.skipped) {
+      return res.json({ success: true, deleted: false, skipped: true, reason: decision.reason });
+    }
 
     let deleted = false;
     let lastError = '';
     try {
-      // Supabase Storage's remove endpoint is safe to retry for the same key.
       await deleteStoryStorageObject(storagePath);
       deleted = true;
     } catch (cleanupError) {
@@ -2688,9 +2711,8 @@ apiRouter.post('/stories/upload-abort', requireAuth, requirePermission('cutting.
           attempts: 1,
           ...(lastError ? { lastError } : {}),
         }),
-      }).where(eq(auditLogs.id, cleanupLog.id));
+      }).where(eq(auditLogs.id, decision.cleanupAuditId));
     } catch (auditError) {
-      // Keep the original pending job so the existing retry worker can recover.
       deleted = false;
       console.error('Could not update aborted story upload cleanup status:', auditError);
     }
