@@ -1,6 +1,6 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from "./story-calculations";
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight, sumUniqueStoryScheduleLengths } from "./story-calculations";
 
 describe("story calculation lookup tables", () => {
   test("parses whole story counts including Arabic digits and comma thousands separators", () => {
@@ -216,6 +216,18 @@ describe("story calculation lookup tables", () => {
     expect(fileAFirstRow).not.toBe(fileB);
   });
 
+
+  test("sums Schedule length once per workbook sheet, including across separate uploads", () => {
+    const rows = [
+      { storagePath: "stories/a.xlsx", fileName: "a.xlsx", sheetName: "Front", scheduleLength: 14562 },
+      { storagePath: "stories/a.xlsx", fileName: "a.xlsx", sheetName: "Front", scheduleLength: 14562 },
+      { storagePath: "stories/a.xlsx", fileName: "a.xlsx", sheetName: "Back", scheduleLength: 9000 },
+      { storagePath: "stories/b.xlsx", fileName: "a.xlsx", sheetName: "Front", scheduleLength: 14562 },
+      { storagePath: "stories/b.xlsx", fileName: "a.xlsx", sheetName: "Front", scheduleLength: 0 },
+      { storagePath: "stories/b.xlsx", fileName: "a.xlsx", sheetName: "Other", scheduleLength: null },
+    ];
+    expect(sumUniqueStoryScheduleLengths(rows)).toBe(38124);
+  });
 
   test("groups cutting rows by normalized design, color and size without crossing orders or unlinked files", () => {
     const base = { orderId: 42, storagePath: "stories/a.xlsx", fileName: "a.xlsx", designCode: " AS584 ", colorCode: "br1", sizeCode: "8x25" };
