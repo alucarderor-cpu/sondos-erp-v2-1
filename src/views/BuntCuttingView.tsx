@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
-import { calculateStoryLinearMeters, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount } from '../server/story-calculations.ts';
+import { calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize } from '../server/story-calculations.ts';
 
 interface BuntPayload {
   calculations: Array<{
@@ -758,7 +758,18 @@ export function CuttingView() {
     [row.fileName, row.storyName, row.machineNumber, row.orderNumber, row.designCode, row.colorCode].join(' ').toLowerCase().includes(search.toLowerCase())
   );
   const machine = data?.machines.find(item => item.machineNumber === machineNumber);
-  const adjustedTotal = previewRows.reduce((sum, row) => sum + row.count * countMultiplier, 0);
+  const previewMetrics = previewRows.map(row => {
+    const size = resolveStorySize(row.sizeCode);
+    const adjustedCount = row.count * countMultiplier;
+    const squareMeters = size ? calculateStoryMetrics(adjustedCount, size, null).squareMeters : 0;
+    const linearMeters = size?.productType === 'roll'
+      ? calculateStoryLinearMeters(adjustedCount, size.rollLengthM! * 100) ?? 0
+      : 0;
+    return { ...row, adjustedCount, squareMeters, linearMeters };
+  });
+  const adjustedTotal = previewMetrics.reduce((sum, row) => sum + row.adjustedCount, 0);
+  const previewSquareMeters = previewMetrics.reduce((sum, row) => sum + row.squareMeters, 0);
+  const previewLinearMeters = previewMetrics.reduce((sum, row) => sum + row.linearMeters, 0);
   const previewBuntTotal = (() => {
     const bySheet = new Map<string, number>();
     for (const row of previewRows) if (row.scheduleLength != null) bySheet.set(row.sheetName, Number(row.scheduleLength));
@@ -860,20 +871,20 @@ export function CuttingView() {
                     {data.orders.map(order => <option key={order.id} value={order.id}>{order.orderNumber}</option>)}
                   </select>
                 </label>
-                <div className="text-xs space-y-1"><span>معامل العدد (الافتراضي 2)</span><input type="number" min="1" max="10" step="1" value={countMultiplier} onChange={e => setCountMultiplier(e.target.value === "" ? 2 : Math.max(1, Math.min(10, Math.floor(Number(e.target.value) || 1))))} className="w-full px-3 py-2 border rounded-md bg-transparent"/><div className="text-[11px] text-slate-500">{previewRows.length} تصميم — العدد بعد المعامل: <strong>{adjustedTotal}</strong></div></div>
+                <div className="text-xs space-y-1"><span>معامل العدد (الافتراضي 2)</span><input type="number" min="1" max="10" step="1" value={countMultiplier} onChange={e => setCountMultiplier(e.target.value === "" ? 2 : Math.max(1, Math.min(10, Math.floor(Number(e.target.value) || 1))))} className="w-full px-3 py-2 border rounded-md bg-transparent"/><div className="text-[11px] text-slate-500">{previewRows.length} تصميم — العدد بعد المعامل: <strong>{adjustedTotal.toLocaleString('en-US')}</strong></div><div className="text-[11px] text-slate-500">إجمالي المساحة: <strong>{previewSquareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م²</strong></div><div className="text-[11px] text-slate-500">إجمالي المتر الطولي للرولات: <strong>{previewLinearMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })} م ط</strong></div></div>
                 <div className="text-xs space-y-1"><span>إجمالي البنط من Schedule length</span><div className="px-3 py-2 border rounded-md bg-slate-50 dark:bg-slate-800"><strong>{previewRows.some(row => row.scheduleLength != null) ? previewBuntTotal.toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'غير موجود في الملف'}</strong></div></div>
               </div>
               <div className="overflow-x-auto border rounded-lg">
                 <table className="w-full min-w-[850px] text-right text-xs">
-                  <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','معنى اللون','المقاس','العدد الأصلي','العدد بعد المعامل','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
-                  <tbody>{previewRows.map(row => {
+                  <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','معنى اللون','المقاس','العدد الأصلي','العدد بعد المعامل','المساحة م²','المتر الطولي','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
+                  <tbody>{previewMetrics.map(row => {
                     const parsed = parseStoryDrawingCode(row.drawingCode);
                     const colorCode = parsed.colorCode;
                     const sizeCode = parsed.sizeCode || '—';
-                    return <tr key={row.sourceRow} className="border-t">
+                    return <tr key={row.sheetName + "-" + row.sourceRow} className="border-t">
                       <td className="p-2">{row.sourceRow}</td><td className="p-2 font-mono">{row.drawingCode}</td>
                       <td className="p-2 font-mono">{colorCode || '—'}</td><td className="p-2">{data.colorCodes.find(item => normalizeStoryColorCode(item.code) === colorCode)?.nameAr || <span className="text-amber-700 font-semibold">كود غير معرف</span>}</td><td className="p-2 font-mono">{sizeCode}</td><td className="p-2">{row.count}</td><td className="p-2 font-semibold">{row.count * countMultiplier}</td>
-                      <td className="p-2">{row.cm}</td><td className="p-2">{row.picks}</td><td className="p-2">{row.cutbar1}</td><td className="p-2">{row.cutbar2}</td>
+                      <td className="p-2 font-semibold">{row.squareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })}</td><td className="p-2">{row.linearMeters > 0 ? row.linearMeters.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—'}</td><td className="p-2">{row.cm}</td><td className="p-2">{row.picks}</td><td className="p-2">{row.cutbar1}</td><td className="p-2">{row.cutbar2}</td>
                     </tr>;
                   })}</tbody>
                 </table>
