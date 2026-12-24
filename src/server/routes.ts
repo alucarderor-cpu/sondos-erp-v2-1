@@ -70,7 +70,20 @@ async function deleteStoryStorageObject(storagePath: string): Promise<void> {
 
 
 function normalizeEmployeeAliasName(value: string): string {
-  return String(value || '').normalize('NFKC').replace(/[\u0640\u064B-\u065F\u0670]/g, '').replace(/\s+/g, '').trim();
+  return String(value || '')
+    .normalize('NFKC')
+    .replace(/[\u0640\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .replace(/ى/g, 'ي')
+    .replace(/[\s\p{P}\p{S}]+/gu, '')
+    .trim();
+}
+
+function isPlaceholderEmployeeName(value: string): boolean {
+  const normalized = normalizeEmployeeAliasName(value);
+  return !normalized || ['مساعدثاني', 'لايوجد', '0', 'غيرموجود', 'بدون'].includes(normalized);
 }
 
 function requireSystemAdmin(req: AuthRequest, res: Response): boolean {
@@ -4693,14 +4706,21 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
     const result = await db.transaction(async (tx) => {
       const [batch] = await tx.select().from(importBatches).where(eq(importBatches.id, batchId));
       if (!batch) throw new Error('دفعة الاستيراد غير موجودة');
-      const rows = await tx.select().from(importRows).where(and(eq(importRows.batchId, batchId), eq(importRows.reviewStatus, 'accepted'))).orderBy(importRows.rowIndex);
-      if (!rows.length) throw new Error('لا توجد صفوف مقبولة جاهزة للترحيل');
-      const [allMachines, allShifts, allEmployees, oldOrders, existingSources] = await Promise.all([
+      const rows = await tx.select().from(importRows).where(eq(importRows.batchId, batchId)).orderBy(importRows.rowIndex);
+      const acceptedRows = rows.filter((row) => row.reviewStatus === 'accepted');
+      if (!acceptedRows.length) throw new Error('لا توجد صفوف مقبولة جاهزة للترحيل');
+      const [allMachines, allShifts, allEmployees, oldOrders, existingProductionRows] = await Promise.all([
         tx.select().from(machines),
         tx.select().from(shifts),
         tx.select().from(employees),
         tx.select().from(orders).where(eq(orders.orderNumber, 'OLD')),
-        tx.select({ sourceImportRowId: productionEntries.sourceImportRowId }).from(productionEntries).where(sql`${productionEntries.sourceImportRowId} is not null`),
+        tx.select({
+          productionDate: productionEntries.productionDate,
+          machineId: productionEntries.machineId,
+          shiftId: productionEntries.shiftId,
+          sourceImportRowId: productionEntries.sourceImportRowId,
+          status: productionEntries.status,
+        }).from(productionEntries).where(sql`${productionEntries.status} <> 'reversed'`),
       ]);
       const oldOrder = oldOrders[0];
       if (!oldOrder) throw new Error('طلبية OLD غير موجودة؛ أوقفنا الترحيل لحماية سجلات الإنتاج');
@@ -4712,40 +4732,91 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         const match = shift.code.match(/(\d+)$/);
         if (match) shiftMap.set(match[1]!, shift);
       }
-      const employeeMap = new Map(allEmployees.map((employee) => [employee.fullName.trim(), employee]));
-      // Exact, role-specific aliases explicitly approved and maintained by the system administrator.
-      const savedAliases = await tx.select().from(employeeNameAliases);
-      const employeeAliases = new Map(savedAliases.map((alias) => [
-        alias.roleType + ':' + alias.normalizedName,
-        alias.employeeId,
+
+      // Resolve exact names within the requested role first. A duplicate full name
+      // across weaver/assistant roles must never shadow the correct role-specific record.
+      const employeeMap = new Map(allEmployees.map((employee) => [
+        employee.roleType + ':' + employee.fullName.trim(),
+        employee,
       ]));
-      const importedIds = new Set(existingSources.map((row) => Number(row.sourceImportRowId)));
+      const savedAliases = await tx.select().from(employeeNameAliases);
+      const employeeAliases = new Map<string, number | null>();
+      for (const alias of savedAliases) {
+        const key = alias.roleType + ':' + normalizeEmployeeAliasName(alias.normalizedName);
+        const previous = employeeAliases.get(key);
+        if (previous !== undefined && previous !== alias.employeeId) employeeAliases.set(key, null);
+        else employeeAliases.set(key, alias.employeeId);
+      }
+      const resolveEmployee = (name: string, roleType: 'weaver' | 'assistant') => {
+        const exact = employeeMap.get(roleType + ':' + name.trim());
+        if (exact) return exact;
+        const aliasEmployeeId = employeeAliases.get(roleType + ':' + normalizeEmployeeAliasName(name));
+        if (!aliasEmployeeId) return undefined;
+        return allEmployees.find((candidate) => candidate.id === aliasEmployeeId && candidate.roleType === roleType);
+      };
+
+      const importedIds = new Set(existingProductionRows
+        .filter((row) => row.sourceImportRowId !== null)
+        .map((row) => Number(row.sourceImportRowId)));
+      const existingCounts = new Map<string, { imported: number; manual: number }>();
+      for (const existing of existingProductionRows) {
+        const key = existing.productionDate + '|' + existing.machineId + '|' + existing.shiftId;
+        const count = existingCounts.get(key) ?? { imported: 0, manual: 0 };
+        if (existing.sourceImportRowId !== null) count.imported += 1;
+        else count.manual += 1;
+        existingCounts.set(key, count);
+      }
+
       const pending: Array<{ row: typeof rows[number]; machine: typeof allMachines[number]; shift: typeof allShifts[number]; weaverIds: number[]; assistantIds: number[] }> = [];
       const errors: string[] = [];
+      const occurrenceCounts = new Map<string, number>();
+      let alreadyImported = 0;
       for (const row of rows) {
-        if (importedIds.has(row.id)) continue;
         const machine = machineMap.get(row.machineNumber);
         const shift = shiftMap.get(row.shiftName);
         const quantity = Number(row.quantity);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(row.rawDate) || !machine || !shift || !Number.isFinite(quantity) || quantity < 0) {
-          errors.push('صف ' + row.rowIndex + ': التاريخ أو الماكينة أو الوردية أو الكمية غير صالحة');
+        const dateIsValid = /^\d{4}-\d{2}-\d{2}$/.test(row.rawDate);
+        if (!dateIsValid || !machine || !shift || !Number.isFinite(quantity) || quantity < 0) {
+          if (row.reviewStatus === 'accepted') {
+            errors.push('صف ' + row.rowIndex + ': التاريخ أو الماكينة أو الوردية أو الكمية غير صالحة');
+          }
           continue;
         }
-        const splitNames = (value: string | null) => (value || '').split(/[،,;+\n]+/).map((name) => name.trim()).filter(Boolean);
+
+        const naturalKey = row.rawDate + '|' + machine.id + '|' + shift.id;
+        const occurrence = (occurrenceCounts.get(naturalKey) ?? 0) + 1;
+        occurrenceCounts.set(naturalKey, occurrence);
+        const existing = existingCounts.get(naturalKey) ?? { imported: 0, manual: 0 };
+
+        // Idempotency: match each occurrence in the uploaded workbook to the
+        // corresponding already-imported occurrence before attempting employee validation.
+        if (importedIds.has(row.id) || occurrence <= existing.imported) {
+          if (row.reviewStatus === 'accepted') alreadyImported += 1;
+          continue;
+        }
+        if (occurrence <= existing.imported + existing.manual) {
+          if (row.reviewStatus === 'accepted') {
+            errors.push('صف ' + row.rowIndex + ': يوجد سجل إنتاج يدوي لنفس التاريخ والماكينة والوردية؛ راجعه قبل ترحيل نسخة الملف');
+          }
+          continue;
+        }
+        if (row.reviewStatus !== 'accepted') continue;
+
+        const splitNames = (value: string | null) => Array.from(new Set(
+          (value || '').split(/[،,;+\n]+').map((name) => name.trim()).filter((name) => !isPlaceholderEmployeeName(name))
+        ));
         const weaverNames = splitNames(row.weaverNames);
         const assistantNames = splitNames(row.assistantNames);
         const weaverIds: number[] = [];
         const assistantIds: number[] = [];
         for (const name of weaverNames) {
-          const aliasEmployeeId = employeeAliases.get('weaver:' + normalizeEmployeeAliasName(name));
-          const employee = employeeMap.get(name) || (aliasEmployeeId ? allEmployees.find((candidate) => candidate.id === aliasEmployeeId) : undefined);
-          if (!employee || employee.roleType !== 'weaver') errors.push('صف ' + row.rowIndex + ': النساج غير مطابق حرفيًا أو نوعه غير صحيح: ' + name);
+          const employee = resolveEmployee(name, 'weaver');
+          if (!employee) errors.push('صف ' + row.rowIndex + ': النساج غير مطابق لقائمة النساجين أو نوعه غير صحيح: ' + name);
           else weaverIds.push(employee.id);
         }
         for (const name of assistantNames) {
-          const aliasEmployeeId = employeeAliases.get('assistant:' + normalizeEmployeeAliasName(name));
-          const employee = employeeMap.get(name) || (aliasEmployeeId ? allEmployees.find((candidate) => candidate.id === aliasEmployeeId) : undefined);
-          if (!employee || employee.roleType !== 'assistant') errors.push('صف ' + row.rowIndex + ': المساعد غير مطابق حرفيًا أو نوعه غير صحيح: ' + name);
+          const employee = resolveEmployee(name, 'assistant');
+          if (!employee) errors.push('صف ' + row.rowIndex + ': المساعد غير مطابق لقائمة المساعدين أو نوعه غير صحيح: ' + name);
           else assistantIds.push(employee.id);
         }
         pending.push({ row, machine, shift, weaverIds, assistantIds });
@@ -4782,8 +4853,14 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         if (participants.length) await tx.insert(productionParticipants).values(participants);
         insertedCount += 1;
       }
-      await tx.update(importBatches).set({ status: 'reconciled' }).where(eq(importBatches.id, batchId));
-      return { insertedCount, alreadyImported: rows.length - pending.length, acceptedRows: rows.length };
+      const hasPendingReview = rows.some((row) => row.reviewStatus === 'pending_review');
+      await tx.update(importBatches).set({ status: hasPendingReview ? 'preview' : 'reconciled' }).where(eq(importBatches.id, batchId));
+      return {
+        insertedCount,
+        alreadyImported,
+        acceptedRows: acceptedRows.length,
+        pendingReviewRows: rows.length - acceptedRows.length,
+      };
     });
 
     await writeAuditLog({
