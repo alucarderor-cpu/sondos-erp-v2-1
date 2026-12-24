@@ -2633,6 +2633,74 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
   }
 });
 
+apiRouter.post('/stories/upload-abort', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
+  try {
+    const storagePath = String(req.body?.storagePath || '').trim();
+    const fileName = String(req.body?.fileName || '').trim();
+    if (!isSafeStoryStoragePath(storagePath)) {
+      return res.status(400).json({ error: 'مسار ملف القصة غير صالح لتنظيف الرفع' });
+    }
+
+    // Never remove an object that has become visible to imported story rows,
+    // including the partial-success case where a later import step returned 500.
+    const [referenced] = await db.select({ id: orderStories.id }).from(orderStories)
+      .where(eq(orderStories.storagePath, storagePath)).limit(1);
+    if (referenced) return res.json({ success: true, deleted: false, skipped: true, reason: 'referenced' });
+
+    // A path is unique to one signed upload. Existing cleanup history means
+    // this path has already been handled or queued; do not create duplicate jobs.
+    const [priorCleanup] = await db.select({ id: auditLogs.id }).from(auditLogs).where(and(
+      eq(auditLogs.action, 'DELETE_STORY_FILE'),
+      eq(auditLogs.tableName, 'order_stories'),
+      eq(auditLogs.recordId, storagePath),
+    )).limit(1);
+    if (priorCleanup) return res.json({ success: true, deleted: false, skipped: true, reason: 'already_processed' });
+
+    const [cleanupLog] = await db.insert(auditLogs).values({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'DELETE_STORY_FILE',
+      tableName: 'order_stories',
+      recordId: storagePath,
+      summaryAr: 'تنظيف ملف قصة مرفوع لم يكتمل استيراده' + (fileName ? ': ' + fileName : ''),
+      beforeData: JSON.stringify({ fileName, storagePath, uploadAborted: true }),
+      afterData: serializeStoryStorageCleanupState({ status: 'pending', storagePath, attempts: 0 }),
+    }).returning({ id: auditLogs.id });
+    if (!cleanupLog) throw new Error('STORY_UPLOAD_CLEANUP_JOB_NOT_CREATED');
+
+    let deleted = false;
+    let lastError = '';
+    try {
+      // Supabase Storage's remove endpoint is safe to retry for the same key.
+      await deleteStoryStorageObject(storagePath);
+      deleted = true;
+    } catch (cleanupError) {
+      lastError = cleanupError instanceof Error ? cleanupError.message : 'تعذر حذف الملف من التخزين';
+      console.warn('Aborted story upload cleanup remains pending:', cleanupError);
+    }
+
+    try {
+      await db.update(auditLogs).set({
+        afterData: serializeStoryStorageCleanupState({
+          status: deleted ? 'deleted' : 'pending',
+          storagePath,
+          attempts: 1,
+          ...(lastError ? { lastError } : {}),
+        }),
+      }).where(eq(auditLogs.id, cleanupLog.id));
+    } catch (auditError) {
+      // Keep the original pending job so the existing retry worker can recover.
+      deleted = false;
+      console.error('Could not update aborted story upload cleanup status:', auditError);
+    }
+    return res.json({ success: true, deleted, cleanupPending: !deleted });
+  } catch (error) {
+    console.error('Abort story upload cleanup failed:', error);
+    return res.status(500).json({ error: 'تعذر تنظيف ملف القصة المرفوع بعد فشل الاستيراد' });
+  }
+});
+
 apiRouter.delete('/stories/file', requireAuth, requirePermission('cutting.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const storagePath = String(req.query.storagePath || '').trim();
