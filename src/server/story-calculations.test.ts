@@ -73,6 +73,23 @@ describe("story calculation lookup tables", () => {
     });
   });
 
+  test("validates order cut totals for rolls and carpets after the piece multiplier", () => {
+    const roll80 = resolveStorySize("8×25")!;
+    const roll100 = resolveStorySize("1x25")!;
+    const roll60 = resolveStorySize("6x25")!;
+    const carpet160 = resolveStorySize("16x22")!;
+
+    const adjusted = calculateAdjustedStoryCount(5, 2);
+    expect(adjusted).toBe(10);
+    expect(calculateStoryMetrics(adjusted, roll80, null).squareMeters).toBe(200);
+    expect(calculateStoryLinearMeters(adjusted, roll80.rollLengthM! * 100)).toBe(250);
+    expect(calculateStoryMetrics(adjusted, roll100, null).squareMeters).toBe(250);
+    expect(calculateStoryLinearMeters(adjusted, roll100.rollLengthM! * 100)).toBe(250);
+    expect(calculateStoryMetrics(adjusted, roll60, null).squareMeters).toBe(150);
+    expect(calculateStoryMetrics(adjusted, carpet160, null).squareMeters).toBe(35.2);
+    expect(calculateStoryLinearMeters(adjusted, carpet160.rollLengthM)).toBeNull();
+  });
+
   test("parses legacy EP codes without guessing missing design or color metadata", () => {
     expect(parseStoryDrawingCode("m021kh1_2x24_2x28")).toMatchObject({
       drawingCode: "m021kh1_2x24_2x28",
