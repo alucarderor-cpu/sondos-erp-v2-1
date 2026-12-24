@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
-import { calculateStoryLinearMeters, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode } from '../server/story-calculations.ts';
+import { calculateStoryLinearMeters, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode } from '../server/story-calculations.ts';
 
 interface BuntPayload {
   calculations: Array<{
@@ -791,8 +791,7 @@ export function CuttingView() {
     const groups = new Map<string, { key: string; fileName: string; fileNames: Set<string>; storyName: string; orderNumber: string; machineNumber: string; designCode: string; colorCode: string; colorName: string; sizeCode: string; sourceCount: number; adjustedCount: number; squareMeters: number; linearMeters: number; weightValues: Set<number>; rows: StoryRecord[] }>();
     for (const row of filtered) {
       const normalizedColorCode = normalizeStoryColorCode(row.colorCode);
-      const orderScope = row.orderId == null ? 'unlinked:' + (row.storagePath || row.fileName) : 'order:' + row.orderId;
-      const key = [orderScope, row.designCode || row.drawingCode, normalizedColorCode, row.sizeCode].join('|').toLowerCase();
+      const key = getStoryCutGroupKey({ orderId: row.orderId, storagePath: row.storagePath, fileName: row.fileName, designCode: row.designCode || row.drawingCode, colorCode: row.colorCode, sizeCode: row.sizeCode });
       let group = groups.get(key);
       if (!group) {
         group = { key, fileName: row.fileName, fileNames: new Set<string>(), storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, designCode: row.designCode || row.drawingCode, colorCode: normalizedColorCode, colorName: row.colorName, sizeCode: row.sizeCode, sourceCount: 0, adjustedCount: 0, squareMeters: 0, linearMeters: 0, weightValues: new Set<number>(), rows: [] };
