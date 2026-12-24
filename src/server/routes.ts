@@ -2986,7 +2986,7 @@ apiRouter.get('/stories/storage-audit/dry-run', requireAuth, requirePermission('
     const cleanupByPath = new Map<string, string>();
     for (const entry of cleanupAuditRows) {
       const state = parseStoryStorageCleanupState(entry.afterData || '', entry.beforeData || '', entry.recordId || '');
-      if (state) cleanupByPath.set(state.storagePath, state.status);
+      if (state && !cleanupByPath.has(state.storagePath)) cleanupByPath.set(state.storagePath, state.status);
     }
 
     const unreferenced = objects.filter((object) => !referencedPaths.has(object.storagePath));
