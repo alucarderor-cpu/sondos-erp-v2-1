@@ -47,7 +47,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryScheduleKey, sumUniqueStoryScheduleLengths, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, sumUniqueStoryScheduleLengths, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 
