@@ -47,7 +47,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryScheduleKey, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryScheduleKey, sumUniqueStoryScheduleLengths, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 
@@ -688,7 +688,7 @@ apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_
     }
     const enriched = allOrders.map((o) => {
       const orderStories = storiesByOrder.get(o.id) ?? [];
-      const scheduleLengths = new Map<string, number>();
+      const scheduleLengths: Array<{ storagePath: string; fileName: string; sheetName: string; scheduleLength: number }> = [];
       let cutSourceCount = 0;
       let cutAdjustedCount = 0;
       let cutSquareMeters = 0;
@@ -712,12 +712,12 @@ apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_
         if (story.colorCode) cutColors.add(String(story.colorCode));
         const scheduleLength = Number(payload?.scheduleLength);
         if (Number.isFinite(scheduleLength) && scheduleLength > 0) {
-          const scheduleKey = getStoryScheduleKey(
-            String(story.storagePath || ''),
-            String(story.fileName || ''),
-            String(story.sheetName || ''),
-          );
-          if (!scheduleLengths.has(scheduleKey)) scheduleLengths.set(scheduleKey, scheduleLength);
+          scheduleLengths.push({
+            storagePath: String(story.storagePath || ''),
+            fileName: String(story.fileName || ''),
+            sheetName: String(story.sheetName || ''),
+            scheduleLength,
+          });
         }
       }
       return {
@@ -730,7 +730,7 @@ apiRouter.get('/orders', requireAuth, requirePermission('orders.view'), async (_
           adjustedCount: Number(cutAdjustedCount.toFixed(4)),
           squareMeters: Number(cutSquareMeters.toFixed(4)),
           linearMeters: Number(cutLinearMeters.toFixed(4)),
-          scheduleLength: Number([...scheduleLengths.values()].reduce((sum, value) => sum + value, 0).toFixed(4)),
+          scheduleLength: sumUniqueStoryScheduleLengths(scheduleLengths),
           colors: [...cutColors].sort(),
         },
         items: allItems.filter((i) => i.orderId === o.id).map((item) => {
