@@ -49,11 +49,11 @@ import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
 import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, sumUniqueStoryScheduleLengths, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
-import { parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
+import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 
 export const apiRouter = Router();
 async function deleteStoryStorageObject(storagePath: string): Promise<void> {
-  if (!storagePath || storagePath.length > 512 || !storagePath.startsWith('stories/')) {
+  if (!isSafeStoryStoragePath(storagePath)) {
     throw new Error('مسار ملف القصة غير صالح لتنظيف التخزين');
   }
   const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
@@ -170,7 +170,7 @@ async function createDesignSignedUpload(fileName: string, mimeType: string): Pro
 async function uploadDesignFile(fileName: string, mimeType: string, base64: string): Promise<string> {
   const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
   const safeName = fileName.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'design-file';
-  const storagePath = Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '-' + safeName;
+  const storagePath = 'stories/' + Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '-' + safeName;
   const bytes = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64');
   if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('حجم ملف التصميم يجب ألا يتجاوز 10 ميجابايت');
   const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/x-ms-bmp', 'application/pdf'];
@@ -2467,7 +2467,7 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
         await assertDesignCustomer(db, designId, selectedOrder.customerId);
       }
     }
-    if (uploadedStoragePath && !String(uploadedStoragePath).startsWith('stories/')) return res.status(400).json({ error: 'مسار ملف القصة غير صالح' });
+    if (uploadedStoragePath && !isSafeStoryStoragePath(uploadedStoragePath)) return res.status(400).json({ error: 'مسار ملف القصة غير صالح' });
     if (uploadedStoragePath) {
       const [priorCleanup] = await db.select({ id: auditLogs.id }).from(auditLogs).where(and(
         eq(auditLogs.action, 'DELETE_STORY_FILE'),
@@ -2512,7 +2512,7 @@ apiRouter.patch('/stories/file/link-order', requireAuth, requirePermission('cutt
   try {
     const storagePath = String(req.body?.storagePath || '').trim();
     const orderId = Number(req.body?.orderId);
-    if (!storagePath || storagePath.length > 512 || !storagePath.startsWith('stories/')) {
+    if (!isSafeStoryStoragePath(storagePath)) {
       return res.status(400).json({ error: 'مسار ملف القصة غير صالح' });
     }
     if (!Number.isInteger(orderId) || orderId <= 0) {
