@@ -74,7 +74,11 @@ export type ParsedStoryDrawingCode = { drawingCode: string; designCode: string; 
 
 /** Normalize harmless color suffixes and formatting differences (e.g. br1, br 1, BR -> br). */
 export function normalizeStoryColorCode(value: string): string {
-  return String(value || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '').replace(/\d+$/, '');
+  const normalized = String(value || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '');
+  // The factory uses a specific legacy alias where a trailing "1" is a
+  // formatting variant (br1 = br). Do not strip arbitrary numeric suffixes:
+  // they may identify a genuinely different color code.
+  return normalized.replace(/^br1$/, 'br');
 }
 
 /**
