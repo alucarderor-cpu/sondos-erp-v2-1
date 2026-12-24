@@ -47,7 +47,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryScheduleKey, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryScheduleKey, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 
@@ -2407,12 +2407,12 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       if (row.count === undefined || row.count === null || String(row.count).trim() === '') {
         throw new Error('خانة Count فارغة لكود EP "' + drawingCode + '" عند السطر ' + String(row.sourceRow || index + 5));
       }
-      const sourceCount = Number(row.count);
+      const sourceCount = parseStorySourceCount(row.count);
       const cmValue = Number(row.cm || 0);
       const picksValue = Number(row.picks || 0);
       const cutbar1 = Number(row.cutbar1 || 0);
       const cutbar2 = Number(row.cutbar2 || 0);
-      if (!drawingCode || ![sourceCount, cmValue, picksValue, cutbar1, cutbar2].every(Number.isFinite) || sourceCount < 0) {
+      if (!drawingCode || !Number.isSafeInteger(sourceCount) || sourceCount < 0 || ![cmValue, picksValue, cutbar1, cutbar2].every(Number.isFinite)) {
         throw new Error('يوجد صف غير صالح في ملف القصة عند السطر ' + String(row.sourceRow || index + 5));
       }
       const parsedDrawing = parseStoryDrawingCode(drawingCode);
