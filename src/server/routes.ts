@@ -228,7 +228,7 @@ function normalizeStoryUploadMimeType(fileName: string, mimeType: string, fileSi
 }
 
 async function createStorySignedUpload(fileName: string, mimeType: string, fileSize: unknown): Promise<{ storagePath: string; signedUrl: string }> {
-  const normalizedMimeType = normalizeStoryUploadMimeType(fileName, mimeType, fileSize);
+  normalizeStoryUploadMimeType(fileName, mimeType, fileSize);
   const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
   const bucket = 'story-files';
   const bucketUrl = supabaseUrl + '/storage/v1/bucket/' + bucket;
