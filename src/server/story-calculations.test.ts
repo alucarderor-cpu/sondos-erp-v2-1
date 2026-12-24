@@ -133,6 +133,21 @@ describe("story calculation lookup tables", () => {
     });
   });
 
+  test("accepts only the known trailing f marker after an EP size", () => {
+    expect(parseStoryDrawingCode("as584fbr_257_8x25f")).toMatchObject({
+      sizeCode: "8x25",
+      isValid: true,
+    });
+    expect(parseStoryDrawingCode("as584fbr_257_8x25abc")).toMatchObject({
+      sizeCode: "",
+      isValid: false,
+    });
+    expect(parseStoryDrawingCode("as584fbr_257_8x25z")).toMatchObject({
+      sizeCode: "",
+      isValid: false,
+    });
+  });
+
   test("accepts alternate dimension separators and Arabic numerals in EP size tokens", () => {
     expect(parseStoryDrawingCode("as584fbr_257_8×25")).toMatchObject({
       sizeCode: "8x25",
