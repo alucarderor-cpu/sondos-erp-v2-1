@@ -503,7 +503,12 @@ export function CuttingView() {
           const countValue = cells[countIndex];
           if (!epValue && (countValue === '' || countValue == null)) continue;
           if (epValue === 'ملخص الأمتار المربعة والأعداد الفعلية للوجهين') break;
-          if (!epValue) continue;
+          if (!epValue) {
+            throw new Error('يوجد صف به Count بدون كود EP في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1));
+          }
+          if (countValue === '' || countValue == null || String(countValue).trim() === '') {
+            throw new Error('خانة Count فارغة لكود EP "' + epValue + '" في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1));
+          }
           const parsed = parseStoryDrawingCode(epValue);
           if (!parsed.isValid) {
             throw new Error('قيمة EP غير معروفة في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1) + ': ' + epValue);
