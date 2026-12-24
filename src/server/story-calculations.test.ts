@@ -171,4 +171,13 @@ describe("story calculation lookup tables", () => {
     expect(fileAFirstRow).not.toBe(fileB);
   });
 
+
+  test("groups cutting rows by normalized design, color and size without crossing orders or unlinked files", () => {
+    const base = { orderId: 42, storagePath: "stories/a.xlsx", fileName: "a.xlsx", designCode: " AS584 ", colorCode: "br1", sizeCode: "8x25" };
+    expect(getStoryCutGroupKey(base)).toBe(getStoryCutGroupKey({ ...base, designCode: "as584", colorCode: "BR 1", sizeCode: "8×25" }));
+    expect(getStoryCutGroupKey(base)).not.toBe(getStoryCutGroupKey({ ...base, orderId: 43 }));
+    expect(getStoryCutGroupKey(base)).not.toBe(getStoryCutGroupKey({ ...base, colorCode: "bl" }));
+    expect(getStoryCutGroupKey(base)).not.toBe(getStoryCutGroupKey({ ...base, sizeCode: "12x25" }));
+    expect(getStoryCutGroupKey({ ...base, orderId: null, storagePath: "stories/a.xlsx" })).not.toBe(getStoryCutGroupKey({ ...base, orderId: null, storagePath: "stories/b.xlsx" }));
+  });
 });
