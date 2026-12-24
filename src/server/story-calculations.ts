@@ -114,6 +114,22 @@ export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
 }
 
 
+/**
+ * Parse a piece count from Excel. Counts are whole pieces; accept Arabic digits
+ * and conventional comma thousands separators, but reject decimal quantities.
+ */
+export function parseStorySourceCount(value: unknown): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+  let normalized = String(value ?? '').normalize('NFKC')
+    .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+    .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/\s/g, '');
+  if (!normalized) return NaN;
+  if (/^\d{1,3}(?:,\d{3})+$/.test(normalized)) normalized = normalized.replace(/,/g, '');
+  const parsed = Number(normalized);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : NaN;
+}
+
 /** Apply the per-import piece multiplier. The historical default remains 2. */
 export function calculateAdjustedStoryCount(sourceCount: number, multiplier = 2): number {
   if (!Number.isFinite(sourceCount) || sourceCount < 0) {
