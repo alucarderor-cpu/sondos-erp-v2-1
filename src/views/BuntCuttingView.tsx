@@ -582,12 +582,14 @@ export function CuttingView() {
         method: 'POST',
         body: JSON.stringify({ fileName: file.name, mimeType, fileSize: file.size }),
       });
+      // Track the unique key before PUT: even a lost/failed upload response can
+      // leave an object behind, and the abort endpoint safely handles absent keys.
+      uploadedStoragePath = upload.storagePath;
       const uploaded = await fetch(upload.signedUrl, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: file });
       if (!uploaded.ok) {
         const detail = await uploaded.text().catch(() => '');
         throw new Error('فشل رفع ملف القصة (' + uploaded.status + '). ' + detail.slice(0, 180));
       }
-      uploadedStoragePath = upload.storagePath;
       const result = await apiFetch<{ importedRows: number; drawingGear: number }>('/api/stories/import', {
         method: 'POST',
         body: JSON.stringify({
