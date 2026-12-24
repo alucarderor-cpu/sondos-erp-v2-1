@@ -191,7 +191,10 @@ async function uploadDesignFile(fileName: string, mimeType: string, base64: stri
 
 
 async function createStorageSignedUrl(bucket: string, storagePath: string): Promise<string> {
-  if (!storagePath) return '';
+  if (bucket === 'story-files' && !isSafeStoryStoragePath(storagePath)) {
+    throw new Error('مسار ملف القصة غير صالح');
+  }
+  if (!storagePath) throw new Error('مسار الملف غير موجود');
   const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
   const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
   const response = await fetch(supabaseUrl + '/storage/v1/object/sign/' + bucket + '/' + encodedPath, {
@@ -201,7 +204,7 @@ async function createStorageSignedUrl(bucket: string, storagePath: string): Prom
   });
   if (!response.ok) throw new Error('تعذر إنشاء رابط تنزيل آمن لملف القصة');
   const data = await response.json() as { signedURL?: string };
-  if (!data.signedURL) return '';
+  if (!data.signedURL) throw new Error('لم يرجع مخزن الملفات رابط تنزيل صالحًا');
   return data.signedURL.startsWith('http') ? data.signedURL : supabaseUrl + '/storage/v1' + (data.signedURL.startsWith('/') ? '' : '/') + data.signedURL;
 }
 
@@ -2794,6 +2797,7 @@ apiRouter.post('/stories/storage-cleanup/retry', requireAuth, requirePermission(
 apiRouter.get('/stories/:id/download', requireAuth, requirePermission('cutting.view'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'رقم صف القصة غير صالح' });
     const [row] = await db.select().from(orderStories).where(eq(orderStories.id, id));
     if (!row) return res.status(404).json({ error: 'ملف القصة غير موجود' });
     const url = await createStorageSignedUrl('story-files', row.storagePath);
