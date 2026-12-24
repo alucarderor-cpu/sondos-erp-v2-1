@@ -1,8 +1,19 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from "./story-calculations";
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from "./story-calculations";
 
 describe("story calculation lookup tables", () => {
+  test("parses whole story counts including Arabic digits and comma thousands separators", () => {
+    expect(parseStorySourceCount(1250)).toBe(1250);
+    expect(parseStorySourceCount("1,250")).toBe(1250);
+    expect(parseStorySourceCount("١٢٥٠")).toBe(1250);
+    expect(parseStorySourceCount("1,250")).not.toBe(1.25);
+    expect(Number.isNaN(parseStorySourceCount("1.5"))).toBe(true);
+    expect(Number.isNaN(parseStorySourceCount(""))).toBe(true);
+    expect(Number.isNaN(parseStorySourceCount("-2"))).toBe(true);
+    expect(Number.isNaN(parseStorySourceCount("abc"))).toBe(true);
+  });
+
   test("applies a configurable piece multiplier while preserving the historical default", () => {
     expect(calculateAdjustedStoryCount(5)).toBe(10);
     expect(calculateAdjustedStoryCount(5, 1)).toBe(5);
