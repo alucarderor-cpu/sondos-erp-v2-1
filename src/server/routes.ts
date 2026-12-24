@@ -2978,7 +2978,8 @@ apiRouter.get('/stories/storage-audit/dry-run', requireAuth, requirePermission('
       db.select({ recordId: auditLogs.recordId, actorUid: auditLogs.actorUid }).from(auditLogs)
         .where(and(eq(auditLogs.action, 'ISSUE_STORY_UPLOAD_URL'), eq(auditLogs.tableName, 'order_stories'))),
       db.select({ recordId: auditLogs.recordId, afterData: auditLogs.afterData, beforeData: auditLogs.beforeData }).from(auditLogs)
-        .where(and(eq(auditLogs.action, 'DELETE_STORY_FILE'), eq(auditLogs.tableName, 'order_stories'))),
+        .where(and(eq(auditLogs.action, 'DELETE_STORY_FILE'), eq(auditLogs.tableName, 'order_stories')))
+        .orderBy(desc(auditLogs.id)),
     ]);
     const referencedPaths = new Set(storedRows.map((row) => row.storagePath).filter((path): path is string => Boolean(path)));
     const issuedPaths = new Set(uploadAuditRows.map((row) => row.recordId).filter((path): path is string => Boolean(path)));
