@@ -96,7 +96,8 @@ export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
     .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
     .replace(/[×*X]/g, 'x')
     .replace(/\s+/g, '');
-  const sizePattern = /(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?=$|[_-]|[a-z])/gi;
+  // Permit only the known legacy trailing `f` marker; arbitrary suffix letters are invalid.
+  const sizePattern = /(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?=$|[_-]|f(?=$|[_-]))/gi;
   let lastSize: RegExpExecArray | null = null;
   let match: RegExpExecArray | null;
   while ((match = sizePattern.exec(sizeSource)) !== null) lastSize = match;
