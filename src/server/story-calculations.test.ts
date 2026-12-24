@@ -143,6 +143,8 @@ describe("story calculation lookup tables", () => {
     expect(normalizeStoryColorCode("br1")).toBe("br");
     expect(normalizeStoryColorCode("BR 1")).toBe("br");
     expect(normalizeStoryColorCode("br")).toBe("br");
+    expect(normalizeStoryColorCode("br2")).toBe("br2");
+    expect(normalizeStoryColorCode("blue2")).toBe("blue2");
     expect(parseStoryDrawingCode("as583fbr1_257d_8x25").colorCode).toBe("br");
     expect(parseStoryDrawingCode("as583fbr 1_257d_8x25").colorCode).toBe("br");
   });
