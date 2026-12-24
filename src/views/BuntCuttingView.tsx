@@ -572,6 +572,7 @@ export function CuttingView() {
     const machine = data?.machines.find(item => item.machineNumber === machineNumber);
     if (!machine) { setError('الماكينة غير معرفة في النظام'); return; }
     if (!machine.pickRatio || machine.pickRatio <= 0) { setError('سجل نسبة الطرح للماكينة أولًا من صفحة الماكينات والورديات'); return; }
+    let uploadedStoragePath: string | null = null;
     try {
       setImporting(true);
       setError(null);
@@ -586,6 +587,7 @@ export function CuttingView() {
         const detail = await uploaded.text().catch(() => '');
         throw new Error('فشل رفع ملف القصة (' + uploaded.status + '). ' + detail.slice(0, 180));
       }
+      uploadedStoragePath = upload.storagePath;
       const result = await apiFetch<{ importedRows: number; drawingGear: number }>('/api/stories/import', {
         method: 'POST',
         body: JSON.stringify({
@@ -602,6 +604,7 @@ export function CuttingView() {
           rows: previewRows,
         }),
       });
+      uploadedStoragePath = null; // The import now owns the storage object.
       setNotice('تم استيراد ' + result.importedRows + ' تصميم من القصة ' + storyName + ' — مسنن الرسم المحسوب ' + result.drawingGear);
       setFile(null);
       setPreviewRows([]);
@@ -613,7 +616,27 @@ export function CuttingView() {
       setSelectedOrderId('');
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر استيراد ملف القصة');
+      const importMessage = err instanceof Error ? err.message : 'تعذر استيراد ملف القصة';
+      if (uploadedStoragePath) {
+        try {
+          const cleanup = await apiFetch<{ deleted: boolean; skipped?: boolean; cleanupPending?: boolean }>(
+            '/api/stories/upload-abort',
+            { method: 'POST', body: JSON.stringify({ storagePath: uploadedStoragePath, fileName: file.name }) },
+          );
+          if (cleanup.cleanupPending) {
+            setError(importMessage + ' — تم تسجيل ملف الرفع لمهمة تنظيف تلقائية؛ أعد محاولة تنظيف الملفات المعلقة لاحقًا.');
+          } else if (cleanup.skipped) {
+            setError(importMessage + ' — لم نحذف الملف لأن النظام وجد أنه مرتبط بسجلات أو سبق التعامل معه.');
+          } else {
+            setError(importMessage + ' — تم تنظيف الملف المرفوع غير المستورد.');
+          }
+        } catch (cleanupError) {
+          const cleanupMessage = cleanupError instanceof Error ? cleanupError.message : 'تعذر تأكيد تنظيف ملف الرفع';
+          setError(importMessage + ' — وتعذر تأكيد تنظيف الملف المرفوع: ' + cleanupMessage);
+        }
+      } else {
+        setError(importMessage);
+      }
     } finally {
       setImporting(false);
     }
