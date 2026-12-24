@@ -131,3 +131,32 @@ export function getStoryScheduleKey(storagePath: string, fileName: string, sheet
   const sheet = String(sheetName || '').trim();
   return JSON.stringify([source, sheet]);
 }
+
+/** Normalize design identifiers without removing meaningful separators. */
+export function normalizeStoryDesignCode(value: string): string {
+  return String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\\s+/g, '');
+}
+
+/**
+ * Stable merge identity for cutting rows. Linked rows merge only within the same
+ * order; unlinked rows stay isolated to their uploaded workbook.
+ */
+export function getStoryCutGroupKey(input: {
+  orderId: number | null;
+  storagePath: string;
+  fileName: string;
+  designCode: string;
+  colorCode: string;
+  sizeCode: string;
+}): string {
+  const scope = input.orderId == null
+    ? ['unlinked', String(input.storagePath || input.fileName || '').trim()]
+    : ['order', String(input.orderId)];
+  const size = resolveStorySize(input.sizeCode)?.code || normalizeStorySizeCode(input.sizeCode);
+  return JSON.stringify([
+    ...scope,
+    normalizeStoryDesignCode(input.designCode),
+    normalizeStoryColorCode(input.colorCode),
+    size,
+  ]);
+}
