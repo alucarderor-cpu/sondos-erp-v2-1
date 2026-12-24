@@ -134,7 +134,7 @@ export function getStoryScheduleKey(storagePath: string, fileName: string, sheet
 
 /** Normalize design identifiers without removing meaningful separators. */
 export function normalizeStoryDesignCode(value: string): string {
-  return String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\\s+/g, '');
+  return String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
 }
 
 /**
