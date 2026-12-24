@@ -1,9 +1,9 @@
 export function isSafeStoryStoragePath(value: unknown): value is string {
   const path = String(value ?? '');
-  if (path.length > 512 || !path.startsWith("stories/") || path.includes("\\\\") || /[\\u0000-\\u001f\\u007f]/.test(path)) return false;
+  if (path.length > 512 || !path.startsWith("stories/") || path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)) return false;
   const parts = path.split("/");
   if (parts.length !== 2 || parts[0] !== "stories" || !parts[1] || parts[1] === "." || parts[1] === "..") return false;
-  return /^[\\p{L}\\p{N}._-]+$/u.test(parts[1]);
+  return /^[\p{L}\p{N}._-]+$/u.test(parts[1]);
 }
 
 export interface StoryStorageCleanupState {
