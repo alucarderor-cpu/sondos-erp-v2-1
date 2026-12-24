@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
-import { calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize } from '../server/story-calculations.ts';
+import { calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, sumUniqueStoryScheduleLengths } from '../server/story-calculations.ts';
 
 interface BuntPayload {
   calculations: Array<{
@@ -770,22 +770,15 @@ export function CuttingView() {
   const adjustedTotal = previewMetrics.reduce((sum, row) => sum + row.adjustedCount, 0);
   const previewSquareMeters = previewMetrics.reduce((sum, row) => sum + row.squareMeters, 0);
   const previewLinearMeters = previewMetrics.reduce((sum, row) => sum + row.linearMeters, 0);
-  const previewBuntTotal = (() => {
-    const bySheet = new Map<string, number>();
-    for (const row of previewRows) if (row.scheduleLength != null) bySheet.set(row.sheetName, Number(row.scheduleLength));
-    return [...bySheet.values()].reduce((sum, value) => sum + value, 0);
-  })();
+  const previewBuntTotal = sumUniqueStoryScheduleLengths(previewRows.map(row => ({
+    fileName,
+    sheetName: row.sheetName,
+    scheduleLength: row.scheduleLength,
+  })));
   const linkedCount = (data?.stories ?? []).filter(row => row.status === 'linked').length;
   const totalStorySquareMeters = (data?.stories ?? []).reduce((sum, row) => sum + Number(row.calculation?.squareMeters || 0), 0);
   const totalStoryRollLinearMeters = (data?.stories ?? []).reduce((sum, row) => sum + (calculateStoryLinearMeters(Number(row.adjustedCount || 0), row.rollLengthCm) ?? 0), 0);
-  const storyBuntTotal = (() => {
-    const bySheet = new Map<string, number>();
-    for (const row of data?.stories ?? []) {
-      const key = getStoryScheduleKey(row.storagePath, row.fileName, row.sheetName);
-      if (!bySheet.has(key) && row.scheduleLength != null && Number.isFinite(Number(row.scheduleLength))) bySheet.set(key, Number(row.scheduleLength));
-    }
-    return [...bySheet.values()].reduce((sum, value) => sum + value, 0);
-  })();
+  const storyBuntTotal = sumUniqueStoryScheduleLengths(data?.stories ?? []);
   const storySummaries = (() => {
     const summaries = new Map<string, { key: string; fileName: string; storagePath: string; storyName: string; orderNumber: string; machineNumber: string; sourceCount: number; adjustedCount: number; squareMeters: number; linearMeters: number; weightValues: Set<number>; sheetLengths: Map<string, number>; rows: StoryRecord[] }>();
     for (const row of filtered) {
@@ -803,7 +796,7 @@ export function CuttingView() {
       if (row.calculation?.weightValue != null) summary.weightValues.add(Number(row.calculation.weightValue));
       if (row.scheduleLength != null && Number.isFinite(Number(row.scheduleLength)) && !summary.sheetLengths.has(row.sheetName)) summary.sheetLengths.set(row.sheetName, Number(row.scheduleLength));
     }
-    return [...summaries.values()].map(summary => ({ ...summary, scheduleLength: [...summary.sheetLengths.values()].reduce((sum, value) => sum + value, 0) }));
+    return [...summaries.values()].map(summary => ({ ...summary, scheduleLength: sumUniqueStoryScheduleLengths(summary.rows) }));
   })();
 
   const groupedStories = (() => {
