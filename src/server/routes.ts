@@ -2404,7 +2404,10 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
     }
     const normalizedRows = rows.map((row: Record<string, unknown>, index: number) => {
       const drawingCode = String(row.drawingCode || '').trim();
-      const sourceCount = Number(row.count || 0);
+      if (row.count === undefined || row.count === null || String(row.count).trim() === '') {
+        throw new Error('خانة Count فارغة لكود EP "' + drawingCode + '" عند السطر ' + String(row.sourceRow || index + 5));
+      }
+      const sourceCount = Number(row.count);
       const cmValue = Number(row.cm || 0);
       const picksValue = Number(row.picks || 0);
       const cutbar1 = Number(row.cutbar1 || 0);
