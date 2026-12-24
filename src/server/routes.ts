@@ -2933,6 +2933,98 @@ apiRouter.post('/stories/storage-cleanup/retry', requireAuth, requirePermission(
   }
 });
 
+apiRouter.get('/stories/storage-audit/dry-run', requireAuth, requirePermission('cutting.manage'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
+    const bucket = 'story-files';
+    const pageSize = 1000;
+    const maxPages = 10;
+    const objects: Array<{ storagePath: string; createdAt: string | null; updatedAt: string | null; size: number | null }> = [];
+    let pagesRead = 0;
+    let hasMore = false;
+
+    for (let page = 0; page < maxPages; page++) {
+      const response = await fetch(supabaseUrl + '/storage/v1/object/list/' + bucket, {
+        method: 'POST',
+        headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefix: 'stories', limit: pageSize, offset: page * pageSize, sortBy: { column: 'name', order: 'asc' } }),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        throw new Error('تعذر قراءة قائمة ملفات القصات من التخزين (' + response.status + '): ' + detail.slice(0, 200));
+      }
+      const entries = await response.json() as Array<{ name?: string; id?: string | null; created_at?: string; updated_at?: string; metadata?: { size?: number } }>;
+      pagesRead++;
+      const files = entries.filter((entry) => typeof entry.name === 'string' && entry.id !== null);
+      for (const entry of files) {
+        const storagePath = 'stories/' + entry.name;
+        if (!isSafeStoryStoragePath(storagePath)) continue;
+        objects.push({
+          storagePath,
+          createdAt: entry.created_at || null,
+          updatedAt: entry.updated_at || null,
+          size: Number.isFinite(Number(entry.metadata?.size)) ? Number(entry.metadata?.size) : null,
+        });
+      }
+      if (entries.length < pageSize) {
+        hasMore = false;
+        break;
+      }
+      hasMore = page === maxPages - 1;
+    }
+
+    const [storedRows, uploadAuditRows, cleanupAuditRows] = await Promise.all([
+      db.select({ storagePath: orderStories.storagePath }).from(orderStories),
+      db.select({ recordId: auditLogs.recordId, actorUid: auditLogs.actorUid }).from(auditLogs)
+        .where(and(eq(auditLogs.action, 'ISSUE_STORY_UPLOAD_URL'), eq(auditLogs.tableName, 'order_stories'))),
+      db.select({ recordId: auditLogs.recordId, afterData: auditLogs.afterData, beforeData: auditLogs.beforeData }).from(auditLogs)
+        .where(and(eq(auditLogs.action, 'DELETE_STORY_FILE'), eq(auditLogs.tableName, 'order_stories'))),
+    ]);
+    const referencedPaths = new Set(storedRows.map((row) => row.storagePath).filter((path): path is string => Boolean(path)));
+    const issuedPaths = new Set(uploadAuditRows.map((row) => row.recordId).filter((path): path is string => Boolean(path)));
+    const cleanupByPath = new Map<string, string>();
+    for (const entry of cleanupAuditRows) {
+      const state = parseStoryStorageCleanupState(entry.afterData || '', entry.beforeData || '', entry.recordId || '');
+      if (state) cleanupByPath.set(state.storagePath, state.status);
+    }
+
+    const unreferenced = objects.filter((object) => !referencedPaths.has(object.storagePath));
+    const candidates = unreferenced.map((object) => ({
+      ...object,
+      classification: cleanupByPath.get(object.storagePath) === 'pending'
+        ? 'cleanup_pending'
+        : cleanupByPath.get(object.storagePath) === 'deleted'
+          ? 'cleanup_record_but_object_exists'
+          : issuedPaths.has(object.storagePath)
+            ? 'issued_upload_not_imported'
+            : 'no_database_reference_or_upload_audit',
+    }));
+    const counts = candidates.reduce((acc, item) => {
+      acc[item.classification] = (acc[item.classification] || 0) + 1;
+      return acc;
+    }, {} as Record<string, number>);
+
+    res.json({
+      dryRun: true,
+      deletionPerformed: false,
+      bucket,
+      pagesRead,
+      pageSize,
+      hasMore,
+      objectsScanned: objects.length,
+      referencedObjects: objects.length - unreferenced.length,
+      unreferencedObjects: unreferenced.length,
+      classifications: counts,
+      candidates: candidates.slice(0, 500),
+      candidatesTruncated: candidates.length > 500,
+      note: 'التقرير للمعاينة فقط. الملفات غير المرتبطة قد تكون قديمة أو قيد الرفع؛ لا تُحذف تلقائيًا.',
+    });
+  } catch (error) {
+    console.error('Story storage dry-run audit failed:', error);
+    res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر تجهيز تقرير مراجعة ملفات القصات' });
+  }
+});
+
 apiRouter.get('/stories/:id/download', requireAuth, requirePermission('cutting.view'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
