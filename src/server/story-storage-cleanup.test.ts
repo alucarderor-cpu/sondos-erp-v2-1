@@ -1,6 +1,21 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from "./story-storage-cleanup";
+import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from "./story-storage-cleanup";
+
+describe("story storage path validation", () => {
+  test("accepts generated story object keys with Unicode filenames", () => {
+    expect(isSafeStoryStoragePath("stories/1766000000000-a1b2c3d4-سجادة_01.xlsx")).toBe(true);
+  });
+
+  test("rejects traversal, nested paths, backslashes, control characters and other buckets", () => {
+    expect(isSafeStoryStoragePath("../designs/file.xlsx")).toBe(false);
+    expect(isSafeStoryStoragePath("stories/../designs/file.xlsx")).toBe(false);
+    expect(isSafeStoryStoragePath("stories/folder/file.xlsx")).toBe(false);
+    expect(isSafeStoryStoragePath("stories\\\\file.xlsx")).toBe(false);
+    expect(isSafeStoryStoragePath("stories/file.xlsx\\n")).toBe(false);
+    expect(isSafeStoryStoragePath("designs/file.xlsx")).toBe(false);
+  });
+});
 
 describe("story storage cleanup queue state", () => {
   test("recognizes a pending cleanup with a safe story path", () => {
