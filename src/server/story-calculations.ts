@@ -153,6 +153,20 @@ export function getStoryScheduleKey(storagePath: string, fileName: string, sheet
   return JSON.stringify([source, sheet]);
 }
 
+/** Sum Schedule length once per uploaded workbook and worksheet, never once per EP row. */
+export function sumUniqueStoryScheduleLengths(
+  entries: Array<{ storagePath?: string | null; fileName?: string | null; sheetName?: string | null; scheduleLength?: number | null }>,
+): number {
+  const unique = new Map<string, number>();
+  for (const entry of entries) {
+    const value = Number(entry.scheduleLength);
+    if (!Number.isFinite(value) || value <= 0) continue;
+    const key = getStoryScheduleKey(String(entry.storagePath || ''), String(entry.fileName || ''), String(entry.sheetName || ''));
+    if (!unique.has(key)) unique.set(key, value);
+  }
+  return Number([...unique.values()].reduce((sum, value) => sum + value, 0).toFixed(4));
+}
+
 /** Normalize design identifiers without removing meaningful separators. */
 export function normalizeStoryDesignCode(value: string): string {
   return String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
