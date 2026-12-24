@@ -272,7 +272,7 @@ async function uploadStoryWorkbook(fileName: string, mimeType: string, base64: s
     }
   }
   const safeName = fileName.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'story.xlsx';
-  const storagePath = Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '-' + safeName;
+  const storagePath = 'stories/' + Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '-' + safeName;
   const bytes = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64');
   if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new Error('حجم ملف القصة يجب ألا يتجاوز 20 ميجابايت');
   const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
