@@ -704,10 +704,17 @@ export function CuttingView() {
   };
 
   const downloadOriginal = async (story: StoryRecord) => {
+    const downloadTab = window.open('about:blank', '_blank');
+    if (!downloadTab) {
+      setError('اسمح بالنوافذ المنبثقة لتنزيل ملف القصة الأصلي.');
+      return;
+    }
     try {
       const result = await apiFetch<{ url: string }>('/api/stories/' + story.id + '/download');
-      window.open(result.url, '_blank', 'noopener,noreferrer');
+      if (!result.url) throw new Error('لم يتم إنشاء رابط تنزيل صالح للملف الأصلي');
+      downloadTab.location.href = result.url;
     } catch (err) {
+      downloadTab.close();
       setError(err instanceof Error ? err.message : 'تعذر تنزيل الملف الأصلي');
     }
   };
