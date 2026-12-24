@@ -444,7 +444,7 @@ export function CuttingView() {
               const parsed = parseNumeric(inline[1]);
               if (Number.isFinite(parsed) && parsed > 0) return parsed;
             }
-            if (/^schedule\s*length(?:\s*\([^)]*\))?$/.test(label)) {
+            if (isStoryScheduleLengthLabel(label)) {
               const found = readCandidates(r, c);
               if (found != null) return found;
             }
