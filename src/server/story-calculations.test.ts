@@ -1,6 +1,6 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from "./story-calculations";
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, resolveStorySize, resolveStoryWeight } from "./story-calculations";
 
 describe("story calculation lookup tables", () => {
   test("applies a configurable piece multiplier while preserving the historical default", () => {
