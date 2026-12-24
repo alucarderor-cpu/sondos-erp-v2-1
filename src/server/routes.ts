@@ -2306,7 +2306,7 @@ apiRouter.post('/bunt/:id/approve', requireAuth, requirePermission('bunt.approve
 apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async (_req: AuthRequest, res: Response) => {
   try {
     const [rows, allMachines, allOrders, allDesigns, colorDefinitions] = await Promise.all([
-      db.select().from(orderStories).orderBy(desc(orderStories.createdAt)).limit(500),
+      db.select().from(orderStories).orderBy(desc(orderStories.createdAt)),
       db.select().from(machines),
       db.select().from(orders),
       db.select().from(designs),
