@@ -1,6 +1,6 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight, sumUniqueStoryScheduleLengths } from "./story-calculations";
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, isStoryScheduleLengthLabel, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight, sumUniqueStoryScheduleLengths } from "./story-calculations";
 
 describe("story calculation lookup tables", () => {
   test("parses whole story counts including Arabic digits and comma thousands separators", () => {
@@ -216,6 +216,17 @@ describe("story calculation lookup tables", () => {
     expect(fileAFirstRow).not.toBe(fileB);
   });
 
+
+  test("matches Schedule length without confusing the millimetre metadata field", () => {
+    expect(isStoryScheduleLengthLabel("Schedule length")).toBe(true);
+    expect(isStoryScheduleLengthLabel("Schedule_length")).toBe(true);
+    expect(isStoryScheduleLengthLabel("Schedule length (mm)")).toBe(true);
+    expect(isStoryScheduleLengthLabel("Schedule length in mm.")).toBe(false);
+    expect(isStoryScheduleLengthLabel("Path lengths")).toBe(false);
+    // Verified source workbook metadata: Schedule length = 102416;
+    // Schedule length in mm. = 170693. They are distinct values.
+    expect(isStoryScheduleLengthLabel("Schedule length in mm.")).not.toBe(isStoryScheduleLengthLabel("Schedule length"));
+  });
 
   test("sums Schedule length once per workbook sheet, including across separate uploads", () => {
     const rows = [
