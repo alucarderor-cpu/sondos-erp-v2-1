@@ -64,3 +64,11 @@ describe("story storage cleanup queue state", () => {
     expect(parseStoryStorageCleanupState(value)?.attempts).toBe(3);
   });
 });
+
+describe("aborted story upload cleanup eligibility", () => {
+  test("only safe story storage keys can be considered for cleanup", () => {
+    expect(isSafeStoryStoragePath("stories/1766000000000-a1b2c3d4-قصات.xlsx")).toBe(true);
+    expect(isSafeStoryStoragePath("stories/../../other-bucket/file.xlsx")).toBe(false);
+    expect(isSafeStoryStoragePath("story-files/file.xlsx")).toBe(false);
+  });
+});
