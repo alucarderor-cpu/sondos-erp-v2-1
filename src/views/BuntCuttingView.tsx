@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
-import { calculateStoryLinearMeters, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode } from '../server/story-calculations.ts';
+import { calculateStoryLinearMeters, getStoryCutGroupKey, getStoryScheduleKey, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount } from '../server/story-calculations.ts';
 
 interface BuntPayload {
   calculations: Array<{
@@ -521,15 +521,18 @@ export function CuttingView() {
             sizeCode: parsed.sizeCode,
             rollWidthCm: parsed.rollWidthCm,
             rollLengthCm: parsed.rollLengthCm,
-            count: parseNumeric(countValue),
+            count: parseStorySourceCount(countValue),
             cm: cmIndex >= 0 ? parseNumeric(cells[cmIndex]) : 0,
             picks: picksIndex >= 0 ? parseNumeric(cells[picksIndex]) : 0,
             cutbar1: cutbarValues[0] ?? 0,
             cutbar2: cutbarValues[1] ?? 0,
             scheduleLength: sheetScheduleLength,
           };
-          if (![row.count, row.cm, row.picks, row.cutbar1, row.cutbar2].every(Number.isFinite) || row.count < 0) {
-            throw new Error('يوجد عدد أو قيمة غير رقمية في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1));
+          if (!Number.isSafeInteger(row.count) || row.count < 0) {
+            throw new Error('قيمة Count يجب أن تكون عدد قطع صحيحًا غير سالب في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1));
+          }
+          if (![row.cm, row.picks, row.cutbar1, row.cutbar2].every(Number.isFinite)) {
+            throw new Error('يوجد قياس أو قيمة غير رقمية في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1));
           }
           allRows.push(row);
           sheetRows++;
