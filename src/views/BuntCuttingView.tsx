@@ -864,7 +864,7 @@ export function CuttingView() {
                     const sizeCode = parsed.sizeCode || '—';
                     return <tr key={row.sourceRow} className="border-t">
                       <td className="p-2">{row.sourceRow}</td><td className="p-2 font-mono">{row.drawingCode}</td>
-                      <td className="p-2 font-mono">{colorCode || '—'}</td><td className="p-2">{data.colorCodes.find(item => item.code.toLowerCase() === colorCode)?.nameAr || <span className="text-amber-700 font-semibold">كود غير معرف</span>}</td><td className="p-2 font-mono">{sizeCode}</td><td className="p-2">{row.count}</td><td className="p-2 font-semibold">{row.count * countMultiplier}</td>
+                      <td className="p-2 font-mono">{colorCode || '—'}</td><td className="p-2">{data.colorCodes.find(item => normalizeStoryColorCode(item.code) === colorCode)?.nameAr || <span className="text-amber-700 font-semibold">كود غير معرف</span>}</td><td className="p-2 font-mono">{sizeCode}</td><td className="p-2">{row.count}</td><td className="p-2 font-semibold">{row.count * countMultiplier}</td>
                       <td className="p-2">{row.cm}</td><td className="p-2">{row.picks}</td><td className="p-2">{row.cutbar1}</td><td className="p-2">{row.cutbar2}</td>
                     </tr>;
                   })}</tbody>
