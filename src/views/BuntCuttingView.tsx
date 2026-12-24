@@ -771,7 +771,7 @@ export function CuttingView() {
   const previewSquareMeters = previewMetrics.reduce((sum, row) => sum + row.squareMeters, 0);
   const previewLinearMeters = previewMetrics.reduce((sum, row) => sum + row.linearMeters, 0);
   const previewBuntTotal = sumUniqueStoryScheduleLengths(previewRows.map(row => ({
-    fileName,
+    fileName: file?.name || '',
     sheetName: row.sheetName,
     scheduleLength: row.scheduleLength,
   })));
