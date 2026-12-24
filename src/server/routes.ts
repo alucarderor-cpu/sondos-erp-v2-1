@@ -208,7 +208,27 @@ async function createStorageSignedUrl(bucket: string, storagePath: string): Prom
   return data.signedURL.startsWith('http') ? data.signedURL : supabaseUrl + '/storage/v1' + (data.signedURL.startsWith('/') ? '' : '/') + data.signedURL;
 }
 
-async function createStorySignedUpload(fileName: string, mimeType: string): Promise<{ storagePath: string; signedUrl: string }> {
+function normalizeStoryUploadMimeType(fileName: string, mimeType: string, fileSize: unknown): string {
+  const size = Number(fileSize);
+  if (!Number.isSafeInteger(size) || size <= 0 || size > 20 * 1024 * 1024) {
+    throw new Error('حجم ملف القصة يجب أن يكون أكبر من صفر ولا يتجاوز 20 ميجابايت');
+  }
+  const extension = String(fileName || '').trim().split('.').pop()?.toLowerCase() || '';
+  const mimeByExtension: Record<string, string> = {
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    xls: 'application/vnd.ms-excel',
+    xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+  };
+  const expectedMime = mimeByExtension[extension];
+  const suppliedMime = String(mimeType || '').toLowerCase().trim();
+  if (!expectedMime || ![expectedMime, 'application/octet-stream'].includes(suppliedMime)) {
+    throw new Error('امتداد ملف القصة أو نوعه غير مدعوم؛ الملفات المسموحة XLS وXLSX وXLSM فقط');
+  }
+  return expectedMime;
+}
+
+async function createStorySignedUpload(fileName: string, mimeType: string, fileSize: unknown): Promise<{ storagePath: string; signedUrl: string }> {
+  const normalizedMimeType = normalizeStoryUploadMimeType(fileName, mimeType, fileSize);
   const { supabaseUrl, serviceKey } = getSupabaseStorageConfig();
   const bucket = 'story-files';
   const bucketUrl = supabaseUrl + '/storage/v1/bucket/' + bucket;
@@ -224,10 +244,9 @@ async function createStorySignedUpload(fileName: string, mimeType: string): Prom
       if (!verify.ok) throw new Error('تعذر تجهيز مخزن ملفات القصات في Supabase Storage');
     }
   }
-  const allowed = ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'application/vnd.ms-excel.sheet.macroEnabled.12', 'application/octet-stream'];
-  if (!allowed.includes(mimeType)) throw new Error('نوع ملف القصة غير مدعوم');
-  const safeName = fileName.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'story.xlsx';
+  const safeName = String(fileName).trim().replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-120) || 'story.xlsx';
   const storagePath = 'stories/' + Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '-' + safeName;
+  if (!isSafeStoryStoragePath(storagePath)) throw new Error('تعذر إنشاء مسار آمن لملف القصة');
   const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
   const response = await fetch(supabaseUrl + '/storage/v1/object/upload/sign/' + bucket + '/' + encodedPath, {
     method: 'POST',
@@ -250,6 +269,11 @@ async function createStorySignedUpload(fileName: string, mimeType: string): Prom
   let signedUrl = returnedUrl.startsWith('http')
     ? returnedUrl
     : supabaseUrl + '/storage/v1' + (returnedUrl.startsWith('/') ? '' : '/') + returnedUrl;
+  const parsedSignedUrl = new URL(signedUrl);
+  const expectedOrigin = new URL(supabaseUrl).origin;
+  if (parsedSignedUrl.origin !== expectedOrigin || !parsedSignedUrl.pathname.includes('/storage/v1/object/upload/sign/' + bucket + '/')) {
+    throw new Error('رابط رفع ملف القصة الذي رجع من التخزين غير صالح');
+  }
   if (data.token) {
     const parsedUrl = new URL(signedUrl);
     if (!parsedUrl.searchParams.has('token')) parsedUrl.searchParams.set('token', data.token);
@@ -437,10 +461,20 @@ apiRouter.get('/dashboard', requireAuth, requirePermission('dashboard.view'), as
 apiRouter.post('/storage/story-upload-url', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
   try {
     const { fileName, mimeType, fileSize } = req.body || {};
-    if (!fileName || !mimeType || !Number.isFinite(Number(fileSize)) || Number(fileSize) <= 0 || Number(fileSize) > 20 * 1024 * 1024) {
-      return res.status(400).json({ error: 'بيانات ملف القصة غير صالحة أو تجاوز الحد الأقصى 20 ميجابايت' });
+    if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 255 || typeof mimeType !== 'string') {
+      return res.status(400).json({ error: 'اسم الملف أو نوعه غير صالح' });
     }
-    const upload = await createStorySignedUpload(String(fileName), String(mimeType));
+    const upload = await createStorySignedUpload(fileName, mimeType, fileSize);
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'ISSUE_STORY_UPLOAD_URL',
+      tableName: 'order_stories',
+      recordId: upload.storagePath,
+      summaryAr: 'إنشاء رابط رفع مؤقت لملف قصة',
+      afterData: { fileName: fileName.trim(), mimeType: normalizeStoryUploadMimeType(fileName, mimeType, fileSize), fileSize: Number(fileSize) },
+    });
     res.json(upload);
   } catch (error) {
     console.error('Create story upload URL failed:', error);
@@ -2472,6 +2506,13 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
     }
     if (uploadedStoragePath && !isSafeStoryStoragePath(uploadedStoragePath)) return res.status(400).json({ error: 'مسار ملف القصة غير صالح' });
     if (uploadedStoragePath) {
+      const [issuedUpload] = await db.select({ id: auditLogs.id }).from(auditLogs).where(and(
+        eq(auditLogs.action, 'ISSUE_STORY_UPLOAD_URL'),
+        eq(auditLogs.tableName, 'order_stories'),
+        eq(auditLogs.recordId, String(uploadedStoragePath)),
+        eq(auditLogs.actorUid, req.authContext!.uid),
+      )).limit(1);
+      if (!issuedUpload) return res.status(403).json({ error: 'مسار الرفع غير صادر من جلسة المستخدم الحالية؛ اطلب رابط رفع جديدًا.' });
       const [priorCleanup] = await db.select({ id: auditLogs.id }).from(auditLogs).where(and(
         eq(auditLogs.action, 'DELETE_STORY_FILE'),
         eq(auditLogs.tableName, 'order_stories'),
@@ -2664,6 +2705,14 @@ apiRouter.post('/stories/upload-abort', requireAuth, requirePermission('cutting.
     // prevents a later import from claiming an object being removed.
     const decision = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(0, hashtext(${storagePath}))`);
+      const [issuedUpload] = await tx.select({ id: auditLogs.id }).from(auditLogs).where(and(
+        eq(auditLogs.action, 'ISSUE_STORY_UPLOAD_URL'),
+        eq(auditLogs.tableName, 'order_stories'),
+        eq(auditLogs.recordId, storagePath),
+        eq(auditLogs.actorUid, req.authContext!.uid),
+      )).limit(1);
+      if (!issuedUpload) return { skipped: true as const, reason: 'not_owned' as const };
+
       const [referenced] = await tx.select({ id: orderStories.id }).from(orderStories)
         .where(eq(orderStories.storagePath, storagePath)).limit(1);
       if (referenced) return { skipped: true as const, reason: 'referenced' as const };
