@@ -928,7 +928,7 @@ export function CuttingView() {
                 setPendingFiles(selected); setPendingFileIndex(0);
                 setPendingBatchId(selected.length > 1 ? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) : '');
                 setSelectedOrderId(''); void parseStoryFile(selected[0]);
-                if (selected.length > 1) setNotice('تم اختيار ' + selected.length + ' ملفات. سيتم تجهيزها كدفعة رفع.');
+                if (selected.length > 1) setNotice('تم اختيار ' + selected.length + ' ملفات. راجع الطلبية ومعامل العدد مرة واحدة، ثم اعتمد الدفعة وسيتم استيراد باقي الملفات تلقائيًا بعد التحقق من كل ملف.');
               }
               e.currentTarget.value = '';
             }} />
@@ -990,7 +990,7 @@ export function CuttingView() {
               </div>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => { setFile(null); setPreviewRows([]); if (pendingFiles.length) { setPendingFiles([]); setPendingFileIndex(0); setPendingBatchId(''); } }} className="px-3 py-2 border rounded-md text-xs">إلغاء</button>
-                <button type="button" disabled={importing || !machine?.pickRatio} onClick={handleImport} className="px-4 py-2 bg-teal-700 disabled:opacity-50 text-white rounded-md text-xs font-semibold">{importing ? 'جارٍ الاستيراد...' : 'اعتماد واستيراد القصة'}</button>
+                <button type="button" disabled={importing || !machine?.pickRatio} onClick={handleImport} className="px-4 py-2 bg-teal-700 disabled:opacity-50 text-white rounded-md text-xs font-semibold">{importing ? 'جارٍ استيراد الدفعة...' : (pendingFiles.length > 1 ? 'اعتماد واستيراد الدفعة (' + pendingFiles.length + ' ملفات)' : 'اعتماد واستيراد القصة')}</button>
               </div>
             </>
           )}
