@@ -787,6 +787,7 @@ export function EmployeesAttendanceView() {
                   <th className="py-2.5 px-4">الهاتف</th>
                   <th className="py-2.5 px-4">ملاحظات</th>
                   <th className="py-2.5 px-4">إجراء</th>
+                  <th className="py-2.5 px-4">إجراء</th>
                   {hasPermission('employees.update') && <th className="py-2.5 px-4">الإجراء</th>}
                 </tr>
               </thead>
@@ -949,7 +950,7 @@ export function EmployeesAttendanceView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-                {data.attendance.map((a) => (<>
+                {data.attendance.map((a) => (<React.Fragment key={a.id}>
 
                   <tr key={a.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                     <td className="py-2.5 px-4 font-mono tabular-nums">{a.workDate}</td>
@@ -1011,7 +1012,7 @@ export function EmployeesAttendanceView() {
                       </td>
                     </tr>
                   )}
-                </>))}
+                </React.Fragment>))}
               </tbody>
             </table>
           </div>
