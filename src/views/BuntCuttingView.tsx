@@ -914,7 +914,7 @@ export function CuttingView() {
               const selected = Array.from(e.dataTransfer.files ?? []).filter(item => /\.(xlsx|xlsm|xls)$/i.test(item.name));
               if (!selected.length) { setError('اسحب ملفات XLS أو XLSX أو XLSM فقط'); return; }
               setPendingFiles(selected); setPendingFileIndex(0);
-              setPendingBatchId(selected.length > 1 ? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) : '');
+              setPendingBatchId(Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
               setSelectedOrderId(''); void parseStoryFile(selected[0]);
               if (selected.length > 1) setNotice('تم إسقاط ' + selected.length + ' ملفات. تم تجهيزها كدفعة رفع.');
             }}
@@ -926,7 +926,7 @@ export function CuttingView() {
               const selected = Array.from(e.target.files ?? []);
               if (selected.length) {
                 setPendingFiles(selected); setPendingFileIndex(0);
-                setPendingBatchId(selected.length > 1 ? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) : '');
+                setPendingBatchId(Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
                 setSelectedOrderId(''); void parseStoryFile(selected[0]);
                 if (selected.length > 1) setNotice('تم اختيار ' + selected.length + ' ملفات. راجع الطلبية ومعامل العدد مرة واحدة، ثم اعتمد الدفعة وسيتم استيراد باقي الملفات تلقائيًا بعد التحقق من كل ملف.');
               }
