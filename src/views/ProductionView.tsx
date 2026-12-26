@@ -123,7 +123,7 @@ export function ProductionView() {
     const assistants = crew.filter(member => member.participantRole === 'assistant').length;
     const role = weavers === 0 ? 'weaver' : assistants < 2 ? 'assistant' : 'assistant';
     const usedIds = new Set(crew.map(member => member.employeeId).filter(Boolean));
-    const firstEmp = data?.employees.find(employee => employee.roleType === role && !usedIds.has(String(employee.id)));
+    const firstEmp = data?.employees.find(employee => (employee.roleType === role || (role === 'weaver' && employee.roleType === 'assistant')) && !usedIds.has(String(employee.id)));
     setCrew((prev) => [...prev, {
       employeeId: firstEmp ? String(firstEmp.id) : '',
       participantRole: role,
@@ -137,7 +137,7 @@ export function ProductionView() {
       const roles = ['weaver', 'assistant', 'assistant'];
       const usedIds = new Set<string>();
       setCrew(roles.map(role => {
-        const employee = data.employees.find(item => item.roleType === role && !usedIds.has(String(item.id)));
+        const employee = data.employees.find(item => (item.roleType === role || (role === 'weaver' && item.roleType === 'assistant')) && !usedIds.has(String(item.id)));
         if (employee) usedIds.add(String(employee.id));
         return { employeeId: employee ? String(employee.id) : '', participantRole: role, hoursWorked: operatingHours || 8, overtimeHours: 0 };
       }));
@@ -385,7 +385,7 @@ export function ProductionView() {
                     onChange={(e) => {
                       const nextRole = e.target.value;
                       const usedByOthers = new Set(crew.filter((_, i) => i !== idx).map(item => item.employeeId).filter(Boolean));
-                      const eligible = data.employees.filter((emp) => emp.roleType === nextRole && !usedByOthers.has(String(emp.id)));
+                      const eligible = data.employees.filter((emp) => (emp.roleType === nextRole || (nextRole === 'weaver' && emp.roleType === 'assistant')) && !usedByOthers.has(String(emp.id)));
                       setCrew((prev) => prev.map((c, i) => i === idx
                         ? { ...c, participantRole: nextRole, employeeId: eligible.some((emp) => String(emp.id) === c.employeeId) ? c.employeeId : (eligible[0] ? String(eligible[0].id) : '') }
                         : c));
@@ -403,11 +403,11 @@ export function ProductionView() {
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
                   >
                     <option value="">-- اختر {member.participantRole === 'weaver' ? 'النساج' : 'المساعد'} --</option>
-                    {data.employees.filter((emp) => emp.roleType === member.participantRole && (String(emp.id) === member.employeeId || !crew.some((other, otherIndex) => otherIndex !== idx && other.employeeId === String(emp.id)))).map((emp) => (
+                    {data.employees.filter((emp) => (emp.roleType === member.participantRole || (member.participantRole === 'weaver' && emp.roleType === 'assistant')) && (String(emp.id) === member.employeeId || !crew.some((other, otherIndex) => otherIndex !== idx && other.employeeId === String(emp.id)))).map((emp) => (
                       <option key={emp.id} value={emp.id}>{emp.fullName}</option>
                     ))}
                   </select>
-                  {data.employees.every((emp) => emp.roleType !== member.participantRole) && (
+                  {data.employees.every((emp) => emp.roleType !== member.participantRole && !(member.participantRole === 'weaver' && emp.roleType === 'assistant')) && (
                     <p className="mt-1 text-[10px] text-amber-600">لا توجد أسماء مسجلة ضمن هذه الفئة.</p>
                   )}
                 </div>
