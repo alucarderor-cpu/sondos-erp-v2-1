@@ -21,7 +21,7 @@ describe('production import duplicate fingerprint', () => {
   test('treats pipe-separated, CRLF, and array participant lists consistently', () => {
     const first = fingerprintProductionImportRow(...base);
     const second = fingerprintProductionImportRow(
-      '2026-04-23', 1, 2, 30, 'رضا حافظ | محمد حازم\\r\\n', ['محمد عصام'],
+      '2026-04-23', 1, 2, 30, 'رضا حافظ | محمد حازم\r\n', ['محمد عصام'],
     );
     expect(first).toBe(second);
     expect(splitProductionImportNames('محمد حازم ||| رضا حافظ')).toEqual([
