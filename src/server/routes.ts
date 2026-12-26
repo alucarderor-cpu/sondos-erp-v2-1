@@ -88,10 +88,14 @@ async function createProductionAttendanceLinks(tx: any, entry: any, crew: any[])
       attendance = created;
     } else if (attendance.sourceType === 'production') {
       const [updated] = await tx.update(attendanceRecords).set({
+        status: 'present',
+        clockInTime: shift.startTime,
+        clockOutTime: shift.endTime,
+        regularHours: hours,
         overtimeHours: Math.max(Number(attendance.overtimeHours || 0), Number(participant.overtimeHours || 0)),
         notes: String(attendance.notes || '').includes(entry.entryNumber)
           ? attendance.notes
-          : [attendance.notes, 'سجل إنتاج إضافي ' + entry.entryNumber].filter(Boolean).join('؛ '),
+          : [attendance.notes, 'سجل إنتاج إضافي/مستعاد ' + entry.entryNumber].filter(Boolean).join('؛ '),
       }).where(eq(attendanceRecords.id, attendance.id)).returning();
       attendance = updated || attendance;
     }
