@@ -1,12 +1,12 @@
 function normalizeName(value: unknown): string {
   return String(value ?? '')
     .normalize('NFKC')
-    .replace(/[\\u0640\\u064B-\\u065F\\u0670]/g, '')
+    .replace(/[\u0640\u064B-\u065F\u0670]/g, '')
     .replace(/[أإآٱ]/g, 'ا')
     .replace(/ؤ/g, 'و')
     .replace(/ئ/g, 'ي')
     .replace(/ى/g, 'ي')
-    .replace(/[\\s\\p{P}\\p{S}]+/gu, '')
+    .replace(/[\s\p{P}\p{S}]+/gu, '')
     .trim();
 }
 
@@ -17,7 +17,7 @@ function normalizeName(value: unknown): string {
  */
 export function splitProductionImportNames(value: unknown): string[] {
   const values = Array.isArray(value) ? value : [value];
-  const names = values.flatMap((entry) => String(entry ?? '').split(/[،,;|+\\r\\n]+/));
+  const names = values.flatMap((entry) => String(entry ?? '').split(/[،,;|+\r\n]+/));
   const seen = new Set<string>();
   return names
     .map((name) => name.trim())
