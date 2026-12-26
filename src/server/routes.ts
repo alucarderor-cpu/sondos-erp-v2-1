@@ -4787,8 +4787,6 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         if (existing.sourceImportRowId !== null) {
           count.imported += 1;
           const payload = parseSourcePayload(existing.sourceImportPayload);
-          const machine = machineById.get(existing.machineId);
-          const shift = allShifts.find((candidate) => candidate.id === existing.shiftId);
           const existingFingerprint = fingerprint(
             existing.productionDate,
             existing.machineId,
