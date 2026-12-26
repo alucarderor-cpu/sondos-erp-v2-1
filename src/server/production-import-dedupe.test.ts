@@ -1,7 +1,11 @@
 // Bun provides this test module at runtime; the app's TypeScript config does not include Bun types.
 // @ts-ignore -- resolved by the Bun test runner
 import { describe, expect, test } from 'bun:test';
-import { fingerprintProductionImportRow, parseProductionImportPayload } from './production-import-dedupe.ts';
+import {
+  fingerprintProductionImportRow,
+  parseProductionImportPayload,
+  splitProductionImportNames,
+} from './production-import-dedupe.ts';
 
 describe('production import duplicate fingerprint', () => {
   const base = ['2026-04-23', 1, 2, 30, 'محمد حازم، رضا حافظ', 'محمد عصام'] as const;
@@ -12,6 +16,17 @@ describe('production import duplicate fingerprint', () => {
       '2026-04-23', 1, 2, 30, 'رضا حافظ , محمد حازم', 'محمد عصام',
     );
     expect(first).toBe(second);
+  });
+
+  test('treats pipe-separated, CRLF, and array participant lists consistently', () => {
+    const first = fingerprintProductionImportRow(...base);
+    const second = fingerprintProductionImportRow(
+      '2026-04-23', 1, 2, 30, 'رضا حافظ | محمد حازم\\r\\n', ['محمد عصام'],
+    );
+    expect(first).toBe(second);
+    expect(splitProductionImportNames('محمد حازم ||| رضا حافظ')).toEqual([
+      'محمد حازم', 'رضا حافظ',
+    ]);
   });
 
   test('does not treat a changed quantity as an already imported row', () => {
