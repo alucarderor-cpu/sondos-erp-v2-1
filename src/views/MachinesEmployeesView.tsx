@@ -244,6 +244,35 @@ export function MachinesShiftsView() {
     }
   };
 
+  const beginAttendanceCorrection = (a: EmployeesPayload['attendance'][number]) => {
+    setEditingAttendanceId(a.id);
+    setAttendanceDraft({
+      status: a.status,
+      clockInTime: a.clockInTime || '',
+      clockOutTime: a.clockOutTime || '',
+      regularHours: Number(a.regularHours || 0),
+      overtimeHours: Number(a.overtimeHours || 0),
+      downtimeMinutes: Number(a.downtimeMinutes || 0),
+      notes: a.notes || '',
+      correctionReason: '',
+    });
+  };
+
+  const saveAttendanceCorrection = async (id: number) => {
+    if (!attendanceDraft) return;
+    try {
+      await apiFetch(`/api/attendance/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(attendanceDraft),
+      });
+      setEditingAttendanceId(null);
+      setAttendanceDraft(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حفظ تصحيح الحضور');
+    }
+  };
+
   if (loading) return <LoadingRows cols={5} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
@@ -522,6 +551,8 @@ export function EmployeesAttendanceView() {
   const [holidaySubstituteDate, setHolidaySubstituteDate] = useState('');
   const [holidayNotes, setHolidayNotes] = useState('');
   const [holidayDrafts, setHolidayDrafts] = useState<Record<number, { holidayDate: string; nameAr: string; substituteDate: string; notes: string; isActive: boolean }>>({});
+  const [editingAttendanceId, setEditingAttendanceId] = useState<number | null>(null);
+  const [attendanceDraft, setAttendanceDraft] = useState<{ status: string; clockInTime: string; clockOutTime: string; regularHours: number; overtimeHours: number; downtimeMinutes: number; notes: string; correctionReason: string } | null>(null);
 
   const load = async () => {
     try {
@@ -755,6 +786,7 @@ export function EmployeesAttendanceView() {
                   <th className="py-2.5 px-4">الوظيفة</th>
                   <th className="py-2.5 px-4">الهاتف</th>
                   <th className="py-2.5 px-4">ملاحظات</th>
+                  <th className="py-2.5 px-4">إجراء</th>
                   {hasPermission('employees.update') && <th className="py-2.5 px-4">الإجراء</th>}
                 </tr>
               </thead>
@@ -936,7 +968,48 @@ export function EmployeesAttendanceView() {
                     <td className="py-2.5 px-4">{a.sourceType === 'production' ? 'من الإنتاج' : 'يدوي'}</td>
                     <td className="py-2.5 px-4">{a.status === 'off' ? 'ملغي تلقائيًا' : a.status === 'present' ? 'حاضر' : a.status === 'absent' ? 'غائب' : a.status === 'late' ? 'متأخر' : a.status === 'leave' ? 'إجازة' : a.status}</td>
                     <td className="py-2.5 px-4 text-slate-500">{a.notes || '—'}</td>
+                    <td className="py-2.5 px-4">
+                      {hasPermission('attendance.manage') && <button type="button" onClick={() => beginAttendanceCorrection(a)} className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">تصحيح</button>}
+                    </td>
                   </tr>
+                  {editingAttendanceId === a.id && attendanceDraft && (
+                    <tr className="bg-amber-50/70 dark:bg-amber-950/20">
+                      <td colSpan={10} className="p-4">
+                        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                          <label className="flex flex-col gap-1">الحالة
+                            <select value={attendanceDraft.status} onChange={e => setAttendanceDraft(v => v ? {...v, status:e.target.value} : v)} className="p-2 rounded border bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700">
+                              <option value="present">حاضر</option><option value="absent">غائب</option><option value="late">متأخر</option><option value="leave">إجازة</option><option value="off">ملغي</option>
+                            </select>
+                          </label>
+                          <label className="flex flex-col gap-1">وقت الحضور
+                            <input type="time" value={attendanceDraft.clockInTime} onChange={e => setAttendanceDraft(v => v ? {...v, clockInTime:e.target.value} : v)} className="p-2 rounded border bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"/>
+                          </label>
+                          <label className="flex flex-col gap-1">وقت الانصراف
+                            <input type="time" value={attendanceDraft.clockOutTime} onChange={e => setAttendanceDraft(v => v ? {...v, clockOutTime:e.target.value} : v)} className="p-2 rounded border bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"/>
+                          </label>
+                          <label className="flex flex-col gap-1">الساعات الأساسية
+                            <input type="number" min="0" step="0.25" value={attendanceDraft.regularHours} onChange={e => setAttendanceDraft(v => v ? {...v, regularHours:Number(e.target.value)} : v)} className="p-2 rounded border bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"/>
+                          </label>
+                          <label className="flex flex-col gap-1">الساعات الإضافية
+                            <input type="number" min="0" step="0.25" value={attendanceDraft.overtimeHours} onChange={e => setAttendanceDraft(v => v ? {...v, overtimeHours:Number(e.target.value)} : v)} className="p-2 rounded border bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"/>
+                          </label>
+                          <label className="flex flex-col gap-1">التوقف بالدقائق
+                            <input type="number" min="0" step="1" value={attendanceDraft.downtimeMinutes} onChange={e => setAttendanceDraft(v => v ? {...v, downtimeMinutes:Number(e.target.value)} : v)} className="p-2 rounded border bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"/>
+                          </label>
+                          <label className="flex flex-col gap-1 md:col-span-2">الملاحظات
+                            <input value={attendanceDraft.notes} onChange={e => setAttendanceDraft(v => v ? {...v, notes:e.target.value} : v)} className="p-2 rounded border bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"/>
+                          </label>
+                          <label className="flex flex-col gap-1 md:col-span-2">سبب التصحيح (إجباري)
+                            <input required value={attendanceDraft.correctionReason} onChange={e => setAttendanceDraft(v => v ? {...v, correctionReason:e.target.value} : v)} placeholder="اكتب سبب تعديل سجل الحضور" className="p-2 rounded border bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"/>
+                          </label>
+                          <div className="md:col-span-4 flex gap-2 justify-end">
+                            <button type="button" onClick={() => {setEditingAttendanceId(null);setAttendanceDraft(null);}} className="px-3 py-2 rounded border border-slate-300 dark:border-slate-700">إلغاء</button>
+                            <button type="button" disabled={!attendanceDraft.correctionReason.trim()} onClick={() => saveAttendanceCorrection(a.id)} className="px-3 py-2 rounded bg-teal-700 text-white disabled:opacity-50">حفظ التصحيح</button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                 ))}
               </tbody>
             </table>
