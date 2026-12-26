@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { CheckCircle2, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
@@ -106,15 +106,6 @@ export function ProductionView() {
   const selectedMachine = data?.machines.find((m) => String(m.id) === machineId);
   const selectedShift = data?.shifts.find((s) => String(s.id) === shiftId);
 
-  const duplicateWarning =
-    data && selectedMachine && selectedShift
-      ? data.entries.some(
-          (e) =>
-            e.status !== 'reversed' &&
-            e.duplicateGroupKey === `${productionDate}|${selectedMachine.machineNumber}|${selectedShift.code}`
-        )
-      : false;
-
   const selectedCrewIds = crew.map(member => member.employeeId).filter(Boolean);
   const hasDuplicateCrew = new Set(selectedCrewIds).size !== selectedCrewIds.length;
   const criteriaCheck = {
@@ -217,9 +208,7 @@ export function ProductionView() {
   if (loading) return <LoadingRows cols={6} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
-  const filteredEntries = data.entries.filter((e) =>
-    filterStatus === 'all' ? true : filterStatus === 'duplicates' ? e.isDuplicateCandidate : e.status === filterStatus
-  );
+  const filteredEntries = data.entries.filter((e) => filterStatus === 'all' ? true : e.status === filterStatus);
 
   return (
     <div className="space-y-6">
@@ -269,15 +258,6 @@ export function ProductionView() {
               </span>
             </div>
           </div>
-
-          {duplicateWarning && (
-            <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                تنبيه: يوجد سجل مسجل مسبقًا لنفس التاريخ والماكينة والوردية. سيتم حفظ السجل مع تعليمه للمراجعة دون حذف تلقائي.
-              </span>
-            </div>
-          )}
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
             <div>
@@ -535,7 +515,6 @@ export function ProductionView() {
           { k: 'ready_for_approval', label: 'جاهز للاعتماد' },
           { k: 'approved', label: 'المعتمد' },
           { k: 'draft', label: 'المسودات' },
-          { k: 'duplicates', label: 'تنبيهات التكرار' },
           { k: 'reversed', label: 'المعكوسة' },
         ].map((tab) => (
           <button
@@ -577,11 +556,6 @@ export function ProductionView() {
                     <div className="font-mono tabular-nums text-[11px] text-slate-500 mt-0.5">
                       {entry.productionDate}
                     </div>
-                    {entry.isDuplicateCandidate && (
-                      <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-400 font-medium">
-                        تكرار ({entry.duplicateGroupKey})
-                      </div>
-                    )}
                   </td>
                   <td className="py-3 px-4">
                     <div className="font-mono tabular-nums font-medium">ماكينة {entry.machineNumber}</div>
