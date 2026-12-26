@@ -293,6 +293,7 @@ interface StoryRecord {
   createdAt: string;
   calculation?: { squareMeters?: number | null; weightValue?: number | null; weightKg?: number | null; weightKey?: string; calculationStatus?: string } | null;
   receivedInFinishedGoods?: boolean;
+  rawPayload?: { uploadBatchId?: string; [key: string]: unknown };
 }
 
 interface StoriesPayload {
@@ -326,6 +327,7 @@ export function CuttingView() {
   const [file, setFile] = useState<File | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [pendingFileIndex, setPendingFileIndex] = useState(0);
+  const [pendingBatchId, setPendingBatchId] = useState('');
   const [sheetName, setSheetName] = useState('');
   const [storyName, setStoryName] = useState('');
   const [scheduleName, setScheduleName] = useState('');
@@ -511,7 +513,7 @@ export function CuttingView() {
           if (countValue === '' || countValue == null || String(countValue).trim() === '') {
             throw new Error('خانة Count فارغة لكود EP "' + epValue + '" في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1));
           }
-          const parsed = parseStoryDrawingCode(epValue);
+          const parsed = parseStoryDrawingCode(epValue, data?.colorCodes.map(item => item.code) ?? []);
           if (!parsed.isValid) {
             throw new Error('قيمة EP غير معروفة في الشيت "' + currentSheetName + '" عند الصف ' + (r + 1) + ': ' + epValue);
           }
@@ -604,6 +606,7 @@ export function CuttingView() {
           machineNumber,
           operatingGear,
           countMultiplier,
+          uploadBatchId: pendingBatchId || null,
           orderId: selectedOrderId ? Number(selectedOrderId) : null,
           rows: previewRows,
         }),
@@ -847,8 +850,9 @@ export function CuttingView() {
   const groupedStories = (() => {
     const groups = new Map<string, { key: string; fileName: string; fileNames: Set<string>; storyName: string; orderNumber: string; machineNumber: string; designCode: string; colorCode: string; colorName: string; sizeCode: string; sourceCount: number; adjustedCount: number; squareMeters: number; linearMeters: number; weightValues: Set<number>; rows: StoryRecord[] }>();
     for (const row of filtered) {
-      const normalizedColorCode = normalizeStoryColorCode(row.colorCode);
-      const key = getStoryCutGroupKey({ orderId: row.orderId, storagePath: row.storagePath, fileName: row.fileName, designCode: row.designCode || row.drawingCode, colorCode: row.colorCode, sizeCode: row.sizeCode });
+      const knownColors = data?.colorCodes.map(item => item.code) ?? [];
+      const normalizedColorCode = normalizeStoryColorCode(row.colorCode, knownColors);
+      const key = getStoryCutGroupKey({ orderId: row.orderId, storagePath: row.storagePath, fileName: row.fileName, batchId: row.rawPayload?.uploadBatchId, designCode: row.designCode || row.drawingCode, colorCode: normalizedColorCode, sizeCode: row.sizeCode });
       let group = groups.get(key);
       if (!group) {
         group = { key, fileName: row.fileName, fileNames: new Set<string>(), storyName: row.storyName, orderNumber: row.orderNumber, machineNumber: row.machineNumber, designCode: row.designCode || row.drawingCode, colorCode: normalizedColorCode, colorName: row.colorName, sizeCode: row.sizeCode, sourceCount: 0, adjustedCount: 0, squareMeters: 0, linearMeters: 0, weightValues: new Set<number>(), rows: [] };
@@ -895,6 +899,7 @@ export function CuttingView() {
               if (selected.length) {
                 setPendingFiles(selected);
                 setPendingFileIndex(0);
+                setPendingBatchId(selected.length > 1 ? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) : '');
                 setSelectedOrderId('');
                 void parseStoryFile(selected[0]);
                 if (selected.length > 1) setNotice('تم اختيار ' + selected.length + ' ملفات. سيتم معاينتها واستيرادها بالتتابع، ملفًا بعد ملف.');
@@ -909,17 +914,17 @@ export function CuttingView() {
                 const nextIndex = pendingFileIndex + 1;
                 if (nextIndex < pendingFiles.length) {
                   setPendingFileIndex(nextIndex);
-                  setSelectedOrderId('');
                   void parseStoryFile(pendingFiles[nextIndex]);
                 } else {
                   setPendingFiles([]);
                   setPendingFileIndex(0);
+                  setPendingBatchId('');
                   setFile(null);
                   setPreviewRows([]);
                   setNotice('انتهت ملفات الدفعة المحددة.');
                 }
               }} className="px-2 py-1 border rounded disabled:opacity-50">تخطي الملف الحالي</button>
-              <button type="button" disabled={importing} onClick={() => { setPendingFiles([]); setPendingFileIndex(0); setFile(null); setPreviewRows([]); setNotice('تم إلغاء بقية ملفات الدفعة.'); }} className="px-2 py-1 border rounded disabled:opacity-50">إلغاء بقية الدفعة</button>
+              <button type="button" disabled={importing} onClick={() => { setPendingFiles([]); setPendingFileIndex(0); setPendingBatchId(''); setFile(null); setPreviewRows([]); setNotice('تم إلغاء بقية ملفات الدفعة.'); }} className="px-2 py-1 border rounded disabled:opacity-50">إلغاء بقية الدفعة</button>
             </div>
           )}
           {previewRows.length > 0 && (
@@ -958,7 +963,7 @@ export function CuttingView() {
                 </table>
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => { setFile(null); setPreviewRows([]); if (pendingFiles.length) { setPendingFiles([]); setPendingFileIndex(0); } }} className="px-3 py-2 border rounded-md text-xs">إلغاء</button>
+                <button type="button" onClick={() => { setFile(null); setPreviewRows([]); if (pendingFiles.length) { setPendingFiles([]); setPendingFileIndex(0); setPendingBatchId(''); } }} className="px-3 py-2 border rounded-md text-xs">إلغاء</button>
                 <button type="button" disabled={importing || !machine?.pickRatio} onClick={handleImport} className="px-4 py-2 bg-teal-700 disabled:opacity-50 text-white rounded-md text-xs font-semibold">{importing ? 'جارٍ الاستيراد...' : 'اعتماد واستيراد القصة'}</button>
               </div>
             </>
@@ -1057,7 +1062,7 @@ export function CuttingView() {
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         <div className="p-4 border-b flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
-          <div><h2 className="text-sm font-semibold">سجل قصات الطلبيات</h2><p className="text-[11px] text-slate-500">الملف الأصلي محفوظ ويمكن تنزيله من أي صف.</p></div>
+          <div><h2 className="text-sm font-semibold">القصات المجمعة حسب التصميم واللون والمقاس</h2><p className="text-[11px] text-slate-500">كل صف يجمع الكميات من الملفات المتطابقة داخل نفس الطلبية أو دفعة الرفع، مع الاحتفاظ بروابط الملفات الأصلية.</p></div>
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث بالقصة أو النول أو التصميم أو الطلبية" className="px-3 py-2 border rounded-md bg-transparent text-xs md:w-80" />
         </div>
         <div className="overflow-x-auto">
