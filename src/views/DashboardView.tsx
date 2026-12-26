@@ -12,7 +12,6 @@ interface DashboardData {
     totalMachinesCount: number;
     pendingApprovalCount: number;
     approvedProdCount: number;
-    duplicateFlaggedCount: number;
     activeOrdersCount: number;
     lowStockCount: number;
     overdueOrdersCount: number;
@@ -22,7 +21,7 @@ interface DashboardData {
   productionTrend: Array<{ date: string; quantity: number }>;
   machines: Array<{ id: number; machineNumber: string; nameAr: string; status: string; model: string }>;
   shifts: Array<{ id: number; nameAr: string; durationHours: number; targetBunt: number; startTime: string; endTime: string }>;
-  recentProduction: Array<{ id: number; entryNumber: string; productionDate: string; quantityProduced: number; unit: string; status: string; isDuplicateCandidate: boolean }>;
+  recentProduction: Array<{ id: number; entryNumber: string; productionDate: string; quantityProduced: number; unit: string; status: string }>;
   lowStockMaterials: Array<{ id: number; sku: string; nameAr: string; currentStock: number; minStockLevel: number; unit: string }>;
   recentAudit: Array<{ id: number; actorEmail: string; action: string; summaryAr: string; createdAt: string }>;
   dailySummary: Array<{ date: string; entriesCount: number; totalQuantity: number; approvedQuantity: number; targetQuantity: number; completeCrewCount: number; incompleteCrewCount: number }>;
@@ -98,7 +97,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
   const chartMax = Math.max(1, ...chartRows.flatMap((row) => [row.quantity, row.targetQuantity]));
   const targetAchievement = periodTotals.target > 0 ? Number((periodTotals.quantity / periodTotals.target * 100).toFixed(1)) : null;
   const periodLabel = period === 'day' ? 'اليوم' : period === 'yesterday' ? 'أمس' : period === '7d' ? 'آخر 7 أيام' : period === '30d' ? 'آخر 30 يومًا' : period === 'month' ? 'هذا الشهر' : period === 'year' ? 'هذه السنة' : 'فترة مخصصة';
-  const alertFingerprint = [kpis.pendingApprovalCount, kpis.duplicateFlaggedCount, kpis.lowStockCount, kpis.overdueOrdersCount, periodTotals.incompleteCrews, data.overdueOrders.map((order) => order.id).sort((a, b) => a - b).join(',')].join('|');
+  const alertFingerprint = [kpis.pendingApprovalCount, kpis.lowStockCount, kpis.overdueOrdersCount, periodTotals.incompleteCrews, data.overdueOrders.map((order) => order.id).sort((a, b) => a - b).join(',')].join('|');
   const alertsDismissed = dismissedAlertFingerprint === alertFingerprint;
 
   return (
@@ -156,7 +155,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
         <KpiTile
           label="سجلات بانتظار الاعتماد والمراجعة"
           value={kpis.pendingApprovalCount}
-          meta={`${kpis.duplicateFlaggedCount} تنبيه تكرار · ${kpis.lowStockCount} خامات منخفضة`}
+          meta={`${kpis.lowStockCount} خامات منخفضة`}
           tone={kpis.pendingApprovalCount > 0 || kpis.lowStockCount > 0 ? 'warning' : 'success'}
           onClick={() => onNavigate('production')}
         />
@@ -184,11 +183,10 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
         />      </div>
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><div><h2 className="text-sm font-semibold">التنبيهات التي تحتاج متابعة</h2><p className="text-[11px] text-slate-500 mt-1">حالات تشغيلية مستخرجة من سجلات النظام الحالية — المسح يخفي العرض الحالي فقط ولا يحذف بيانات التشغيل.</p></div><div className="flex items-center gap-3"><span className="text-xs font-semibold text-amber-700 dark:text-amber-400">{kpis.pendingApprovalCount + kpis.duplicateFlaggedCount + kpis.lowStockCount + kpis.overdueOrdersCount + periodTotals.incompleteCrews} حالة</span><button type="button" disabled={alertsDismissed || (kpis.pendingApprovalCount + kpis.duplicateFlaggedCount + kpis.lowStockCount + kpis.overdueOrdersCount + periodTotals.incompleteCrews === 0)} onClick={() => { window.localStorage.setItem('sondos-dashboard-dismissed-alerts', alertFingerprint); setDismissedAlertFingerprint(alertFingerprint); }} className="px-3 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed">{alertsDismissed ? 'تم مسح التنبيهات الحالية' : 'مسح التنبيهات'}</button></div></div>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><div><h2 className="text-sm font-semibold">التنبيهات التي تحتاج متابعة</h2><p className="text-[11px] text-slate-500 mt-1">حالات تشغيلية مستخرجة من سجلات النظام الحالية — المسح يخفي العرض الحالي فقط ولا يحذف بيانات التشغيل.</p></div><div className="flex items-center gap-3"><span className="text-xs font-semibold text-amber-700 dark:text-amber-400">{kpis.pendingApprovalCount + kpis.lowStockCount + kpis.overdueOrdersCount + periodTotals.incompleteCrews} حالة</span><button type="button" disabled={alertsDismissed || (kpis.pendingApprovalCount + kpis.lowStockCount + kpis.overdueOrdersCount + periodTotals.incompleteCrews === 0)} onClick={() => { window.localStorage.setItem('sondos-dashboard-dismissed-alerts', alertFingerprint); setDismissedAlertFingerprint(alertFingerprint); }} className="px-3 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed">{alertsDismissed ? 'تم مسح التنبيهات الحالية' : 'مسح التنبيهات'}</button></div></div>
         {alertsDismissed ? <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 p-6 text-center text-xs text-slate-500">تم إخفاء التنبيهات الحالية. ستظهر أي تنبيهات جديدة أو تغيّرات في الحالات تلقائيًا بعد تحديث البيانات.</div> : <>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <button type="button" onClick={() => onNavigate('production')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-amber-400"><p className="text-[11px] text-slate-500">إنتاج بانتظار الاعتماد</p><p className="text-xl font-bold mt-1">{kpis.pendingApprovalCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">فتح سجل الإنتاج ←</p></button>
-          <button type="button" onClick={() => onNavigate('production')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-amber-400"><p className="text-[11px] text-slate-500">سجلات مرشحة للتكرار</p><p className="text-xl font-bold mt-1">{kpis.duplicateFlaggedCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">مراجعة السجلات ←</p></button>
           <button type="button" onClick={() => onNavigate('inventory')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-red-400"><p className="text-[11px] text-slate-500">خامات عند حد الأمان أو أقل</p><p className="text-xl font-bold mt-1">{kpis.lowStockCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">فتح المخزون ←</p></button>
           <button type="button" onClick={() => onNavigate('orders')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-red-400"><p className="text-[11px] text-slate-500">طلبيات متأخرة</p><p className="text-xl font-bold mt-1">{kpis.overdueOrdersCount}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">فتح الطلبيات ←</p></button>
           <button type="button" onClick={() => onNavigate('production')} className="text-right rounded-lg border border-slate-200 dark:border-slate-800 p-3 hover:border-amber-400"><p className="text-[11px] text-slate-500">سجلات بطاقم ناقص في الفترة</p><p className="text-xl font-bold mt-1">{periodTotals.incompleteCrews}</p><p className="text-[10px] text-teal-700 dark:text-teal-400 mt-1">مراجعة سجل الإنتاج ←</p></button>
@@ -352,7 +350,6 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
                 <th className="py-2.5 px-4">التاريخ</th>
                 <th className="py-2.5 px-4">الكمية</th>
                 <th className="py-2.5 px-4">الحالة</th>
-                <th className="py-2.5 px-4">ملاحظة المراجعة</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
@@ -365,9 +362,6 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: string) => voi
                   </td>
                   <td className="py-2.5 px-4">
                     <StatusLabel status={p.status} />
-                  </td>
-                  <td className="py-2.5 px-4 text-amber-700 dark:text-amber-400">
-                    {p.isDuplicateCandidate ? 'تكرار محتمل (تاريخ + ماكينة + وردية)' : '—'}
                   </td>
                 </tr>
               ))}
