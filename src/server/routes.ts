@@ -4274,6 +4274,35 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     }
     const machineNumberById = new Map(allMachines.map((machine) => [machine.id, machine.machineNumber]));
     const shiftNameById = new Map(allShifts.map((shift) => [shift.id, shift.nameAr]));
+    // Schedule length belongs to a workbook worksheet, not to every EP row.
+    // Track the order-item owner first so a shared/ambiguous worksheet is never counted twice across items.
+    const storyScheduleOwners = new Map<string, Set<number>>();
+    for (const story of allStories) {
+      const owners = new Set<number>();
+      if (story.orderItemId) {
+        owners.add(Number(story.orderItemId));
+      } else if (story.orderId) {
+        const orderItemCount = (orderItemsByOrder.get(story.orderId) ?? []).length;
+        if (story.designId) {
+          for (const link of allOrderDesigns) {
+            if (link.orderId === story.orderId && link.designId === story.designId && link.orderItemId) owners.add(Number(link.orderItemId));
+          }
+          if (owners.size === 0 && orderItemCount === 1) {
+            const onlyItem = (orderItemsByOrder.get(story.orderId) ?? [])[0];
+            if (onlyItem) owners.add(onlyItem.id);
+          }
+        } else if (orderItemCount === 1) {
+          const onlyItem = (orderItemsByOrder.get(story.orderId) ?? [])[0];
+          if (onlyItem) owners.add(onlyItem.id);
+        }
+      }
+      const scheduleKey = JSON.stringify([String(story.storagePath || story.fileName || '').trim(), String(story.sheetName || '').trim()]);
+      if (owners.size) {
+        const existingOwners = storyScheduleOwners.get(scheduleKey) ?? new Set<number>();
+        for (const ownerId of owners) existingOwners.add(ownerId);
+        storyScheduleOwners.set(scheduleKey, existingOwners);
+      }
+    }
     const orderItemPerformance = allOrderItems.map((item) => {
       const order = orderMap.get(item.orderId);
       const itemDesignLinks = orderDesignLinksByItem.get(item.id) ?? [];
@@ -4291,7 +4320,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         // An order-level story without a design can only be attributed safely when the order has one item.
         return orderItemCount === 1;
       });
-      const linkedStoryRows = [...directStoryRows, ...orderStoriesForDesign];
+      const linkedStoryRows = Array.from(new Map([...directStoryRows, ...orderStoriesForDesign].map((story) => [story.id, story])).values());
       const linkedStoryKeys = new Set(linkedStoryRows.map((story) => story.machineId + '|' + story.fileName.trim().toLocaleLowerCase()));
       const directProductionRows = productionByOrderItem.get(item.id) ?? [];
       const storyProductionRows = linkedStoryRows.flatMap((story) => productionByStoryMachine.get(story.machineId + '|' + story.fileName.trim().toLocaleLowerCase()) ?? []);
@@ -4306,8 +4335,42 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         productionRowsById.set(entry.id, entry);
       }
       const productionRows = Array.from(productionRowsById.values());
-      const actualBunt = productionRows.reduce((sum, entry) => sum + Number(entry.quantityProduced || 0), 0);
-      const actualSquareMeters = productionRows.reduce((sum, entry) => sum + Number(entry.quantityProduced || 0) * Number(entry.squareMetersPerBunt || 0), 0);
+      const storyMetricsRows = linkedStoryRows.map((story) => {
+        const payload = (story.rawPayload || {}) as Record<string, any>;
+        const storedSquareMeters = Number(payload?.calculation?.squareMeters);
+        const parsedSize = payload?.parsedSize || {};
+        const sizeCode = String(parsedSize.sizeCode || parseStoryDrawingCode(String(story.drawingCode || '')).sizeCode || '');
+        const resolvedSize = resolveStorySize(sizeCode);
+        const fallbackSquareMeters = resolvedSize
+          ? calculateStoryMetrics(Number(story.adjustedCount || 0), resolvedSize, null).squareMeters
+          : 0;
+        const squareMeters = Number.isFinite(storedSquareMeters) && storedSquareMeters >= 0
+          ? storedSquareMeters
+          : fallbackSquareMeters;
+        const scheduleKey = JSON.stringify([String(story.storagePath || story.fileName || '').trim(), String(story.sheetName || '').trim()]);
+        const scheduleOwners = storyScheduleOwners.get(scheduleKey);
+        const scheduleLength = scheduleOwners?.size === 1 && scheduleOwners.has(item.id)
+          ? Number(payload?.scheduleLength || 0)
+          : 0;
+        return {
+          id: Number(story.id),
+          fileName: String(story.fileName || ''),
+          sheetName: String(story.sheetName || ''),
+          designCode: String(story.designCode || ''),
+          colorCode: String(story.colorCode || ''),
+          drawingCode: String(story.drawingCode || ''),
+          adjustedCount: Number(story.adjustedCount || 0),
+          squareMeters: Number.isFinite(squareMeters) ? squareMeters : 0,
+          scheduleLength: Number.isFinite(scheduleLength) && scheduleLength > 0 ? scheduleLength : 0,
+        };
+      });
+      const actualBunt = sumUniqueStoryScheduleLengths(storyMetricsRows.map((row) => ({
+        storagePath: linkedStoryRows.find((story) => Number(story.id) === row.id)?.storagePath,
+        fileName: row.fileName,
+        sheetName: row.sheetName,
+        scheduleLength: row.scheduleLength,
+      })));
+      const actualSquareMeters = storyMetricsRows.reduce((sum, row) => sum + row.squareMeters, 0);
       const targetSquareMeters = (Number(item.widthCm || 0) * Number(item.lengthCm || 0) / 10000) * Number(item.orderedQty || 0);
       const storyDesignCodes = [...new Set(linkedStoryRows.map((story) => story.designCode).filter(Boolean))];
       return {
@@ -4331,6 +4394,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         remainingSquareMeters: Number((targetSquareMeters - actualSquareMeters).toFixed(2)),
         completionPercent: targetSquareMeters > 0 ? Number((actualSquareMeters / targetSquareMeters * 100).toFixed(1)) : 0,
         storyLinked: linkedStoryRows.length > 0,
+        cutRows: storyMetricsRows,
         productionEntries: productionRows.map((entry) => ({ id: entry.id, entryNumber: entry.entryNumber, productionDate: entry.productionDate, machineNumber: machineNumberById.get(entry.machineId) ?? String(entry.machineId), shiftName: shiftNameById.get(entry.shiftId) ?? '', quantityProduced: Number(entry.quantityProduced || 0), storyFileName: entry.storyFileName || '', status: entry.status })),
       };
     });
