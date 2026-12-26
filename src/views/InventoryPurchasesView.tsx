@@ -288,7 +288,7 @@ function FinishedGoodsView() {
   const stockByProduct = (() => {
     const groups = new Map<string, any>();
     for (const lot of data.lots.filter((x:any)=>x.isActive !== false && Number(x.quantity || 0) > 0)) {
-      const designKey = String(lot.designCode || lot.designName || String(lot.notes || '').match(/كود التصميم:\\s*([^؛\\s]+)/)?.[1] || lot.designId || 'بدون تصميم').trim().toLowerCase();
+      const designKey = String(lot.designCode || lot.designName || String(lot.notes || '').match(/كود التصميم:\s*([^؛\s]+)/)?.[1] || lot.designId || 'بدون تصميم').trim().toLowerCase();
       const key = [lot.warehouseId, lot.customerId ?? '', designKey, lot.productType, String(lot.color || '').trim().toLowerCase(), Number(lot.widthCm || 0), Number(lot.lengthCm || 0), Number(lot.rollLengthM || 0)].join('|');
       const current = groups.get(key) || { ...lot, quantity: 0, squareMeters: 0, lotCount: 0 };
       current.quantity += Number(lot.quantity || 0);
