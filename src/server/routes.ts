@@ -1931,6 +1931,7 @@ apiRouter.get('/production', requireAuth, requirePermission('production.view'), 
         hasQuantity: Number(e.quantityProduced) > 0 || Boolean(e.sourceImportRowId),
         hasCrew: entryParticipants.length > 0 || Boolean(e.sourceImportRowId),
         hasHours: Number(e.operatingHours) > 0,
+        hasDowntimeReason: Number(e.downtimeMinutes || 0) <= 0 || Boolean(e.downtimeReasonId),
       };
 
       const isHistoricalImport = Boolean(e.sourceImportRowId);
@@ -2031,6 +2032,20 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
       !Number.isInteger(downtime) || downtime < 0) {
       return res.status(400).json({ error: 'كمية الإنتاج وساعات التشغيل ووقت التوقف يجب أن تكون أرقامًا غير سالبة، ووقت التوقف بالدقائق' });
     }
+    const parsedDowntimeReasonId = downtimeReasonId === undefined || downtimeReasonId === null || downtimeReasonId === ''
+      ? null
+      : Number(downtimeReasonId);
+    if (parsedDowntimeReasonId !== null && (!Number.isInteger(parsedDowntimeReasonId) || parsedDowntimeReasonId <= 0)) {
+      return res.status(400).json({ error: 'سبب التوقف المحدد غير صالح' });
+    }
+    if (downtime > 0 && parsedDowntimeReasonId === null) {
+      return res.status(400).json({ error: 'يجب تحديد سبب التوقف عند تسجيل وقت توقف أكبر من صفر' });
+    }
+    if (parsedDowntimeReasonId !== null) {
+      const [reason] = await db.select({ id: downtimeReasons.id, isActive: downtimeReasons.isActive })
+        .from(downtimeReasons).where(eq(downtimeReasons.id, parsedDowntimeReasonId));
+      if (!reason || !reason.isActive) return res.status(400).json({ error: 'سبب التوقف غير موجود أو غير نشط' });
+    }
     if (crewList.some((person) => !Number.isInteger(Number(person.employeeId)) || Number(person.employeeId) <= 0 ||
       !['weaver', 'assistant'].includes(String(person.participantRole)) ||
       (person.hoursWorked !== undefined && (!Number.isFinite(Number(person.hoursWorked)) || Number(person.hoursWorked) <= 0)) ||
@@ -2052,8 +2067,9 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
     }
     const crewComplete = crewList.filter((person) => person.participantRole === 'weaver').length === 1 &&
       crewList.filter((person) => person.participantRole === 'assistant').length === 2;
-    const all3Met = qty > 0 && crewComplete && opHours > 0;
-    const status = all3Met ? 'ready_for_approval' : 'draft';
+    const downtimeReasonComplete = downtime <= 0 || parsedDowntimeReasonId !== null;
+    const all4Met = qty > 0 && crewComplete && opHours > 0 && downtimeReasonComplete;
+    const status = all4Met ? 'ready_for_approval' : 'draft';
     const compactDate = String(productionDate).replace(/-/g, '');
     const sameDayMachine = await db.select({ id: productionEntries.id }).from(productionEntries)
       .where(and(eq(productionEntries.productionDate, String(productionDate)), eq(productionEntries.machineId, Number(machineId))));
@@ -2087,7 +2103,7 @@ apiRouter.post('/production', requireAuth, requirePermission('production.create'
           reedSpec: machineRow.reedSpec || '',
           operatingHours: opHours,
           downtimeMinutes: downtime,
-          downtimeReasonId: downtimeReasonId ? Number(downtimeReasonId) : null,
+          downtimeReasonId: parsedDowntimeReasonId,
           status,
           isDuplicateCandidate,
           duplicateGroupKey,
@@ -2158,6 +2174,15 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
     });
     if (weaverCount !== 1 || assistantCount !== 2 || !uniqueCrew || !validCrewRoles) missing.push('طاقم كامل: ناسج واحد ومساعدان مختلفان');
     if (!(Number(entry.operatingHours) > 0)) missing.push('ساعات التشغيل للوردية');
+    if (Number(entry.downtimeMinutes || 0) > 0) {
+      if (!entry.downtimeReasonId) {
+        missing.push('سبب التوقف عند تسجيل وقت توقف');
+      } else {
+        const [reason] = await db.select({ id: downtimeReasons.id }).from(downtimeReasons)
+          .where(eq(downtimeReasons.id, entry.downtimeReasonId));
+        if (!reason) missing.push('سبب توقف صالح');
+      }
+    }
 
     if (missing.length > 0) {
       return res.status(400).json({
