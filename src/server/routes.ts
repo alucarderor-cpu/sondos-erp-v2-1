@@ -84,8 +84,17 @@ async function createProductionAttendanceLinks(tx: any, entry: any, crew: any[])
         downtimeMinutes: 0,
         notes: 'حضور تلقائي من سجل الإنتاج ' + entry.entryNumber,
         createdByUid: entry.approvedByUid || 'system',
-      }).returning();
+      }).onConflictDoNothing().returning();
       attendance = created;
+      if (!attendance) {
+        const [concurrentAttendance] = await tx.select().from(attendanceRecords).where(and(
+          eq(attendanceRecords.employeeId, participant.employeeId),
+          eq(attendanceRecords.workDate, dateValue),
+          eq(attendanceRecords.shiftId, entry.shiftId),
+        ));
+        if (!concurrentAttendance) throw new Error('ATTENDANCE_CONCURRENT_CREATE_FAILED');
+        attendance = concurrentAttendance;
+      }
     } else if (attendance.sourceType === 'production') {
       const [updated] = await tx.update(attendanceRecords).set({
         status: 'present',
