@@ -1987,6 +1987,67 @@ apiRouter.post('/attendance', requireAuth, requirePermission('attendance.manage'
   }
 });
 
+apiRouter.patch('/attendance/:id', requireAuth, requirePermission('attendance.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const { correctionReason } = req.body || {};
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'رقم سجل الحضور غير صالح' });
+    if (!String(correctionReason || '').trim()) return res.status(400).json({ error: 'يجب كتابة سبب التصحيح لحفظه في سجل المراجعة' });
+
+    const [existing] = await db.select().from(attendanceRecords).where(eq(attendanceRecords.id, id));
+    if (!existing) return res.status(404).json({ error: 'سجل الحضور غير موجود' });
+
+    const body = req.body || {};
+    const status = body.status === undefined ? existing.status : String(body.status);
+    const clockInTime = body.clockInTime === undefined ? existing.clockInTime : String(body.clockInTime || '');
+    const clockOutTime = body.clockOutTime === undefined ? existing.clockOutTime : String(body.clockOutTime || '');
+    const regularHours = body.regularHours === undefined ? Number(existing.regularHours) : Number(body.regularHours);
+    const overtimeHours = body.overtimeHours === undefined ? Number(existing.overtimeHours) : Number(body.overtimeHours);
+    const downtimeMinutes = body.downtimeMinutes === undefined ? Number(existing.downtimeMinutes) : Number(body.downtimeMinutes);
+    const validClock = (value: string) => value === '' || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+    if (!['present', 'absent', 'late', 'leave', 'off'].includes(status) ||
+      !validClock(clockInTime) || !validClock(clockOutTime) ||
+      !Number.isFinite(regularHours) || regularHours < 0 ||
+      !Number.isFinite(overtimeHours) || overtimeHours < 0 ||
+      !Number.isInteger(downtimeMinutes) || downtimeMinutes < 0) {
+      return res.status(400).json({ error: 'بيانات التصحيح غير صحيحة؛ راجع الحالة والأوقات والساعات والتوقف' });
+    }
+
+    const updated = await db.transaction(async (tx) => {
+      const [locked] = await tx.select().from(attendanceRecords).where(eq(attendanceRecords.id, id)).for('update');
+      if (!locked) throw new Error('ATTENDANCE_NOT_FOUND');
+      const [saved] = await tx.update(attendanceRecords).set({
+        status,
+        clockInTime,
+        clockOutTime,
+        regularHours,
+        overtimeHours,
+        downtimeMinutes,
+        notes: [String(body.notes === undefined ? locked.notes || '' : body.notes || '').trim(),
+          'تصحيح يدوي: ' + String(correctionReason).trim()].filter(Boolean).join('؛ '),
+        sourceType: 'manual',
+      }).where(eq(attendanceRecords.id, id)).returning();
+      return { before: locked, after: saved! };
+    });
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'CORRECT_ATTENDANCE',
+      tableName: 'attendance_records',
+      recordId: id,
+      summaryAr: 'تصحيح يدوي لسجل حضور بتاريخ ' + updated.after.workDate + ' — السبب: ' + String(correctionReason).trim(),
+      beforeData: updated.before,
+      afterData: updated.after,
+    });
+    res.json(updated.after);
+  } catch (error) {
+    console.error('Correct attendance failed:', error);
+    res.status(500).json({ error: 'تعذر حفظ تصحيح الحضور' });
+  }
+});
+
 // 6. Production & Weaving (with 4-Condition Completion Gate, Equal Split, Duplicate Detection, Approval & Reversal)
 apiRouter.get('/production', requireAuth, requirePermission('production.view'), async (_req: AuthRequest, res: Response) => {
   try {
