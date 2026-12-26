@@ -4274,30 +4274,36 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
     }
     const machineNumberById = new Map(allMachines.map((machine) => [machine.id, machine.machineNumber]));
     const shiftNameById = new Map(allShifts.map((shift) => [shift.id, shift.nameAr]));
-    // Schedule length belongs to a workbook worksheet, not to every EP row.
-    // Track the order-item owner first so a shared/ambiguous worksheet is never counted twice across items.
+    // Attribute each cutting row to exactly one order item. A reused design on multiple
+    // items stays unassigned until size/color can be reconciled; never duplicate its area.
+    const storyItemOwners = new Map<number, Set<number>>();
     const storyScheduleOwners = new Map<string, Set<number>>();
+    const itemById = new Map(allOrderItems.map((item) => [item.id, item]));
     for (const story of allStories) {
       const owners = new Set<number>();
       if (story.orderItemId) {
-        owners.add(Number(story.orderItemId));
+        const directItem = itemById.get(Number(story.orderItemId));
+        if (directItem && (!story.orderId || directItem.orderId === story.orderId)) owners.add(directItem.id);
       } else if (story.orderId) {
-        const orderItemCount = (orderItemsByOrder.get(story.orderId) ?? []).length;
+        const orderItemsForStory = orderItemsByOrder.get(story.orderId) ?? [];
         if (story.designId) {
           for (const link of allOrderDesigns) {
             if (link.orderId === story.orderId && link.designId === story.designId && link.orderItemId) owners.add(Number(link.orderItemId));
           }
-          if (owners.size === 0 && orderItemCount === 1) {
-            const onlyItem = (orderItemsByOrder.get(story.orderId) ?? [])[0];
-            if (onlyItem) owners.add(onlyItem.id);
-          }
-        } else if (orderItemCount === 1) {
-          const onlyItem = (orderItemsByOrder.get(story.orderId) ?? [])[0];
-          if (onlyItem) owners.add(onlyItem.id);
+          if (owners.size === 0 && orderItemsForStory.length === 1) owners.add(orderItemsForStory[0]!.id);
+        } else if (orderItemsForStory.length === 1) {
+          owners.add(orderItemsForStory[0]!.id);
         }
       }
+      storyItemOwners.set(Number(story.id), owners);
       const scheduleKey = JSON.stringify([String(story.storagePath || story.fileName || '').trim(), String(story.sheetName || '').trim()]);
-      if (owners.size) {
+      if (owners.size === 1) {
+        const ownerId = [...owners][0]!;
+        const existingOwners = storyScheduleOwners.get(scheduleKey) ?? new Set<number>();
+        existingOwners.add(ownerId);
+        storyScheduleOwners.set(scheduleKey, existingOwners);
+      } else if (owners.size > 1) {
+        // Mark this worksheet as ambiguous across items; Schedule length must not be counted for either.
         const existingOwners = storyScheduleOwners.get(scheduleKey) ?? new Set<number>();
         for (const ownerId of owners) existingOwners.add(ownerId);
         storyScheduleOwners.set(scheduleKey, existingOwners);
@@ -4320,7 +4326,11 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         // An order-level story without a design can only be attributed safely when the order has one item.
         return orderItemCount === 1;
       });
-      const linkedStoryRows = Array.from(new Map([...directStoryRows, ...orderStoriesForDesign].map((story) => [story.id, story])).values());
+      const linkedStoryRows = Array.from(new Map([...directStoryRows, ...orderStoriesForDesign].map((story) => [story.id, story])).values())
+        .filter((story) => {
+          const owners = storyItemOwners.get(Number(story.id));
+          return owners?.size === 1 && owners.has(item.id);
+        });
       const linkedStoryKeys = new Set(linkedStoryRows.map((story) => story.machineId + '|' + story.fileName.trim().toLocaleLowerCase()));
       const directProductionRows = productionByOrderItem.get(item.id) ?? [];
       const storyProductionRows = linkedStoryRows.flatMap((story) => productionByStoryMachine.get(story.machineId + '|' + story.fileName.trim().toLocaleLowerCase()) ?? []);
