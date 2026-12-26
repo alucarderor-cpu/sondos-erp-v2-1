@@ -50,7 +50,7 @@ import type { RoleCode } from '../shared/rbac.ts';
 import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, sumUniqueStoryScheduleLengths, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
-import { fingerprintProductionImportRow, parseProductionImportPayload, splitProductionImportNames } from './production-import-dedupe.ts';
+import { consumeMatchingFingerprint, fingerprintProductionImportRow, parseProductionImportPayload, splitProductionImportNames } from './production-import-dedupe.ts';
 
 export const apiRouter = Router();
 async function deleteStoryStorageObject(storagePath: string): Promise<void> {
@@ -4818,9 +4818,10 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         // date/machine/shift key. A corrected quantity or participant list must
         // not be silently mistaken for an already-imported row.
         const matchingFingerprints = importedFingerprints.get(naturalKey);
-        const matchingCount = matchingFingerprints?.get(rowFingerprint) ?? 0;
-        if (importedIds.has(row.id) || matchingCount > 0) {
-          if (matchingCount > 0) matchingFingerprints!.set(rowFingerprint, matchingCount - 1);
+        const alreadyPresentByContent = matchingFingerprints
+          ? consumeMatchingFingerprint(matchingFingerprints, rowFingerprint)
+          : false;
+        if (importedIds.has(row.id) || alreadyPresentByContent) {
           if (row.reviewStatus === 'accepted') alreadyImported += 1;
           continue;
         }
