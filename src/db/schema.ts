@@ -195,7 +195,10 @@ export const attendanceRecords = pgTable('attendance_records', {
     .notNull(),
   machineId: integer('machine_id').references(() => machines.id),
   transferredFromMachineId: integer('transferred_from_machine_id').references(() => machines.id),
-  status: text('status').notNull().default('present'), // present | absent | late | leave
+  status: text('status').notNull().default('present'), // present | absent | late | leave | off (auto attendance reversed)
+  sourceType: text('source_type').notNull().default('manual'), // manual | production
+  clockInTime: text('clock_in_time').notNull().default(''),
+  clockOutTime: text('clock_out_time').notNull().default(''),
   regularHours: doublePrecision('regular_hours').notNull().default(8),
   overtimeHours: doublePrecision('overtime_hours').notNull().default(0),
   downtimeMinutes: integer('downtime_minutes').notNull().default(0),
@@ -204,6 +207,18 @@ export const attendanceRecords = pgTable('attendance_records', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => ({
   employeeDateShiftUnique: uniqueIndex('attendance_employee_date_shift_uidx').on(table.employeeId, table.workDate, table.shiftId),
+}));
+
+export const attendanceProductionLinks = pgTable('attendance_production_links', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  attendanceId: integer('attendance_id').references(() => attendanceRecords.id).notNull(),
+  productionEntryId: integer('production_entry_id').references(() => productionEntries.id).notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  reversedAt: timestamp('reversed_at'),
+}, (table) => ({
+  attendanceProductionUnique: uniqueIndex('attendance_production_links_pair_uidx').on(table.attendanceId, table.productionEntryId),
+  productionEntryIdx: index('attendance_production_links_production_entry_idx').on(table.productionEntryId),
 }));
 
 // 3. العملاء والطلبيات (Customers & Orders)
