@@ -72,48 +72,93 @@ export function calculateStoryMetrics(adjustedCount: number, size: StorySize, we
 
 export type ParsedStoryDrawingCode = { drawingCode: string; designCode: string; colorCode: string; sizeCode: string; rollWidthCm: number | null; rollLengthCm: number | null; isValid: boolean };
 
-/** Normalize harmless color suffixes and formatting differences (e.g. br1, br 1, BR -> br). */
-export function normalizeStoryColorCode(value: string): string {
+/** Normalize color formatting and aliases against the active factory color list. */
+export function normalizeStoryColorCode(value: string, knownColorCodes: string[] = []): string {
   const normalized = String(value || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '');
-  // The factory uses a specific legacy alias where a trailing "1" is a
-  // formatting variant (br1 = br). Do not strip arbitrary numeric suffixes:
-  // they may identify a genuinely different color code.
-  return normalized.replace(/^br1$/, 'br');
+  const known = new Set(knownColorCodes.map(code => String(code || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '')).filter(Boolean));
+  if (normalized.endsWith('1') && known.has(normalized.slice(0, -1))) return normalized.slice(0, -1);
+  return normalized === 'br1' ? 'br' : normalized;
+}
+
+function matchKnownColorAtStart(value: string, knownColorCodes: string[]): { code: string; rest: string } | null {
+  const source = String(value || '').normalize('NFKC').toLowerCase();
+  const candidates = [...new Set(knownColorCodes.map(code => String(code || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '')).filter(Boolean))]
+    .flatMap(code => [code, code + '1'])
+    .sort((a, b) => b.length - a.length);
+  for (const candidate of candidates) {
+    if (source.startsWith(candidate) && /^[a-z]/i.test(candidate)) return { code: candidate, rest: source.slice(candidate.length) };
+  }
+  return null;
+}
+
+function matchKnownColorAtEnd(value: string, knownColorCodes: string[]): { code: string; designCode: string } | null {
+  const source = String(value || '').normalize('NFKC').toLowerCase();
+  const candidates = [...new Set(knownColorCodes.map(code => String(code || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '')).filter(Boolean))]
+    .flatMap(code => [code, code + '1'])
+    .sort((a, b) => b.length - a.length);
+  for (const candidate of candidates) {
+    if (source.endsWith(candidate) && source.length > candidate.length) return { code: candidate, designCode: source.slice(0, -candidate.length) };
+  }
+  return null;
 }
 
 /**
- * Supports both the newer design+color notation (as584fbr_257_1x25)
- * and legacy EP values without an explicit color separator (m021kh1_2x24_2x28).
- * When multiple dimensions are present, the final dimension is the finished size.
- * Unknown legacy design/color fragments are preserved rather than guessed.
+ * Parses modern EP values (design + f + color) and legacy values where the color
+ * is appended to the design before one or more size tokens. Active color lookup
+ * codes separate variable design/color strings without a hardcoded color list.
  */
-export function parseStoryDrawingCode(value: string): ParsedStoryDrawingCode {
+export function parseStoryDrawingCode(value: string, knownColorCodes: string[] = []): ParsedStoryDrawingCode {
   const drawingCode = String(value || '').trim();
-  const compactDrawingCode = drawingCode.replace(/\s+/g, '');
-  const colorMatch = compactDrawingCode.match(/^(.+?)f([a-z]{2,3}\d*)(.*)$/i);
-  const sizeSource = (colorMatch ? colorMatch[3] || '' : compactDrawingCode)
+  const compactDrawingCode = drawingCode.normalize('NFKC').replace(/\s+/g, '');
+  const normalizedDigits = compactDrawingCode
     .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
     .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
-    .replace(/[×*X]/g, 'x')
-    .replace(/\s+/g, '');
-  // Permit only the known legacy trailing `f` marker; arbitrary suffix letters are invalid.
+    .replace(/[×*X]/g, 'x');
   const sizePattern = /(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?=$|[_-]|f(?=$|[_-]))/gi;
   let lastSize: RegExpExecArray | null = null;
   let match: RegExpExecArray | null;
-  while ((match = sizePattern.exec(sizeSource)) !== null) lastSize = match;
+  while ((match = sizePattern.exec(normalizedDigits)) !== null) lastSize = match;
   const sizeCode = lastSize ? lastSize[1] + 'x' + lastSize[2] : '';
+  const sizeStart = lastSize ? lastSize.index + (lastSize[0].startsWith('_') || lastSize[0].startsWith('-') ? 1 : 0) : normalizedDigits.length;
+  const beforeFinalSize = normalizedDigits.slice(0, sizeStart).replace(/[_-]+$/, '');
+  const explicitMarker = beforeFinalSize.match(/^(.+?)f(.+)$/i);
+
+  let designCode = compactDrawingCode;
+  let colorCode = '';
+  if (explicitMarker) {
+    const explicitColor = matchKnownColorAtStart(explicitMarker[2], knownColorCodes);
+    if (explicitColor) {
+      designCode = explicitMarker[1];
+      colorCode = normalizeStoryColorCode(explicitColor.code, knownColorCodes);
+    } else {
+      const fallback = explicitMarker[2].match(/^([a-z]{2,4}\d*)/i);
+      if (fallback) {
+        designCode = explicitMarker[1];
+        colorCode = normalizeStoryColorCode(fallback[1], knownColorCodes);
+      }
+    }
+  } else {
+    const designAndColor = beforeFinalSize
+      .replace(/(?:^|[_-])\d+(?:[.,]\d+)?x\d+(?:[.,]\d+)?/gi, '')
+      .replace(/[_-]+$/, '');
+    const legacyColor = matchKnownColorAtEnd(designAndColor, knownColorCodes);
+    if (legacyColor) {
+      designCode = legacyColor.designCode;
+      colorCode = normalizeStoryColorCode(legacyColor.code, knownColorCodes);
+    }
+  }
+
   const resolvedSize = resolveStorySize(sizeCode);
   return {
     drawingCode,
-    designCode: colorMatch?.[1] || compactDrawingCode,
-    colorCode: colorMatch ? normalizeStoryColorCode(colorMatch[2]) : '',
+    designCode,
+    colorCode,
     sizeCode,
     rollWidthCm: resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : null,
     rollLengthCm: resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : null,
     isValid: Boolean(drawingCode && sizeCode && resolvedSize),
   };
 }
-
 
 /**
  * Parse a piece count from Excel. Counts are whole pieces; accept Arabic digits
