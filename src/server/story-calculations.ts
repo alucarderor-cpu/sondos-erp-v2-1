@@ -240,7 +240,9 @@ export function getStoryCutGroupKey(input: {
     ? ['order', String(input.orderId)]
     : batchId
       ? ['batch', batchId]
-      : ['unlinked-file', String(input.storagePath || input.fileName || '').trim()];
+      // Historical unlinked uploads predate batch IDs. The factory confirmed
+      // these legacy files all belong to the same order, so merge them together.
+      : ['legacy-unlinked-order'];
   const size = resolveStorySize(input.sizeCode)?.code || normalizeStorySizeCode(input.sizeCode);
   return JSON.stringify([
     ...scope,
