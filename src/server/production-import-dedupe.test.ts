@@ -1,0 +1,41 @@
+import { describe, expect, test } from 'bun:test';
+import { fingerprintProductionImportRow, parseProductionImportPayload } from './production-import-dedupe.ts';
+
+describe('production import duplicate fingerprint', () => {
+  const base = ['2026-04-23', 1, 2, 30, 'محمد حازم، رضا حافظ', 'محمد عصام'];
+
+  test('treats whitespace and Arabic punctuation variants as the same row', () => {
+    const first = fingerprintProductionImportRow(...base);
+    const second = fingerprintProductionImportRow(
+      '2026-04-23', 1, 2, 30, 'رضا حافظ , محمد حازم', 'محمد عصام',
+    );
+    expect(first).toBe(second);
+  });
+
+  test('does not treat a changed quantity as an already imported row', () => {
+    expect(fingerprintProductionImportRow(...base)).not.toBe(
+      fingerprintProductionImportRow('2026-04-23', 1, 2, 31, 'محمد حازم، رضا حافظ', 'محمد عصام'),
+    );
+  });
+
+  test('does not treat changed participants as an already imported row', () => {
+    expect(fingerprintProductionImportRow(...base)).not.toBe(
+      fingerprintProductionImportRow('2026-04-23', 1, 2, 30, 'محمد حازم', 'محمد عصام'),
+    );
+  });
+
+  test('reads both current and legacy nested source payload shapes', () => {
+    expect(parseProductionImportPayload('{"quantity":30,"weaverNames":"أحمد"}')).toEqual({
+      quantity: 30, weaverNames: 'أحمد',
+    });
+    expect(parseProductionImportPayload({
+      batchId: 5,
+      rawPayload: '{"quantity":31,"assistantNames":"محمود"}',
+    })).toEqual({ quantity: 31, assistantNames: 'محمود' });
+  });
+
+  test('returns an empty object for malformed payloads', () => {
+    expect(parseProductionImportPayload('{broken')).toEqual({});
+    expect(parseProductionImportPayload({ rawPayload: '{broken' })).toEqual({});
+  });
+});
