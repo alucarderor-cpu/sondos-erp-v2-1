@@ -911,7 +911,7 @@ export function CuttingView() {
             onDragLeave={e => { e.preventDefault(); e.stopPropagation(); if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsStoryDragOver(false); }}
             onDrop={e => {
               e.preventDefault(); e.stopPropagation(); setIsStoryDragOver(false);
-              const selected = Array.from(e.dataTransfer.files ?? []).filter(item => /\\.(xlsx|xlsm|xls)$/i.test(item.name));
+              const selected = Array.from(e.dataTransfer.files ?? []).filter(item => /\.(xlsx|xlsm|xls)$/i.test(item.name));
               if (!selected.length) { setError('اسحب ملفات XLS أو XLSX أو XLSM فقط'); return; }
               setPendingFiles(selected); setPendingFileIndex(0);
               setPendingBatchId(selected.length > 1 ? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) : '');
