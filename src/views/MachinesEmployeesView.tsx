@@ -968,7 +968,7 @@ export function EmployeesAttendanceView() {
                       {a.regularHours}س + <span className="text-teal-700 dark:text-teal-400">{a.overtimeHours}س إضافي</span>
                     </td>
                     <td className="py-2.5 px-4">{a.sourceType === 'production' ? 'من الإنتاج' : 'يدوي'}</td>
-                    <td className="py-2.5 px-4">{a.status === 'off' ? 'ملغي تلقائيًا' : a.status === 'present' ? 'حاضر' : a.status === 'absent' ? 'غائب' : a.status === 'late' ? 'متأخر' : a.status === 'leave' ? 'إجازة' : a.status}</td>
+                    <td className="py-2.5 px-4">{a.status === 'off' ? (a.sourceType === 'production' ? 'ملغي تلقائيًا' : 'غير حاضر') : a.status === 'present' ? 'حاضر' : a.status === 'absent' ? 'غائب' : a.status === 'late' ? 'متأخر' : a.status === 'leave' ? 'إجازة' : a.status}</td>
                     <td className="py-2.5 px-4 text-slate-500">{a.notes || '—'}</td>
                     <td className="py-2.5 px-4">
                       {hasPermission('attendance.manage') && <button type="button" onClick={() => beginAttendanceCorrection(a)} className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">تصحيح</button>}
