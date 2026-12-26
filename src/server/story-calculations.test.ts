@@ -276,6 +276,7 @@ describe("story calculation lookup tables", () => {
     const otherBatch = { ...unlinkedB, batchId: "batch-2" };
     expect(getStoryCutGroupKey(unlinkedA)).toBe(getStoryCutGroupKey(unlinkedB));
     expect(getStoryCutGroupKey(unlinkedA)).not.toBe(getStoryCutGroupKey(otherBatch));
-    expect(getStoryCutGroupKey({ ...unlinkedA, batchId: undefined })).not.toBe(getStoryCutGroupKey({ ...unlinkedB, batchId: undefined }));
+    // Factory confirmed that historical unlinked uploads belong to one order; keep their merge scope consistent.
+    expect(getStoryCutGroupKey({ ...unlinkedA, batchId: undefined })).toBe(getStoryCutGroupKey({ ...unlinkedB, batchId: undefined }));
   });
 });
