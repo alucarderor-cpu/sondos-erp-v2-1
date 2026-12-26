@@ -2602,7 +2602,7 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
         const payload = (row.rawPayload || {}) as any;
         const parsedDrawing = parseStoryDrawingCode(String(row.drawingCode || ''), knownColorCodes);
         const savedSizeCode = String(payload?.parsedSize?.sizeCode || '').trim();
-        const sizeMatch = String(row.drawingCode || '').match(/(?:^|[_-])(\\d+(?:[.,]\\d+)?)x(\\d+(?:[.,]\\d+)?)(?:$|[_-])/i);
+        const sizeMatch = String(row.drawingCode || '').match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
         const sizeCode = savedSizeCode || parsedDrawing.sizeCode || (sizeMatch ? sizeMatch[1] + 'x' + sizeMatch[2] : '');
         const designCode = parsedDrawing.isValid ? parsedDrawing.designCode : String(row.designCode || '');
         const colorCode = parsedDrawing.isValid ? parsedDrawing.colorCode : String(row.colorCode || '');
