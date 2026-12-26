@@ -19,12 +19,9 @@ CREATE INDEX IF NOT EXISTS attendance_production_links_production_entry_idx
 
 ALTER TABLE public.attendance_production_links ENABLE ROW LEVEL SECURITY;
 
-DO $$
-BEGIN
-  DROP POLICY IF EXISTS deny_data_api_roles ON public.attendance_production_links;
-  CREATE POLICY deny_data_api_roles
-    ON public.attendance_production_links
-    FOR ALL TO anon, authenticated
-    USING (false)
-    WITH CHECK (false);
-END $$;
+DROP POLICY IF EXISTS deny_data_api_roles ON public.attendance_production_links;
+CREATE POLICY deny_data_api_roles
+  ON public.attendance_production_links
+  FOR ALL TO anon, authenticated
+  USING (false)
+  WITH CHECK (false);
