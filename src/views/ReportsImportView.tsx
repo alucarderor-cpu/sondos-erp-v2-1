@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { Upload, AlertTriangle, CheckCircle2, Download } from 'lucide-react';
+import { Upload, CheckCircle2, Download } from 'lucide-react';
 import { downloadDataImage, downloadWorkbook, printWorkbookReport } from '../lib/exportImage.ts';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -894,7 +894,7 @@ export function ReportsImportView() {
                 استيراد ملف الإنتاج المرجعي (production.xlsx)
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                يقرأ ورقة «سجل الإنتاج»، يحافظ على الأسماء مطابقة حرفيًا، ويعزل المجموعات المكررة حسب (التاريخ + الماكينة + الوردية) للمراجعة دون حذف تلقائي.
+                يقرأ ورقة «سجل الإنتاج» ويحافظ على الأسماء مطابقة حرفيًا، مع استمرار فحص سلامة الاستيراد داخليًا.
               </p>
             </div>
             {hasPermission('imports.manage') && (
@@ -919,7 +919,6 @@ export function ReportsImportView() {
                     <th className="px-4 py-3 whitespace-nowrap">الدفعة</th>
                     <th className="px-4 py-3 whitespace-nowrap">الملف والورقة</th>
                     <th className="px-4 py-3 whitespace-nowrap">الصفوف</th>
-                    <th className="px-4 py-3 whitespace-nowrap">مجموعات التكرار</th>
                     <th className="px-4 py-3 whitespace-nowrap">إجمالي الإنتاج</th>
                     <th className="px-4 py-3 whitespace-nowrap">الحالة</th>
                     <th className="px-4 py-3 whitespace-nowrap">معاينة</th>
@@ -931,7 +930,6 @@ export function ReportsImportView() {
                       <td className="py-2.5 px-4 font-mono tabular-nums font-semibold">{b.batchNumber}</td>
                       <td className="px-4 py-3 whitespace-nowrap">{b.fileName} · <span className="text-slate-500">{b.sheetName}</span></td>
                       <td className="py-2.5 px-4 font-mono tabular-nums">{b.validRows} / {b.totalRows}</td>
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-amber-700 dark:text-amber-400 font-semibold">{b.duplicateGroupsCount}</td>
                       <td className="py-2.5 px-4 font-mono tabular-nums font-bold">{b.totalImportedQuantity.toLocaleString('en-US')}</td>
                       <td className="px-4 py-3 whitespace-nowrap"><StatusLabel status={b.status} /></td>
                       <td className="px-4 py-3 whitespace-nowrap">
@@ -949,7 +947,7 @@ export function ReportsImportView() {
           {selectedBatchId !== null && batchRows.length > 0 && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
               <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <div><h3 className="text-sm font-semibold">صفوف الدفعة #{selectedBatchId} (المكررات معلمة للمراجعة)</h3><span className="text-xs text-slate-500">المقبول: {batchRows.filter(row => row.reviewStatus === 'accepted').length} · قيد المراجعة: {batchRows.filter(row => row.reviewStatus !== 'accepted').length}</span></div>
+                <div><h3 className="text-sm font-semibold">صفوف الدفعة #{selectedBatchId}</h3><span className="text-xs text-slate-500">المقبول: {batchRows.filter(row => row.reviewStatus === 'accepted').length} · قيد المراجعة: {batchRows.filter(row => row.reviewStatus !== 'accepted').length}</span></div>
                 <div className="flex items-center gap-3"><span className="text-xs text-slate-500 font-mono tabular-nums">{batchRows.length} صف</span>{hasPermission('imports.manage') && <button type="button" disabled={importing || batchRows.every(row => row.reviewStatus !== 'accepted')} onClick={handleCommitBatch} className="px-3 py-2 text-xs bg-teal-700 text-white rounded-md disabled:opacity-50">{importing ? 'جارٍ الترحيل...' : 'ترحيل الصفوف المقبولة للإنتاج'}</button>}</div>
               </div>
               <div className="max-h-96 overflow-y-auto">
@@ -965,21 +963,16 @@ export function ReportsImportView() {
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
                     {batchRows.slice(0, 100).map((r) => (
-                      <tr key={r.id} className={r.isDuplicate ? 'bg-amber-50/60 dark:bg-amber-950/20' : ''}>
+                      <tr key={r.id}>
                         <td className="py-2 px-4 font-mono tabular-nums">{r.rowIndex}</td>
                         <td className="py-2 px-4 font-mono tabular-nums">
                           {r.rawDate} · {r.machineNumber} · {r.shiftName}
-                          {r.isDuplicate && (
-                            <span className="mr-2 inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
-                              <AlertTriangle className="w-3 h-3" /> تكرار
-                            </span>
-                          )}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">{r.weaverNames} {r.assistantNames ? `· ${r.assistantNames}` : ''}</td>
                         <td className="py-2 px-4 font-mono tabular-nums font-semibold">{r.quantity}</td>
                         <td className="py-2 px-4 flex items-center gap-2">
                           <StatusLabel status={r.reviewStatus} />
-                          {(r.isDuplicate || r.reviewStatus !== 'accepted') && hasPermission('imports.manage') && (
+                          {r.reviewStatus !== 'accepted' && hasPermission('imports.manage') && (
                             <button
                               type="button"
                               onClick={() => handleReviewRow(r.id, r.reviewStatus === 'accepted' ? 'flagged' : 'accepted')}
