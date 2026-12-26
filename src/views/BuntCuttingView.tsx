@@ -565,27 +565,37 @@ export function CuttingView() {
       if (!data?.machines.some(item => item.machineNumber === machine)) {
         setError('الماكينة ' + machine + ' غير موجودة في تعريفات الماكينات. أضفها أو راجع رقم النول في اسم الملف.');
       }
+      return { file: selected, sheetName: processedSheets.join(', '), storyName: story, scheduleName: workbookScheduleName, machineNumber: machine, operatingGear: gear, previewRows: allRows };
     } catch (err) {
       setFile(null);
       setPreviewRows([]);
       setError(err instanceof Error ? err.message : 'تعذر قراءة ملف القصة');
+      return null;
     }
   };
 
-  const handleImport = async () => {
-    if (!file || !previewRows.length) return;
-    const machine = data?.machines.find(item => item.machineNumber === machineNumber);
+  type ParsedStoryFile = NonNullable<Awaited<ReturnType<typeof parseStoryFile>>>;
+  const handleImport = async (parsedFile?: ParsedStoryFile, fileIndex = pendingFileIndex) => {
+    const activeFile = parsedFile?.file ?? file;
+    const activeRows = parsedFile?.previewRows ?? previewRows;
+    const activeSheetName = parsedFile?.sheetName ?? sheetName;
+    const activeStoryName = parsedFile?.storyName ?? storyName;
+    const activeScheduleName = parsedFile?.scheduleName ?? scheduleName;
+    const activeMachineNumber = parsedFile?.machineNumber ?? machineNumber;
+    const activeOperatingGear = parsedFile?.operatingGear ?? operatingGear;
+    if (!activeFile || !activeRows.length) return;
+    const machine = data?.machines.find(item => item.machineNumber === activeMachineNumber);
     if (!machine) { setError('الماكينة غير معرفة في النظام'); return; }
     if (!machine.pickRatio || machine.pickRatio <= 0) { setError('سجل نسبة الطرح للماكينة أولًا من صفحة الماكينات والورديات'); return; }
     let uploadedStoragePath: string | null = null;
     try {
       setImporting(true);
       setError(null);
-      const extension = file.name.split('.').pop()?.toLowerCase();
-      const mimeType = extension === 'xls' ? 'application/octet-stream' : file.type || (extension === 'xlsm' ? 'application/vnd.ms-excel.sheet.macroEnabled.12' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      const extension = activeFile.name.split('.').pop()?.toLowerCase();
+      const mimeType = extension === 'xls' ? 'application/octet-stream' : activeFile.type || (extension === 'xlsm' ? 'application/vnd.ms-excel.sheet.macroEnabled.12' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       const upload = await apiFetch<{ storagePath: string; signedUrl: string }>('/api/storage/story-upload-url', {
         method: 'POST',
-        body: JSON.stringify({ fileName: file.name, mimeType, fileSize: file.size }),
+        body: JSON.stringify({ fileName: activeFile.name, mimeType, fileSize: activeFile.size }),
       });
       // Track the unique key before PUT: even a lost/failed upload response can
       // leave an object behind, and the abort endpoint safely handles absent keys.
@@ -598,31 +608,33 @@ export function CuttingView() {
       const result = await apiFetch<{ importedRows: number; drawingGear: number }>('/api/stories/import', {
         method: 'POST',
         body: JSON.stringify({
-          fileName: file.name,
+          fileName: activeFile.name,
           mimeType,
           storagePath: upload.storagePath,
-          sheetName,
-          storyName,
-          scheduleName,
-          machineNumber,
-          operatingGear,
+          sheetName: activeSheetName,
+          storyName: activeStoryName,
+          scheduleName: activeScheduleName,
+          machineNumber: activeMachineNumber,
+          operatingGear: activeOperatingGear,
           countMultiplier,
           uploadBatchId: pendingBatchId || null,
           orderId: selectedOrderId ? Number(selectedOrderId) : null,
-          rows: previewRows,
+          rows: activeRows,
         }),
       });
       uploadedStoragePath = null; // The import now owns the storage object.
-      setNotice('تم استيراد ' + result.importedRows + ' تصميم من القصة ' + storyName + ' — مسنن الرسم المحسوب ' + result.drawingGear);
+      setNotice('تم استيراد ' + result.importedRows + ' تصميم من القصة ' + activeStoryName + ' — مسنن الرسم المحسوب ' + result.drawingGear);
       setFile(null);
       setPreviewRows([]);
-      const nextFileIndex = pendingFileIndex + 1;
+      const nextFileIndex = fileIndex + 1;
       if (pendingFiles.length > 0 && nextFileIndex < pendingFiles.length) {
         setPendingFileIndex(nextFileIndex);
         // Keep the selected order for the rest of this upload batch so rows
         // from different files share the same order-scoped merge identity.
         await load();
-        await parseStoryFile(pendingFiles[nextFileIndex]);
+        const nextParsedFile = await parseStoryFile(pendingFiles[nextFileIndex]);
+        if (!nextParsedFile) return;
+        await handleImport(nextParsedFile, nextFileIndex);
         return;
       }
       setPendingFiles([]);
@@ -641,7 +653,7 @@ export function CuttingView() {
         try {
           const cleanup = await apiFetch<{ deleted: boolean; skipped?: boolean; cleanupPending?: boolean }>(
             '/api/stories/upload-abort',
-            { method: 'POST', body: JSON.stringify({ storagePath: uploadedStoragePath, fileName: file.name }) },
+            { method: 'POST', body: JSON.stringify({ storagePath: uploadedStoragePath, fileName: activeFile.name }) },
           );
           if (cleanup.cleanupPending) {
             setError(importMessage + ' — تم تسجيل ملف الرفع لمهمة تنظيف تلقائية؛ أعد محاولة تنظيف الملفات المعلقة لاحقًا.');
