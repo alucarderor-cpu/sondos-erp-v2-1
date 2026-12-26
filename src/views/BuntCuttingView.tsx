@@ -615,7 +615,8 @@ export function CuttingView() {
       const nextFileIndex = pendingFileIndex + 1;
       if (pendingFiles.length > 0 && nextFileIndex < pendingFiles.length) {
         setPendingFileIndex(nextFileIndex);
-        setSelectedOrderId('');
+        // Keep the selected order for the rest of this upload batch so rows
+        // from different files share the same order-scoped merge identity.
         await load();
         await parseStoryFile(pendingFiles[nextFileIndex]);
         return;
