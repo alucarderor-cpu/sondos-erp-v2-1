@@ -2825,7 +2825,7 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
           sourceStoryFileName: story.fileName,
           quantity,
           unit: size.productType === 'roll' ? 'رول' : 'قطعة',
-          notes: 'استلام تلقائي من رفع القصات — ' + story.fileName + ' / الصف ' + story.sourceRow + ' — الوزن غير محسوب',
+          notes: 'كود التصميم: ' + String(story.designCode || '') + '؛ استلام تلقائي من رفع القصات — ' + story.fileName + ' / الصف ' + story.sourceRow + ' — الوزن غير محسوب',
           createdByUid: req.authContext!.uid,
         }).returning();
         await tx.insert(finishedGoodsTransactions).values({
@@ -2970,7 +2970,7 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
         rollLengthM: size.productType === 'roll' ? Number(size.rollLengthM) : null,
         squareMeters: Number(calc.squareMeters), sourceStoryFileName: story.fileName,
         quantity, unit: size.productType === 'roll' ? 'رول' : 'قطعة',
-        notes: 'ترحيل تلقائي من صف القصة ' + story.fileName + ' / ' + story.sourceRow + ' — الوزن غير محسوب، وقيمة 0 في المخزن تعني غير متاح وليست وزنًا فعليًا',
+        notes: 'كود التصميم: ' + String(story.designCode || '') + '؛ ترحيل تلقائي من صف القصة ' + story.fileName + ' / ' + story.sourceRow + ' — الوزن غير محسوب',
         createdByUid: req.authContext!.uid,
       }).returning();
       const [movement] = await tx.insert(finishedGoodsTransactions).values({
