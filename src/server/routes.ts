@@ -2289,7 +2289,7 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
         lockedEmployees.length === lockedCrew.length &&
         lockedCrew.every((person) => {
           const employee = lockedEmployees.find((candidate) => candidate.id === person.employeeId);
-          return employee?.isActive === true && (employee.roleType === person.participantRole || (person.participantRole === 'weaver' && employee.roleType === 'assistant'));
+          return employee?.isActive === true && isValidProductionParticipantRole(employee.roleType, person.participantRole);
         });
       if (!lockedCrewValid) throw new Error('PRODUCTION_CREW_INVALID');
 
