@@ -626,6 +626,7 @@ export function CuttingView() {
       }
       setPendingFiles([]);
       setPendingFileIndex(0);
+      setPendingBatchId('');
       setStoryName('');
       setScheduleName('');
       setMachineNumber('');
