@@ -990,7 +990,7 @@ export function CuttingView() {
               </div>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => { setFile(null); setPreviewRows([]); if (pendingFiles.length) { setPendingFiles([]); setPendingFileIndex(0); setPendingBatchId(''); } }} className="px-3 py-2 border rounded-md text-xs">إلغاء</button>
-                <button type="button" disabled={importing || !machine?.pickRatio} onClick={handleImport} className="px-4 py-2 bg-teal-700 disabled:opacity-50 text-white rounded-md text-xs font-semibold">{importing ? 'جارٍ استيراد الدفعة...' : (pendingFiles.length > 1 ? 'اعتماد واستيراد الدفعة (' + pendingFiles.length + ' ملفات)' : 'اعتماد واستيراد القصة')}</button>
+                <button type="button" disabled={importing || !machine?.pickRatio} onClick={() => void handleImport()} className="px-4 py-2 bg-teal-700 disabled:opacity-50 text-white rounded-md text-xs font-semibold">{importing ? 'جارٍ استيراد الدفعة...' : (pendingFiles.length > 1 ? 'اعتماد واستيراد الدفعة (' + pendingFiles.length + ' ملفات)' : 'اعتماد واستيراد القصة')}</button>
               </div>
             </>
           )}
