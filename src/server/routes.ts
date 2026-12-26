@@ -4377,6 +4377,11 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
           designCode: String(story.designCode || ''),
           colorCode: String(story.colorCode || ''),
           drawingCode: String(story.drawingCode || ''),
+          sizeCode,
+          scheduleKey,
+          linearMeters: resolvedSize?.productType === 'roll'
+            ? calculateStoryLinearMeters(Number(story.adjustedCount || 0), Number(resolvedSize.rollLengthM) * 100)
+            : null,
           adjustedCount: Number(story.adjustedCount || 0),
           areaCalculated: squareMeters !== null && Number.isFinite(squareMeters) && squareMeters >= 0,
           squareMeters: squareMeters !== null && Number.isFinite(squareMeters) && squareMeters >= 0 ? squareMeters : 0,
