@@ -849,7 +849,10 @@ export function CuttingView() {
       if (row.calculation?.weightValue != null) group.weightValues.add(Number(row.calculation.weightValue));
       group.rows.push(row);
     }
-    return [...groups.values()];
+    return [...groups.values()].map(group => ({
+      ...group,
+      scheduleLength: sumUniqueStoryScheduleLengths(group.rows),
+    }));
   })();
 
   if (loading) return <LoadingRows cols={9} />;
@@ -1019,7 +1022,7 @@ export function CuttingView() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1200px] text-right text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','كود التصميم','اللون','المقاس','عدد Count','العدد الفعلي بعد المعامل','الأمتار م²','الأمتار الطولية للرولات','قيمة الوزن بالجدول','عدد الصفوف','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
+            <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['ملف القصة','الطلبية','النول','كود التصميم','اللون','المقاس','عدد Count','العدد الفعلي بعد المعامل','الأمتار م²','الأمتار الطولية للرولات','Schedule length','قيمة الوزن بالجدول','عدد الصفوف','الملف'].map(label => <th key={label} className="p-3 border-b">{label}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {groupedStories.map(group => <tr key={group.key} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                 <td className="p-3"><div className="font-semibold">{group.storyName}</div><div className="text-[10px] text-slate-500">{[...group.fileNames].join('، ')}</div></td>
@@ -1032,6 +1035,7 @@ export function CuttingView() {
                 <td className="p-3 font-semibold">{group.adjustedCount.toLocaleString('en-US')}</td>
                 <td className="p-3 font-mono">{group.squareMeters.toLocaleString('en-US', { maximumFractionDigits: 2 })}</td>
                 <td className="p-3 font-mono">{group.linearMeters > 0 ? group.linearMeters.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' م ط' : '—'}</td>
+                <td className="p-3 font-mono">{group.scheduleLength > 0 ? group.scheduleLength.toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'غير موجود بالملف'}</td>
                 <td className="p-3 font-mono">{group.weightValues.size === 1 ? [...group.weightValues][0].toLocaleString('en-US') : group.weightValues.size ? 'قيم متعددة' : 'غير مسجل بالجدول'}</td>
                 <td className="p-3">{group.rows.length}</td>
                 <td className="p-3 flex flex-col gap-1">
@@ -1044,7 +1048,7 @@ export function CuttingView() {
                   {group.rows.every(row => row.receivedInFinishedGoods) && <span className="text-emerald-700 font-semibold">تم الترحيل للمخزن</span>}
                 </td>
               </tr>)}
-              {!filtered.length && <tr><td colSpan={13} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
+              {!filtered.length && <tr><td colSpan={14} className="p-8 text-center text-slate-500">لا توجد قصات مسجلة حتى الآن.</td></tr>}
             </tbody>
           </table>
         </div>
