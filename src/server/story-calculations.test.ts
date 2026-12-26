@@ -175,6 +175,27 @@ describe("story calculation lookup tables", () => {
     expect(parseStoryDrawingCode("as583fbr 1_257d_8x25").colorCode).toBe("br");
   });
 
+  test("parses legacy color suffixes dynamically from the active factory color list", () => {
+    const colors = ["br", "kh", "ggr"];
+    expect(parseStoryDrawingCode("m021kh1_2x24_2x28", colors)).toMatchObject({
+      designCode: "m021", colorCode: "kh", sizeCode: "2x28", isValid: true,
+    });
+    expect(parseStoryDrawingCode("as165ebr1_2x24_2x28", colors)).toMatchObject({
+      designCode: "as165e", colorCode: "br", sizeCode: "2x28", isValid: true,
+    });
+    expect(parseStoryDrawingCode("as245br_2x48_2x28f", colors)).toMatchObject({
+      designCode: "as245", colorCode: "br", sizeCode: "2x28", isValid: true,
+    });
+    expect(parseStoryDrawingCode("as245kh_2x48_2x28f", colors)).toMatchObject({
+      designCode: "as245", colorCode: "kh", sizeCode: "2x28", isValid: true,
+    });
+    expect(parseStoryDrawingCode("as366fggrl02_148_12x25", colors)).toMatchObject({
+      designCode: "as366", colorCode: "ggr", sizeCode: "12x25", isValid: true,
+    });
+    expect(normalizeStoryColorCode("kh1", colors)).toBe("kh");
+    expect(normalizeStoryColorCode("ggr1", colors)).toBe("ggr");
+  });
+
   test("parses modern EP codes and roll dimensions", () => {
     expect(parseStoryDrawingCode("as584fbr_257_1x25")).toMatchObject({
       designCode: "as584",
@@ -240,12 +261,17 @@ describe("story calculation lookup tables", () => {
     expect(sumUniqueStoryScheduleLengths(rows)).toBe(38124);
   });
 
-  test("groups cutting rows by normalized design, color and size without crossing orders or unlinked files", () => {
+  test("groups cutting rows across files in one upload batch without crossing orders or unrelated uploads", () => {
     const base = { orderId: 42, storagePath: "stories/a.xlsx", fileName: "a.xlsx", designCode: " AS584 ", colorCode: "br1", sizeCode: "8x25" };
     expect(getStoryCutGroupKey(base)).toBe(getStoryCutGroupKey({ ...base, designCode: "as584", colorCode: "BR 1", sizeCode: "8×25" }));
     expect(getStoryCutGroupKey(base)).not.toBe(getStoryCutGroupKey({ ...base, orderId: 43 }));
     expect(getStoryCutGroupKey(base)).not.toBe(getStoryCutGroupKey({ ...base, colorCode: "bl" }));
     expect(getStoryCutGroupKey(base)).not.toBe(getStoryCutGroupKey({ ...base, sizeCode: "12x25" }));
-    expect(getStoryCutGroupKey({ ...base, orderId: null, storagePath: "stories/a.xlsx" })).not.toBe(getStoryCutGroupKey({ ...base, orderId: null, storagePath: "stories/b.xlsx" }));
+    const unlinkedA = { ...base, orderId: null, storagePath: "stories/a.xlsx", batchId: "batch-1" };
+    const unlinkedB = { ...base, orderId: null, storagePath: "stories/b.xlsx", batchId: "batch-1" };
+    const otherBatch = { ...unlinkedB, batchId: "batch-2" };
+    expect(getStoryCutGroupKey(unlinkedA)).toBe(getStoryCutGroupKey(unlinkedB));
+    expect(getStoryCutGroupKey(unlinkedA)).not.toBe(getStoryCutGroupKey(otherBatch));
+    expect(getStoryCutGroupKey({ ...unlinkedA, batchId: undefined })).not.toBe(getStoryCutGroupKey({ ...unlinkedB, batchId: undefined }));
   });
 });
