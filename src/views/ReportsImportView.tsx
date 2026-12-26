@@ -5,7 +5,7 @@ import { downloadDataImage, downloadWorkbook, printWorkbookReport } from '../lib
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
-import { normalizeStoryColorCode, normalizeStoryDesignCode } from '../server/story-calculations.ts';
+import { normalizeStoryColorCode, normalizeStoryDesignCode, resolveStorySize } from '../server/story-calculations.ts';
 
 interface ReportsPayload {
   byMachine: Array<{ machineNumber: string; status: string; entriesCount: number; totalQuantity: number; targetQuantity: number; efficiency: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>;
@@ -311,7 +311,8 @@ export function ReportsImportView() {
     const identityOf = (cut: typeof rows[number]) => {
       const designCode = normalizeStoryDesignCode(cut.designCode || cut.drawingCode);
       const colorCode = normalizeStoryColorCode(cut.colorCode);
-      const sizeCode = String(cut.sizeCode || '').trim().toLowerCase().replace(/[×*]/g, 'x').replace(/\s+/g, '');
+      const rawSizeCode = String(cut.sizeCode || '').trim().toLowerCase().replace(/[×*]/g, 'x').replace(/\s+/g, '');
+      const sizeCode = resolveStorySize(rawSizeCode)?.code || rawSizeCode;
       return { designCode, colorCode, sizeCode, key: JSON.stringify([designCode, colorCode, sizeCode]) };
     };
     for (const cut of rows) {
