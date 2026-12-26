@@ -5,6 +5,7 @@ import {
   fingerprintProductionImportRow,
   parseProductionImportPayload,
   splitProductionImportNames,
+  consumeMatchingFingerprint,
 } from './production-import-dedupe.ts';
 
 describe('production import duplicate fingerprint', () => {
@@ -55,4 +56,13 @@ describe('production import duplicate fingerprint', () => {
     expect(parseProductionImportPayload('{broken')).toEqual({});
     expect(parseProductionImportPayload({ rawPayload: '{broken' })).toEqual({});
   });
+});
+
+
+test('consumes only the number of identical rows already imported', () => {
+  const counts = new Map<string, number>([['same-row', 2]]);
+  expect(consumeMatchingFingerprint(counts, 'same-row')).toBe(true);
+  expect(consumeMatchingFingerprint(counts, 'same-row')).toBe(true);
+  expect(consumeMatchingFingerprint(counts, 'same-row')).toBe(false);
+  expect(consumeMatchingFingerprint(counts, 'different-row')).toBe(false);
 });
