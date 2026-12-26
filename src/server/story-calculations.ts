@@ -131,7 +131,7 @@ export function parseStoryDrawingCode(value: string, knownColorCodes: string[] =
       designCode = explicitMarker[1];
       colorCode = normalizeStoryColorCode(explicitColor.code, knownColorCodes);
     } else {
-      const fallback = explicitMarker[2].match(/^([a-z]{2,4}\d*)/i);
+      const fallback = explicitMarker[2].match(/^([a-z]{2,3}\d*)/i);
       if (fallback) {
         designCode = explicitMarker[1];
         colorCode = normalizeStoryColorCode(fallback[1], knownColorCodes);
