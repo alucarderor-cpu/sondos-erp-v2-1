@@ -18,6 +18,7 @@ CREATE INDEX IF NOT EXISTS attendance_production_links_production_entry_idx
   ON public.attendance_production_links (production_entry_id);
 
 ALTER TABLE public.attendance_production_links ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.attendance_production_links FROM anon, authenticated;
 
 DROP POLICY IF EXISTS deny_data_api_roles ON public.attendance_production_links;
 CREATE POLICY deny_data_api_roles
