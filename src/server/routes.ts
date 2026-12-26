@@ -4797,6 +4797,77 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       current.employeesCount += 1;
       hrDaily.set(record.workDate, current);
     }
+    // Per-employee daily attendance, with production-to-attendance reconciliation.
+    // Only approved production entries are used for this comparison; reversed and draft rows are excluded.
+    const employeeAttendanceDaily = new Map<string, {
+      date: string; employeeId: number; fullName: string; roleType: string;
+      attendanceShifts: number; presentCount: number; absentCount: number; lateCount: number; leaveCount: number;
+      regularHours: number; overtimeHours: number; productionShifts: number; productionWithoutAttendanceShifts: number;
+    }>();
+    const employeeAttendanceShiftKeys = new Set<string>();
+    const dailyAttendanceKey = (employeeId: number, date: string) => employeeId + '|' + date;
+    const attendanceShiftKey = (employeeId: number, date: string, shiftId: number) => employeeId + '|' + date + '|' + shiftId;
+
+    for (const record of allAttendanceRecords) {
+      const employee = empMap.get(record.employeeId);
+      if (!employee) continue;
+      const key = dailyAttendanceKey(record.employeeId, record.workDate);
+      const current = employeeAttendanceDaily.get(key) ?? {
+        date: record.workDate, employeeId: record.employeeId, fullName: employee.fullName, roleType: employee.roleType,
+        attendanceShifts: 0, presentCount: 0, absentCount: 0, lateCount: 0, leaveCount: 0,
+        regularHours: 0, overtimeHours: 0, productionShifts: 0, productionWithoutAttendanceShifts: 0,
+      };
+      if (record.status !== 'off') current.attendanceShifts += 1;
+      if (record.status === 'present') {
+        current.presentCount += 1;
+        current.regularHours += Number(record.regularHours || 0);
+        current.overtimeHours += Number(record.overtimeHours || 0);
+        employeeAttendanceShiftKeys.add(attendanceShiftKey(record.employeeId, record.workDate, record.shiftId));
+      } else if (record.status === 'late') {
+        current.lateCount += 1;
+        current.regularHours += Number(record.regularHours || 0);
+        current.overtimeHours += Number(record.overtimeHours || 0);
+        employeeAttendanceShiftKeys.add(attendanceShiftKey(record.employeeId, record.workDate, record.shiftId));
+      } else if (record.status === 'absent') current.absentCount += 1;
+      else if (record.status === 'leave') current.leaveCount += 1;
+      employeeAttendanceDaily.set(key, current);
+    }
+
+    const employeeProductionShiftKeys = new Set<string>();
+    const employeeProductionWithoutAttendanceKeys = new Set<string>();
+    for (const participant of allParticipants) {
+      const production = prodMap.get(participant.productionEntryId);
+      if (!production || production.status !== 'approved') continue;
+      const employee = empMap.get(participant.employeeId);
+      if (!employee) continue;
+      const shiftKey = attendanceShiftKey(participant.employeeId, production.productionDate, production.shiftId);
+      employeeProductionShiftKeys.add(shiftKey);
+      if (!employeeAttendanceShiftKeys.has(shiftKey)) employeeProductionWithoutAttendanceKeys.add(shiftKey);
+    }
+
+    for (const key of employeeProductionShiftKeys) {
+      const [employeeIdText, date] = key.split('|');
+      const employeeId = Number(employeeIdText);
+      const employee = empMap.get(employeeId);
+      if (!employee) continue;
+      const dailyKey = dailyAttendanceKey(employeeId, date!);
+      const current = employeeAttendanceDaily.get(dailyKey) ?? {
+        date: date!, employeeId, fullName: employee.fullName, roleType: employee.roleType,
+        attendanceShifts: 0, presentCount: 0, absentCount: 0, lateCount: 0, leaveCount: 0,
+        regularHours: 0, overtimeHours: 0, productionShifts: 0, productionWithoutAttendanceShifts: 0,
+      };
+      current.productionShifts += 1;
+      if (employeeProductionWithoutAttendanceKeys.has(key)) current.productionWithoutAttendanceShifts += 1;
+      employeeAttendanceDaily.set(dailyKey, current);
+    }
+    const employeeAttendanceDailySummary = Array.from(employeeAttendanceDaily.values())
+      .map((row) => ({
+        ...row,
+        regularHours: Number(row.regularHours.toFixed(2)),
+        overtimeHours: Number(row.overtimeHours.toFixed(2)),
+      }))
+      .sort((a, b) => b.date.localeCompare(a.date) || a.fullName.localeCompare(b.fullName, 'ar'));
+
     const employeeStatusAgg = new Map<string, { roleType: string; activeCount: number; inactiveCount: number }>();
     for (const employee of allEmps) {
       const current = employeeStatusAgg.get(employee.roleType) ?? { roleType: employee.roleType, activeCount: 0, inactiveCount: 0 };
@@ -4826,6 +4897,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       purchaseDailySummary: Array.from(purchaseDaily.values()).map((row) => ({ ...row, totalAmount: Number(row.totalAmount.toFixed(2)), quantityOrdered: Number(row.quantityOrdered.toFixed(2)), quantityReceived: Number(row.quantityReceived.toFixed(2)) })).sort((a, b) => b.date.localeCompare(a.date)),
       purchaseSupplierSummary,
       hrDailySummary: Array.from(hrDaily.values()).map((row) => ({ ...row, regularHours: Number(row.regularHours.toFixed(2)), overtimeHours: Number(row.overtimeHours.toFixed(2)) })).sort((a, b) => b.date.localeCompare(a.date)),
+      employeeAttendanceDailySummary,
       employeeStatusSummary: Array.from(employeeStatusAgg.values()),
       buntDailySummary: Array.from(buntDaily.values()).sort((a, b) => b.date.localeCompare(a.date)),
       holidayDates: allHolidays.filter((holiday) => holiday.isActive).map((holiday) => holiday.holidayDate),
