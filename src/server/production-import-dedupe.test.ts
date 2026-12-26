@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { fingerprintProductionImportRow, parseProductionImportPayload } from './production-import-dedupe.ts';
 
 describe('production import duplicate fingerprint', () => {
-  const base = ['2026-04-23', 1, 2, 30, 'محمد حازم، رضا حافظ', 'محمد عصام'];
+  const base = ['2026-04-23', 1, 2, 30, 'محمد حازم، رضا حافظ', 'محمد عصام'] as const;
 
   test('treats whitespace and Arabic punctuation variants as the same row', () => {
     const first = fingerprintProductionImportRow(...base);
