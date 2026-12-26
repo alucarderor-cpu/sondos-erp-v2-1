@@ -4378,6 +4378,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
           colorCode: String(story.colorCode || ''),
           drawingCode: String(story.drawingCode || ''),
           adjustedCount: Number(story.adjustedCount || 0),
+          areaCalculated: squareMeters !== null && Number.isFinite(squareMeters) && squareMeters >= 0,
           squareMeters: squareMeters !== null && Number.isFinite(squareMeters) && squareMeters >= 0 ? squareMeters : 0,
           scheduleLength: Number.isFinite(scheduleLength) && scheduleLength > 0 ? scheduleLength : 0,
         };
