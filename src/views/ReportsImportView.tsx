@@ -42,6 +42,11 @@ interface ReportsPayload {
   purchaseDailySummary: Array<{ date: string; ordersCount: number; totalAmount: number; quantityOrdered: number; quantityReceived: number; pendingOrdersCount: number }>;
   purchaseSupplierSummary: Array<{ supplierId: number; supplierName: string; ordersCount: number; totalAmount: number; pendingOrdersCount: number }>;
   hrDailySummary: Array<{ date: string; recordsCount: number; presentCount: number; absentCount: number; lateCount: number; leaveCount: number; regularHours: number; overtimeHours: number; employeesCount: number }>;
+  employeeAttendanceDailySummary: Array<{
+    date: string; employeeId: number; fullName: string; roleType: string;
+    attendanceShifts: number; presentCount: number; absentCount: number; lateCount: number; leaveCount: number;
+    regularHours: number; overtimeHours: number; productionShifts: number; productionWithoutAttendanceShifts: number;
+  }>;
   employeeStatusSummary: Array<{ roleType: string; activeCount: number; inactiveCount: number }>;
   holidayDates: string[];
   downtimeBreakdown: Array<{ reasonName: string; minutes: number; occurrences: number }>;
@@ -256,6 +261,32 @@ export function ReportsImportView() {
   const periodInventory = (data?.inventoryDailySummary || []).filter((row) => inPeriod(row.date));
   const periodPurchases = (data?.purchaseDailySummary || []).filter((row) => inPeriod(row.date));
   const periodHr = (data?.hrDailySummary || []).filter((row) => inPeriod(row.date));
+  const periodEmployeeAttendance = (() => {
+    const grouped = new Map<number, {
+      employeeId: number; fullName: string; roleType: string; days: Set<string>;
+      attendanceShifts: number; presentCount: number; absentCount: number; lateCount: number; leaveCount: number;
+      regularHours: number; overtimeHours: number; productionShifts: number; productionWithoutAttendanceShifts: number;
+    }>();
+    for (const row of (data?.employeeAttendanceDailySummary || []).filter((item) => inPeriod(item.date))) {
+      const current = grouped.get(row.employeeId) || {
+        employeeId: row.employeeId, fullName: row.fullName, roleType: row.roleType, days: new Set<string>(),
+        attendanceShifts: 0, presentCount: 0, absentCount: 0, lateCount: 0, leaveCount: 0,
+        regularHours: 0, overtimeHours: 0, productionShifts: 0, productionWithoutAttendanceShifts: 0,
+      };
+      if (row.presentCount + row.lateCount > 0) current.days.add(row.date);
+      current.attendanceShifts += row.attendanceShifts;
+      current.presentCount += row.presentCount; current.absentCount += row.absentCount;
+      current.lateCount += row.lateCount; current.leaveCount += row.leaveCount;
+      current.regularHours += row.regularHours; current.overtimeHours += row.overtimeHours;
+      current.productionShifts += row.productionShifts;
+      current.productionWithoutAttendanceShifts += row.productionWithoutAttendanceShifts;
+      grouped.set(row.employeeId, current);
+    }
+    return Array.from(grouped.values()).map((row) => ({
+      ...row, attendanceDays: row.days.size, days: undefined,
+      regularHours: Number(row.regularHours.toFixed(2)), overtimeHours: Number(row.overtimeHours.toFixed(2)),
+    })).sort((a, b) => b.productionWithoutAttendanceShifts - a.productionWithoutAttendanceShifts || b.attendanceDays - a.attendanceDays || a.fullName.localeCompare(b.fullName, 'ar'));
+  })();
   const inventoryTotals = periodInventory.reduce((sum, row) => ({ transactions: sum.transactions + row.transactionsCount, inbound: sum.inbound + row.inboundQuantity, outbound: sum.outbound + row.outboundQuantity, returned: sum.returned + row.returnQuantity, reversed: sum.reversed + row.reversalQuantity }), { transactions: 0, inbound: 0, outbound: 0, returned: 0, reversed: 0 });
   const purchaseTotals = periodPurchases.reduce((sum, row) => ({ orders: sum.orders + row.ordersCount, amount: sum.amount + row.totalAmount, ordered: sum.ordered + row.quantityOrdered, received: sum.received + row.quantityReceived, pending: sum.pending + row.pendingOrdersCount }), { orders: 0, amount: 0, ordered: 0, received: 0, pending: 0 });
   const hrTotals = periodHr.reduce((sum, row) => ({ records: sum.records + row.recordsCount, present: sum.present + row.presentCount, absent: sum.absent + row.absentCount, late: sum.late + row.lateCount, leave: sum.leave + row.leaveCount, regular: sum.regular + row.regularHours, overtime: sum.overtime + row.overtimeHours }), { records: 0, present: 0, absent: 0, late: 0, leave: 0, regular: 0, overtime: 0 });
@@ -881,7 +912,17 @@ export function ReportsImportView() {
             <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">ساعات عمل</p><strong className="text-xl">{hrTotals.regular.toFixed(1)}</strong></div>
             <div className="bg-white dark:bg-slate-900 border rounded-lg p-3"><p className="text-[11px] text-slate-500">ساعات إضافية</p><strong className="text-xl">{hrTotals.overtime.toFixed(1)}</strong></div>
           </div>
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"><div className="px-5 py-3 border-b flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">الحضور والانصراف حسب اليوم</h3><button type="button" onClick={() => downloadWorkbook('تقرير الموارد البشرية', periodBounds.from + ' إلى ' + periodBounds.to, [{name:'الحضور اليومي',rows:periodHr.map(row=>({'التاريخ':row.date,'السجلات':row.recordsCount,'حضور':row.presentCount,'غياب':row.absentCount,'تأخير':row.lateCount,'إجازة':row.leaveCount,'ساعات العمل':row.regularHours,'الإضافي':row.overtimeHours}))},{name:'حالة الموظفين',rows:(data?.employeeStatusSummary||[]).map(row=>({'الفئة':row.roleType,'نشط':row.activeCount,'غير نشط':row.inactiveCount}))}], 'hr-report-' + reportDate)} className="px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير Excel</button></div><div className="overflow-x-auto"><table className="w-full min-w-[820px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">التاريخ</th><th className="p-3">السجلات</th><th className="p-3">حضور</th><th className="p-3">غياب</th><th className="p-3">تأخير</th><th className="p-3">إجازة</th><th className="p-3">ساعات العمل</th><th className="p-3">إضافي</th></tr></thead><tbody className="divide-y">{periodHr.map(row=><tr key={row.date}><td className="p-3 font-mono">{row.date}</td><td className="p-3">{row.recordsCount}</td><td className="p-3">{row.presentCount}</td><td className="p-3">{row.absentCount}</td><td className="p-3">{row.lateCount}</td><td className="p-3">{row.leaveCount}</td><td className="p-3">{row.regularHours}</td><td className="p-3">{row.overtimeHours}</td></tr>)}{periodHr.length===0&&<tr><td colSpan={8} className="p-5 text-center text-slate-500">لا توجد سجلات حضور في الفترة المحددة.</td></tr>}</tbody></table></div></section>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"><div className="px-5 py-3 border-b flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">الحضور والانصراف حسب اليوم</h3><button type="button" onClick={() => downloadWorkbook('تقرير الموارد البشرية', periodBounds.from + ' إلى ' + periodBounds.to, [{name:'الحضور اليومي',rows:periodHr.map(row=>({'التاريخ':row.date,'السجلات':row.recordsCount,'حضور':row.presentCount,'غياب':row.absentCount,'تأخير':row.lateCount,'إجازة':row.leaveCount,'ساعات العمل':row.regularHours,'الإضافي':row.overtimeHours}))},{name:'ملخص حضور الموظفين',rows:periodEmployeeAttendance.map(row=>({'الموظف':row.fullName,'أيام الحضور':row.attendanceDays,'ورديات الحضور':row.presentCount+row.lateCount,'غياب':row.absentCount,'تأخير':row.lateCount,'ساعات العمل':row.regularHours,'إضافي':row.overtimeHours,'ورديات الإنتاج':row.productionShifts,'إنتاج دون حضور':row.productionWithoutAttendanceShifts}))},{name:'حالة الموظفين',rows:(data?.employeeStatusSummary||[]).map(row=>({'الفئة':row.roleType,'نشط':row.activeCount,'غير نشط':row.inactiveCount}))}], 'hr-report-' + reportDate)} className="px-3 py-2 bg-teal-700 text-white rounded-md text-xs">تصدير Excel</button></div><div className="overflow-x-auto"><table className="w-full min-w-[820px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">التاريخ</th><th className="p-3">السجلات</th><th className="p-3">حضور</th><th className="p-3">غياب</th><th className="p-3">تأخير</th><th className="p-3">إجازة</th><th className="p-3">ساعات العمل</th><th className="p-3">إضافي</th></tr></thead><tbody className="divide-y">{periodHr.map(row=><tr key={row.date}><td className="p-3 font-mono">{row.date}</td><td className="p-3">{row.recordsCount}</td><td className="p-3">{row.presentCount}</td><td className="p-3">{row.absentCount}</td><td className="p-3">{row.lateCount}</td><td className="p-3">{row.leaveCount}</td><td className="p-3">{row.regularHours}</td><td className="p-3">{row.overtimeHours}</td></tr>)}{periodHr.length===0&&<tr><td colSpan={8} className="p-5 text-center text-slate-500">لا توجد سجلات حضور في الفترة المحددة.</td></tr>}</tbody></table></div></section>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-3 border-b"><h3 className="text-sm font-semibold">ملخص الحضور والإنتاج لكل موظف</h3><p className="text-[11px] text-slate-500 mt-1">المقارنة داخل الفترة المحددة؛ تُحتسب وردية الإنتاج فقط إذا كان لها حضور فعلي (حاضر أو متأخر)، ولا تُحتسب السجلات المعكوسة أو المسودات.</p></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[1120px] text-right text-xs">
+              <thead><tr className="border-b text-slate-500"><th className="p-3">الموظف</th><th className="p-3">أيام الحضور</th><th className="p-3">ورديات حضور</th><th className="p-3">غياب</th><th className="p-3">تأخير</th><th className="p-3">ساعات أساسية</th><th className="p-3">إضافي</th><th className="p-3">ورديات إنتاج</th><th className="p-3">إنتاج دون حضور</th></tr></thead>
+              <tbody className="divide-y">{periodEmployeeAttendance.map(row=><tr key={row.employeeId} className={row.productionWithoutAttendanceShifts>0?'bg-amber-50/60 dark:bg-amber-950/20':''}>
+                <td className="p-3 font-semibold">{row.fullName}<div className="text-[10px] text-slate-500">{row.roleType==='weaver'?'نساج':row.roleType==='assistant'?'مساعد':row.roleType}</div></td>
+                <td className="p-3">{row.attendanceDays}</td><td className="p-3">{row.presentCount+row.lateCount}</td><td className="p-3">{row.absentCount}</td><td className="p-3">{row.lateCount}</td><td className="p-3">{row.regularHours}</td><td className="p-3">{row.overtimeHours}</td><td className="p-3">{row.productionShifts}</td><td className="p-3 font-semibold">{row.productionWithoutAttendanceShifts}</td>
+              </tr>)}{periodEmployeeAttendance.length===0&&<tr><td colSpan={9} className="p-5 text-center text-slate-500">لا توجد بيانات حضور أو إنتاج للموظفين في الفترة المحددة.</td></tr>}</tbody>
+            </table></div>
+          </section>
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"><div className="px-5 py-3 border-b"><h3 className="text-sm font-semibold">حالة العمالة النشطة والتاريخية</h3><p className="text-[11px] text-slate-500 mt-1">الموظفون غير النشطين يظلون محفوظين لأغراض التاريخ والتقارير.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[560px] text-right text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">الفئة</th><th className="p-3">نشط</th><th className="p-3">غير نشط</th></tr></thead><tbody className="divide-y">{(data?.employeeStatusSummary||[]).map(row=><tr key={row.roleType}><td className="p-3 font-semibold">{row.roleType==='weaver'?'نساج':row.roleType==='assistant'?'مساعد':row.roleType==='cutter'?'عامل قص':row.roleType==='supervisor'?'مشرف':row.roleType==='technician'?'فني':row.roleType}</td><td className="p-3">{row.activeCount}</td><td className="p-3">{row.inactiveCount}</td></tr>)}</tbody></table></div></section>
         </div>
       )}
