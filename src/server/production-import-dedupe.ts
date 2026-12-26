@@ -73,3 +73,13 @@ export function fingerprintProductionImportRow(
     canonicalNameList(assistants),
   ]);
 }
+
+/** Consume one previously imported occurrence of a row fingerprint.
+ * Counts preserve legitimate identical rows while making re-uploads idempotent.
+ */
+export function consumeMatchingFingerprint(counts: Map<string, number>, fingerprint: string): boolean {
+  const count = counts.get(fingerprint) ?? 0;
+  if (count <= 0) return false;
+  counts.set(fingerprint, count - 1);
+  return true;
+}
