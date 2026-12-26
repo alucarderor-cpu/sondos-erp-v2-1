@@ -1217,7 +1217,7 @@ apiRouter.patch('/machines/:id', requireAuth, requirePermission('machines.manage
 
     const { status, nameAr, model, maxWidthCm, speed, speedUnit, reedSpec, pickRatio, targetBuntPerHour, gearSpec, colorNames, notes } = req.body;
     const parsedSpeed = speed === undefined ? existing[0].speed : (speed === null || speed === '' ? null : Number(speed));
-    const parsedWidth = maxWidthCm === undefined ? existing[0].maxWidthCm : Number(maxWidthCm);
+    const parsedWidth = maxWidthCm === undefined ? existing[0].maxWidthCm : (maxWidthCm === null || maxWidthCm === '' ? null : Number(maxWidthCm));
     if (parsedSpeed !== null && (!Number.isFinite(parsedSpeed) || parsedSpeed < 0)) {
       return res.status(400).json({ error: 'سرعة الماكينة يجب أن تكون رقمًا موجبًا أو صفرًا' });
     }
@@ -1293,14 +1293,19 @@ apiRouter.patch('/shifts/:id', requireAuth, requirePermission('shifts.manage'), 
     if (!existing[0]) return res.status(404).json({ error: 'الوردية غير موجودة' });
 
     const { code, nameAr, durationHours, targetBunt, startTime, endTime, isActive } = req.body;
+    const parsedDurationHours = durationHours === undefined ? Number(existing[0].durationHours) : Number(durationHours);
+    const parsedTargetBunt = targetBunt === undefined ? Number(existing[0].targetBunt) : Number(targetBunt);
+    if (!Number.isFinite(parsedDurationHours) || parsedDurationHours <= 0 || !Number.isFinite(parsedTargetBunt) || parsedTargetBunt < 0) {
+      return res.status(400).json({ error: 'مدة الوردية والمستهدف غير صالحين' });
+    }
     const updated = await db
       .update(shifts)
       .set({
         code: code !== undefined ? String(code).trim() : existing[0].code,
         nameAr: nameAr !== undefined ? String(nameAr).trim() : existing[0].nameAr,
         isActive: isActive !== undefined ? Boolean(isActive) : existing[0].isActive,
-        durationHours: durationHours !== undefined ? Number(durationHours) : existing[0].durationHours,
-        targetBunt: targetBunt !== undefined ? Number(targetBunt) : existing[0].targetBunt,
+        durationHours: parsedDurationHours,
+        targetBunt: parsedTargetBunt,
         startTime: startTime || existing[0].startTime,
         endTime: endTime || existing[0].endTime,
       })
