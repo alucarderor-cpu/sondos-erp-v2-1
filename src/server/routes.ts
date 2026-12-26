@@ -50,6 +50,7 @@ import type { RoleCode } from '../shared/rbac.ts';
 import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, sumUniqueStoryScheduleLengths, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
+import { fingerprintProductionImportRow, parseProductionImportPayload } from './production-import-dedupe.ts';
 
 export const apiRouter = Router();
 async function deleteStoryStorageObject(storagePath: string): Promise<void> {
@@ -4762,31 +4763,14 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         .map((row) => Number(row.sourceImportRowId)));
       const existingCounts = new Map<string, { imported: number; manual: number }>();
       const importedFingerprints = new Map<string, Map<string, number>>();
-      const parseSourcePayload = (value: unknown): Record<string, unknown> => {
-        let parsed = value;
-        if (typeof parsed === 'string') {
-          try { parsed = JSON.parse(parsed); } catch { return {}; }
-        }
-        if (parsed && typeof parsed === 'object' && 'rawPayload' in parsed && typeof (parsed as Record<string, unknown>).rawPayload === 'string') {
-          try { parsed = JSON.parse((parsed as Record<string, unknown>).rawPayload as string); } catch { return {}; }
-        }
-        return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
-      };
-      const canonicalNameList = (value: unknown) => String(value ?? '')
-        .split(/[،,;+\n]+/)
-        .map((name) => normalizeEmployeeAliasName(name))
-        .filter(Boolean)
-        .sort()
-        .join('|');
-      const fingerprint = (date: string, machineId: number, shiftId: number, quantity: number, weavers: unknown, assistants: unknown) =>
-        JSON.stringify([date, machineId, shiftId, quantity, canonicalNameList(weavers), canonicalNameList(assistants)]);
+
       for (const existing of existingProductionRows) {
         const key = existing.productionDate + '|' + existing.machineId + '|' + existing.shiftId;
         const count = existingCounts.get(key) ?? { imported: 0, manual: 0 };
         if (existing.sourceImportRowId !== null) {
           count.imported += 1;
-          const payload = parseSourcePayload(existing.sourceImportPayload);
-          const existingFingerprint = fingerprint(
+          const payload = parseProductionImportPayload(existing.sourceImportPayload);
+          const existingFingerprint = fingerprintProductionImportRow(
             existing.productionDate,
             existing.machineId,
             existing.shiftId,
@@ -4821,7 +4805,7 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
 
         const naturalKey = row.rawDate + '|' + machine.id + '|' + shift.id;
         const existing = existingCounts.get(naturalKey) ?? { imported: 0, manual: 0 };
-        const rowFingerprint = fingerprint(
+        const rowFingerprint = fingerprintProductionImportRow(
           row.rawDate,
           machine.id,
           shift.id,
