@@ -84,6 +84,29 @@ export function MachinesShiftsView() {
   useEffect(() => {
     load();
   }, []);
+
+  const loadAttendancePage = async () => {
+    try {
+      setAttendanceLoading(true);
+      const params = new URLSearchParams({ page: String(attendancePage), pageSize: String(attendancePageSize) });
+      if (attendanceFrom) params.set('from', attendanceFrom);
+      if (attendanceTo) params.set('to', attendanceTo);
+      if (attendanceEmployeeId) params.set('employeeId', attendanceEmployeeId);
+      const result = await apiFetch<{ records: EmployeesPayload['attendance']; total: number }>(`/api/attendance?${params.toString()}`);
+      setAttendanceTotal(result.total);
+      setData((current) => current ? { ...current, attendance: result.records } : current);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحميل سجلات الحضور');
+    } finally {
+      setAttendanceLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (subTab === 'attendance' && data) loadAttendancePage();
+  }, [subTab, data?.employees.length, attendanceFrom, attendanceTo, attendanceEmployeeId, attendancePage]);
+
+
   const loadMaintenance = async () => {
     try {
       setMaintenanceLoading(true);
@@ -524,6 +547,14 @@ export function EmployeesAttendanceView() {
   const [holidayDrafts, setHolidayDrafts] = useState<Record<number, { holidayDate: string; nameAr: string; substituteDate: string; notes: string; isActive: boolean }>>({});
   const [editingAttendanceId, setEditingAttendanceId] = useState<number | null>(null);
   const [attendanceDraft, setAttendanceDraft] = useState<{ status: string; clockInTime: string; clockOutTime: string; regularHours: number; overtimeHours: number; downtimeMinutes: number; notes: string; correctionReason: string } | null>(null);
+  const [attendanceFrom, setAttendanceFrom] = useState('');
+  const [attendanceTo, setAttendanceTo] = useState('');
+  const [attendanceEmployeeId, setAttendanceEmployeeId] = useState('');
+  const [attendancePage, setAttendancePage] = useState(1);
+  const [attendanceTotal, setAttendanceTotal] = useState(0);
+  const [attendancePageSize] = useState(100);
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
+
 
   const load = async () => {
     try {
@@ -635,6 +666,7 @@ export function EmployeesAttendanceView() {
       setAttNotes('');
       setAttOvertime(0);
       await load();
+      if (subTab === 'attendance') await loadAttendancePage();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تسجيل الحضور');
     }
@@ -664,6 +696,7 @@ export function EmployeesAttendanceView() {
       setEditingAttendanceId(null);
       setAttendanceDraft(null);
       await load();
+      await loadAttendancePage();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر حفظ تصحيح الحضور');
     }
@@ -718,7 +751,7 @@ export function EmployeesAttendanceView() {
             subTab === 'attendance' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-600 dark:text-slate-400'
           }`}
         >
-          الحضور والإضافي والتنقل ({data.attendance.length})
+          الحضور والإضافي والتنقل ({attendanceTotal.toLocaleString('en-US')})
         </button>
       </div>
 
@@ -777,6 +810,25 @@ export function EmployeesAttendanceView() {
             placeholder="بحث بالاسم أو الكود..."
             className="w-full max-w-sm px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg"
           />
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+            <label className="flex flex-col gap-1">من تاريخ
+              <input type="date" value={attendanceFrom} onChange={e=>{setAttendancePage(1);setAttendanceFrom(e.target.value);}} className="p-2 rounded border bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"/>
+            </label>
+            <label className="flex flex-col gap-1">إلى تاريخ
+              <input type="date" value={attendanceTo} onChange={e=>{setAttendancePage(1);setAttendanceTo(e.target.value);}} className="p-2 rounded border bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"/>
+            </label>
+            <label className="flex flex-col gap-1">الموظف
+              <select value={attendanceEmployeeId} onChange={e=>{setAttendancePage(1);setAttendanceEmployeeId(e.target.value);}} className="p-2 rounded border bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700">
+                <option value="">كل الموظفين</option>
+                {data.employees.map(e=><option key={e.id} value={e.id}>{e.fullName}</option>)}
+              </select>
+            </label>
+            <div className="flex items-end gap-2"><button type="button" onClick={()=>{setAttendanceFrom('');setAttendanceTo('');setAttendanceEmployeeId('');setAttendancePage(1);}} className="px-3 py-2 rounded border border-slate-300 dark:border-slate-700">مسح الفلاتر</button><span className="text-slate-500 pb-2">{attendanceTotal.toLocaleString('en-US')} سجل</span></div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-slate-500">{attendanceLoading ? 'جارٍ تحميل السجلات...' : `عرض ${data.attendance.length ? ((attendancePage-1)*attendancePageSize+1).toLocaleString('en-US') : 0}–${Math.min(attendancePage*attendancePageSize,attendanceTotal).toLocaleString('en-US')} من ${attendanceTotal.toLocaleString('en-US')}`}</span>
+            <div className="flex items-center gap-2"><button type="button" disabled={attendancePage<=1 || attendanceLoading} onClick={()=>setAttendancePage(p=>Math.max(1,p-1))} className="px-3 py-1.5 rounded border disabled:opacity-40">السابق</button><span>صفحة {attendancePage.toLocaleString('en-US')} / {Math.max(1,Math.ceil(attendanceTotal/attendancePageSize)).toLocaleString('en-US')}</span><button type="button" disabled={attendancePage>=Math.ceil(attendanceTotal/attendancePageSize) || attendanceLoading} onClick={()=>setAttendancePage(p=>p+1)} className="px-3 py-1.5 rounded border disabled:opacity-40">التالي</button></div>
+          </div>
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
             <table className="w-full text-right border-collapse">
               <thead>
@@ -807,6 +859,7 @@ export function EmployeesAttendanceView() {
                     </>}
                   </tr>
                 ))}
+                {!attendanceLoading && data.attendance.length===0 && <tr><td colSpan={10} className="p-6 text-center text-slate-500">لا توجد سجلات حضور مطابقة للفلاتر.</td></tr>}
               </tbody>
             </table>
           </div>
