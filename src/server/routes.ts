@@ -4719,6 +4719,8 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
           machineId: productionEntries.machineId,
           shiftId: productionEntries.shiftId,
           sourceImportRowId: productionEntries.sourceImportRowId,
+          sourceImportPayload: productionEntries.sourceImportPayload,
+          quantityProduced: productionEntries.quantityProduced,
           status: productionEntries.status,
         }).from(productionEntries).where(sql`${productionEntries.status} <> 'reversed'`),
       ]);
@@ -4759,17 +4761,54 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         .filter((row) => row.sourceImportRowId !== null)
         .map((row) => Number(row.sourceImportRowId)));
       const existingCounts = new Map<string, { imported: number; manual: number }>();
+      const importedFingerprints = new Map<string, Map<string, number>>();
+      const machineById = new Map(allMachines.map((machine) => [machine.id, machine]));
+      const parseSourcePayload = (value: unknown): Record<string, unknown> => {
+        let parsed = value;
+        if (typeof parsed === 'string') {
+          try { parsed = JSON.parse(parsed); } catch { return {}; }
+        }
+        if (parsed && typeof parsed === 'object' && 'rawPayload' in parsed && typeof (parsed as Record<string, unknown>).rawPayload === 'string') {
+          try { parsed = JSON.parse((parsed as Record<string, unknown>).rawPayload as string); } catch { return {}; }
+        }
+        return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
+      };
+      const canonicalNameList = (value: unknown) => String(value ?? '')
+        .split(/[،,;+\\n]+/)
+        .map((name) => normalizeEmployeeAliasName(name))
+        .filter(Boolean)
+        .sort()
+        .join('|');
+      const fingerprint = (date: string, machineId: number, shiftId: number, quantity: number, weavers: unknown, assistants: unknown) =>
+        JSON.stringify([date, machineId, shiftId, quantity, canonicalNameList(weavers), canonicalNameList(assistants)]);
       for (const existing of existingProductionRows) {
         const key = existing.productionDate + '|' + existing.machineId + '|' + existing.shiftId;
         const count = existingCounts.get(key) ?? { imported: 0, manual: 0 };
-        if (existing.sourceImportRowId !== null) count.imported += 1;
-        else count.manual += 1;
+        if (existing.sourceImportRowId !== null) {
+          count.imported += 1;
+          const payload = parseSourcePayload(existing.sourceImportPayload);
+          const machine = machineById.get(existing.machineId);
+          const shift = allShifts.find((candidate) => candidate.id === existing.shiftId);
+          const existingFingerprint = fingerprint(
+            existing.productionDate,
+            existing.machineId,
+            existing.shiftId,
+            Number(payload.quantity ?? existing.quantityProduced),
+            payload.weaverNames,
+            payload.assistantNames,
+          );
+          const byFingerprint = importedFingerprints.get(key) ?? new Map<string, number>();
+          byFingerprint.set(existingFingerprint, (byFingerprint.get(existingFingerprint) ?? 0) + 1);
+          importedFingerprints.set(key, byFingerprint);
+        } else {
+          count.manual += 1;
+        }
         existingCounts.set(key, count);
       }
 
       const pending: Array<{ row: typeof rows[number]; machine: typeof allMachines[number]; shift: typeof allShifts[number]; weaverIds: number[]; assistantIds: number[] }> = [];
       const errors: string[] = [];
-      const occurrenceCounts = new Map<string, number>();
+      const manualOccurrenceCounts = new Map<string, number>();
       let alreadyImported = 0;
       for (const row of rows) {
         const machine = machineMap.get(row.machineNumber);
@@ -4784,23 +4823,34 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         }
 
         const naturalKey = row.rawDate + '|' + machine.id + '|' + shift.id;
-        const occurrence = (occurrenceCounts.get(naturalKey) ?? 0) + 1;
-        occurrenceCounts.set(naturalKey, occurrence);
         const existing = existingCounts.get(naturalKey) ?? { imported: 0, manual: 0 };
+        const rowFingerprint = fingerprint(
+          row.rawDate,
+          machine.id,
+          shift.id,
+          quantity,
+          row.weaverNames,
+          row.assistantNames,
+        );
 
-        // Idempotency: match each occurrence in the uploaded workbook to the
-        // corresponding already-imported occurrence before attempting employee validation.
-        if (importedIds.has(row.id) || occurrence <= existing.imported) {
+        // Re-upload idempotency uses the row's actual contents, not just the
+        // date/machine/shift key. A corrected quantity or participant list must
+        // not be silently mistaken for an already-imported row.
+        const matchingFingerprints = importedFingerprints.get(naturalKey);
+        const matchingCount = matchingFingerprints?.get(rowFingerprint) ?? 0;
+        if (importedIds.has(row.id) || matchingCount > 0) {
+          if (matchingCount > 0) matchingFingerprints!.set(rowFingerprint, matchingCount - 1);
           if (row.reviewStatus === 'accepted') alreadyImported += 1;
           continue;
         }
-        if (occurrence <= existing.imported + existing.manual) {
-          if (row.reviewStatus === 'accepted') {
-            errors.push('صف ' + row.rowIndex + ': يوجد سجل إنتاج يدوي لنفس التاريخ والماكينة والوردية؛ راجعه قبل ترحيل نسخة الملف');
-          }
+        if (row.reviewStatus !== 'accepted') continue;
+
+        const manualOccurrence = (manualOccurrenceCounts.get(naturalKey) ?? 0) + 1;
+        manualOccurrenceCounts.set(naturalKey, manualOccurrence);
+        if (manualOccurrence <= existing.manual) {
+          errors.push('صف ' + row.rowIndex + ': يوجد سجل إنتاج يدوي لنفس التاريخ والماكينة والوردية؛ راجعه قبل ترحيل نسخة الملف');
           continue;
         }
-        if (row.reviewStatus !== 'accepted') continue;
 
         const splitNames = (value: string | null) => Array.from(new Set(
           (value || '').split(/[،,;+\n]+/).map((name) => name.trim()).filter((name) => !isPlaceholderEmployeeName(name))
@@ -4853,8 +4903,8 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         if (participants.length) await tx.insert(productionParticipants).values(participants);
         insertedCount += 1;
       }
-      const hasPendingReview = rows.some((row) => row.reviewStatus === 'pending_review');
-      await tx.update(importBatches).set({ status: hasPendingReview ? 'preview' : 'reconciled' }).where(eq(importBatches.id, batchId));
+      const hasUnresolvedReview = rows.some((row) => row.reviewStatus === 'pending_review' || row.reviewStatus === 'flagged');
+      await tx.update(importBatches).set({ status: hasUnresolvedReview ? 'preview' : 'reconciled' }).where(eq(importBatches.id, batchId));
       return {
         insertedCount,
         alreadyImported,
