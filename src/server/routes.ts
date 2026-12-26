@@ -50,7 +50,7 @@ import type { RoleCode } from '../shared/rbac.ts';
 import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, sumUniqueStoryScheduleLengths, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
-import { fingerprintProductionImportRow, parseProductionImportPayload } from './production-import-dedupe.ts';
+import { fingerprintProductionImportRow, parseProductionImportPayload, splitProductionImportNames } from './production-import-dedupe.ts';
 
 export const apiRouter = Router();
 async function deleteStoryStorageObject(storagePath: string): Promise<void> {
@@ -4834,7 +4834,7 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         }
 
         const splitNames = (value: string | null) => Array.from(new Set(
-          (value || '').split(/[،,;+\n]+/).map((name) => name.trim()).filter((name) => !isPlaceholderEmployeeName(name))
+          splitProductionImportNames(value).filter((name) => !isPlaceholderEmployeeName(name))
         ));
         const weaverNames = splitNames(row.weaverNames);
         const assistantNames = splitNames(row.assistantNames);
