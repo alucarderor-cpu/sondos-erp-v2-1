@@ -4409,6 +4409,10 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         remainingSquareMeters: Number((targetSquareMeters - actualSquareMeters).toFixed(2)),
         completionPercent: targetSquareMeters > 0 ? Number((actualSquareMeters / targetSquareMeters * 100).toFixed(1)) : 0,
         storyLinked: linkedStoryRows.length > 0,
+        cutRowsNeedReview: [...directStoryRows, ...orderStoriesForDesign].filter((story) => {
+          const owners = storyItemOwners.get(Number(story.id));
+          return owners !== undefined && owners.size > 1 && owners.has(item.id);
+        }).length,
         cutRows: storyMetricsRows,
         productionEntries: productionRows.map((entry) => ({ id: entry.id, entryNumber: entry.entryNumber, productionDate: entry.productionDate, machineNumber: machineNumberById.get(entry.machineId) ?? String(entry.machineId), shiftName: shiftNameById.get(entry.shiftId) ?? '', quantityProduced: Number(entry.quantityProduced || 0), storyFileName: entry.storyFileName || '', status: entry.status })),
       };
