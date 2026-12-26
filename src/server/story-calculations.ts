@@ -225,20 +225,25 @@ export function normalizeStoryDesignCode(value: string): string {
 }
 
 /**
- * Stable merge identity for cutting rows. Linked rows merge only within the same
- * order; unlinked rows stay isolated to their uploaded workbook.
+ * Linked rows merge within one order. Unlinked rows from the same explicitly
+ * selected multi-file upload batch may merge together; unrelated uploads remain
+ * isolated so identical codes from different jobs are never silently combined.
  */
 export function getStoryCutGroupKey(input: {
   orderId: number | null;
   storagePath: string;
   fileName: string;
+  batchId?: string | null;
   designCode: string;
   colorCode: string;
   sizeCode: string;
 }): string {
-  const scope = input.orderId == null
-    ? ['unlinked', String(input.storagePath || input.fileName || '').trim()]
-    : ['order', String(input.orderId)];
+  const batchId = String(input.batchId || '').trim();
+  const scope = input.orderId != null
+    ? ['order', String(input.orderId)]
+    : batchId
+      ? ['batch', batchId]
+      : ['unlinked-file', String(input.storagePath || input.fileName || '').trim()];
   const size = resolveStorySize(input.sizeCode)?.code || normalizeStorySizeCode(input.sizeCode);
   return JSON.stringify([
     ...scope,
