@@ -1029,7 +1029,7 @@ export function CuttingView() {
 
       {storySummaries.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold">ملخص كل قصة</h2>
+          <div><h2 className="text-sm font-semibold">ملخص كل ملف مرفوع</h2><p className="text-[11px] text-slate-500">هذا الجزء يعرض الملفات منفصلة لإتاحة حذف كل ملف وحده؛ التجميع الفعلي حسب التصميم واللون والمقاس موجود في الجدول التالي.</p></div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {storySummaries.map(story => <div key={story.key} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
               <div className="flex items-start justify-between gap-2">
