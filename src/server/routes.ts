@@ -4335,6 +4335,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
         productionRowsById.set(entry.id, entry);
       }
       const productionRows = Array.from(productionRowsById.values());
+      const displayedScheduleKeys = new Set<string>();
       const storyMetricsRows = linkedStoryRows.map((story) => {
         const payload = (story.rawPayload || {}) as Record<string, any>;
         const storedSquareMeters = Number(payload?.calculation?.squareMeters);
@@ -4349,9 +4350,13 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
           : fallbackSquareMeters;
         const scheduleKey = JSON.stringify([String(story.storagePath || story.fileName || '').trim(), String(story.sheetName || '').trim()]);
         const scheduleOwners = storyScheduleOwners.get(scheduleKey);
+        const candidateScheduleLength = Number(payload?.scheduleLength || 0);
         const scheduleLength = scheduleOwners?.size === 1 && scheduleOwners.has(item.id)
-          ? Number(payload?.scheduleLength || 0)
+          && !displayedScheduleKeys.has(scheduleKey)
+          && Number.isFinite(candidateScheduleLength) && candidateScheduleLength > 0
+          ? candidateScheduleLength
           : 0;
+        if (scheduleLength > 0) displayedScheduleKeys.add(scheduleKey);
         return {
           id: Number(story.id),
           fileName: String(story.fileName || ''),
