@@ -1,3 +1,5 @@
+// Bun provides this test module at runtime; the app's TypeScript config does not include Bun types.
+// @ts-ignore -- resolved by the Bun test runner
 import { describe, expect, test } from 'bun:test';
 import { fingerprintProductionImportRow, parseProductionImportPayload } from './production-import-dedupe.ts';
 
