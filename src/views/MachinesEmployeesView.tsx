@@ -244,35 +244,6 @@ export function MachinesShiftsView() {
     }
   };
 
-  const beginAttendanceCorrection = (a: EmployeesPayload['attendance'][number]) => {
-    setEditingAttendanceId(a.id);
-    setAttendanceDraft({
-      status: a.status,
-      clockInTime: a.clockInTime || '',
-      clockOutTime: a.clockOutTime || '',
-      regularHours: Number(a.regularHours || 0),
-      overtimeHours: Number(a.overtimeHours || 0),
-      downtimeMinutes: Number(a.downtimeMinutes || 0),
-      notes: a.notes || '',
-      correctionReason: '',
-    });
-  };
-
-  const saveAttendanceCorrection = async (id: number) => {
-    if (!attendanceDraft) return;
-    try {
-      await apiFetch(`/api/attendance/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(attendanceDraft),
-      });
-      setEditingAttendanceId(null);
-      setAttendanceDraft(null);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر حفظ تصحيح الحضور');
-    }
-  };
-
   if (loading) return <LoadingRows cols={5} />;
   if (!data) return <ErrorBanner message={error || 'لا توجد بيانات'} onRetry={load} />;
 
@@ -666,6 +637,35 @@ export function EmployeesAttendanceView() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تسجيل الحضور');
+    }
+  };
+
+  const beginAttendanceCorrection = (a: EmployeesPayload['attendance'][number]) => {
+    setEditingAttendanceId(a.id);
+    setAttendanceDraft({
+      status: a.status,
+      clockInTime: a.clockInTime || '',
+      clockOutTime: a.clockOutTime || '',
+      regularHours: Number(a.regularHours || 0),
+      overtimeHours: Number(a.overtimeHours || 0),
+      downtimeMinutes: Number(a.downtimeMinutes || 0),
+      notes: a.notes || '',
+      correctionReason: '',
+    });
+  };
+
+  const saveAttendanceCorrection = async (id: number) => {
+    if (!attendanceDraft) return;
+    try {
+      await apiFetch(`/api/attendance/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(attendanceDraft),
+      });
+      setEditingAttendanceId(null);
+      setAttendanceDraft(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حفظ تصحيح الحضور');
     }
   };
 
