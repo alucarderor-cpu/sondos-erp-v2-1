@@ -74,39 +74,38 @@ export type ParsedStoryDrawingCode = { drawingCode: string; designCode: string; 
 
 /** Normalize color formatting and aliases against the active factory color list. */
 export function normalizeStoryColorCode(value: string, knownColorCodes: string[] = []): string {
-  const normalized = String(value || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '');
-  const known = new Set(knownColorCodes.map(code => String(code || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '')).filter(Boolean));
-  if (normalized.endsWith('1') && known.has(normalized.slice(0, -1))) return normalized.slice(0, -1);
+  const normalized = String(value || '').normalize('NFKC').toLowerCase().replace(/[\\s_-]+/g, '');
+  const known = [...new Set(knownColorCodes.map(code => String(code || '').normalize('NFKC').toLowerCase().replace(/[\\s_-]+/g, '')).filter(Boolean))].sort((a, b) => b.length - a.length);
+  if (known.includes(normalized)) return normalized;
+  for (const code of known) if (normalized.startsWith(code) && /^\\d+$/.test(normalized.slice(code.length))) return code;
   return normalized === 'br1' ? 'br' : normalized;
 }
 
 function matchKnownColorAtStart(value: string, knownColorCodes: string[]): { code: string; rest: string } | null {
-  const source = String(value || '').normalize('NFKC').toLowerCase();
-  const candidates = [...new Set(knownColorCodes.map(code => String(code || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '')).filter(Boolean))]
-    .flatMap(code => [code, code + '1'])
-    .sort((a, b) => b.length - a.length);
-  for (const candidate of candidates) {
-    if (source.startsWith(candidate) && /^[a-z]/i.test(candidate)) return { code: candidate, rest: source.slice(candidate.length) };
+  const source = String(value || '').normalize('NFKC').toLowerCase().replace(/[\\s_-]+/g, '');
+  const configured = [...new Set(knownColorCodes.map(code => String(code || '').normalize('NFKC').toLowerCase().replace(/[\\s_-]+/g, '')).filter(Boolean))].sort((a, b) => b.length - a.length);
+  for (const code of configured) {
+    if (!/^[a-z]/i.test(code) || !source.startsWith(code)) continue;
+    const rest = source.slice(code.length);
+    const revision = rest.match(/^\\d+(?=[a-z]|$)/i);
+    return { code, rest: revision ? rest.slice(revision[0].length) : rest };
   }
   return null;
 }
 
 function matchKnownColorAtEnd(value: string, knownColorCodes: string[]): { code: string; designCode: string } | null {
-  const source = String(value || '').normalize('NFKC').toLowerCase();
-  const candidates = [...new Set(knownColorCodes.map(code => String(code || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '')).filter(Boolean))]
-    .flatMap(code => [code, code + '1'])
-    .sort((a, b) => b.length - a.length);
-  for (const candidate of candidates) {
-    if (source.endsWith(candidate) && source.length > candidate.length) return { code: candidate, designCode: source.slice(0, -candidate.length) };
+  const source = String(value || '').normalize('NFKC').toLowerCase().replace(/[\\s_-]+/g, '');
+  const configured = [...new Set(knownColorCodes.map(code => String(code || '').normalize('NFKC').toLowerCase().replace(/[\\s_-]+/g, '')).filter(Boolean))].sort((a, b) => b.length - a.length);
+  for (const code of configured) {
+    if (source.endsWith(code) && source.length > code.length) return { code, designCode: source.slice(0, -code.length) };
+    const withoutRevision = source.replace(new RegExp(code + '\\\\d+$'), code);
+    if (withoutRevision !== source && withoutRevision.endsWith(code) && withoutRevision.length > code.length) {
+      return { code, designCode: withoutRevision.slice(0, -code.length) };
+    }
   }
   return null;
 }
 
-/**
- * Parses modern EP values (design + f + color) and legacy values where the color
- * is appended to the design before one or more size tokens. Active color lookup
- * codes separate variable design/color strings without a hardcoded color list.
- */
 export function parseStoryDrawingCode(value: string, knownColorCodes: string[] = []): ParsedStoryDrawingCode {
   const drawingCode = String(value || '').trim();
   const compactDrawingCode = drawingCode.normalize('NFKC').replace(/\s+/g, '');
