@@ -2780,6 +2780,66 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
         status: selectedOrderId ? 'linked' : 'unlinked',
         createdByUid: req.authContext!.uid,
       }))).returning();
+      const [carpetWarehouse] = await tx.select().from(warehouses).where(eq(warehouses.code, 'WH-CARPET'));
+      if (!carpetWarehouse || !carpetWarehouse.isActive) throw new Error('CARPET_WAREHOUSE_MISSING');
+      const [linkedOrder] = selectedOrderId
+        ? await tx.select().from(orders).where(eq(orders.id, selectedOrderId))
+        : [];
+      let receivedCount = 0;
+      for (const story of inserted) {
+        const payload = (story.rawPayload || {}) as any;
+        const size = payload.parsedSize || {};
+        const calculation = payload.calculation || {};
+        const quantity = Number(story.adjustedCount || 0);
+        const squareMeters = Number(calculation.squareMeters);
+        if (!Number.isInteger(quantity) || quantity <= 0) continue;
+        if (!['carpet', 'roll'].includes(String(size.productType || '')) ||
+            !Number.isFinite(Number(size.widthCm)) || Number(size.widthCm) <= 0 ||
+            !Number.isFinite(squareMeters) || squareMeters <= 0) {
+          throw new Error('STORY_INVENTORY_CALCULATION_INCOMPLETE');
+        }
+        const [alreadyReceived] = await tx.select({ id: finishedGoodsTransactions.id })
+          .from(finishedGoodsTransactions)
+          .where(eq(finishedGoodsTransactions.sourceStoryRowId, Number(story.id)))
+          .limit(1);
+        if (alreadyReceived) continue;
+        const linkedDesigns = story.designId && story.orderId
+          ? await tx.select().from(orderDesigns).where(and(eq(orderDesigns.orderId, story.orderId), eq(orderDesigns.designId, Number(story.designId))))
+          : [];
+        const orderItemId = linkedDesigns.length === 1 ? linkedDesigns[0]!.orderItemId : null;
+        const lotNumber = 'FG-STORY-' + String(story.id);
+        const [lot] = await tx.insert(finishedGoodsLots).values({
+          lotNumber,
+          warehouseId: carpetWarehouse.id,
+          orderId: story.orderId,
+          orderItemId,
+          designId: story.designId,
+          customerId: linkedOrder?.customerId ?? null,
+          productType: size.productType,
+          color: story.colorName || story.colorCode || '',
+          widthCm: Number(size.widthCm),
+          lengthCm: size.productType === 'carpet' ? Number(size.lengthCm) : null,
+          rollLengthM: size.productType === 'roll' ? Number(size.rollLengthM) : null,
+          squareMeters,
+          weightKg: 0,
+          sourceStoryFileName: story.fileName,
+          quantity,
+          unit: size.productType === 'roll' ? 'رول' : 'قطعة',
+          notes: 'استلام تلقائي من رفع القصات — ' + story.fileName + ' / الصف ' + story.sourceRow + ' — الوزن غير محسوب',
+          createdByUid: req.authContext!.uid,
+        }).returning();
+        await tx.insert(finishedGoodsTransactions).values({
+          txNumber: 'FGTX-STORY-' + String(story.id),
+          lotId: lot!.id,
+          txType: 'in',
+          quantity,
+          reason: 'استلام تلقائي من رفع ملف القصات ' + story.fileName + ' — الصف ' + story.sourceRow,
+          txDate: new Date().toISOString().slice(0, 10),
+          performedByUid: req.authContext!.uid,
+          sourceStoryRowId: Number(story.id),
+        });
+        receivedCount += 1;
+      }
       if (selectedOrderId) {
         const linkedDesignIds = [...new Set(rowsWithDesigns.map((row) => row.designId).filter((id): id is number => id !== null))];
         const priorLinks = linkedDesignIds.length ? await tx.select({ designId: orderDesigns.designId }).from(orderDesigns).where(and(eq(orderDesigns.orderId, selectedOrderId), inArray(orderDesigns.designId, linkedDesignIds))) : [];
@@ -2798,10 +2858,10 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
         afterData: JSON.stringify({ fileName, machineNumber, operatingGear: gear, drawingGear: gear + ratio, pickRatio: ratio, scheduleName: String(scheduleName || ''), countMultiplier, orderId: selectedOrderId, rows: inserted.length }),
       }).returning({ id: auditLogs.id });
       if (!importLog) throw new Error('STORY_IMPORT_AUDIT_FAILED');
-      return inserted;
+      return { inserted, receivedCount };
     });
-    const inserted = imported;
-    res.status(201).json({ success: true, importedRows: inserted.length, machineNumber, operatingGear: gear, drawingGear: Number((gear + ratio).toFixed(4)), pickRatio: ratio, countMultiplier, storagePath, calculatedRows: rowsWithDesigns.filter((row) => Boolean((row.rawPayload as any)?.calculation?.squareMeters)).length, weightConfigured: resolveStoryWeight(String(machineNumber), String(scheduleName || '')).weightValue != null });
+    const inserted = imported.inserted;
+    res.status(201).json({ success: true, importedRows: inserted.length, receivedToFinishedGoods: imported.receivedCount, machineNumber, operatingGear: gear, drawingGear: Number((gear + ratio).toFixed(4)), pickRatio: ratio, countMultiplier, storagePath, calculatedRows: rowsWithDesigns.filter((row) => Boolean((row.rawPayload as any)?.calculation?.squareMeters)).length, weightConfigured: resolveStoryWeight(String(machineNumber), String(scheduleName || '')).weightValue != null });
   } catch (error) {
     console.error('Import story workbook failed:', error);
     const message = error instanceof Error ? error.message : '';
