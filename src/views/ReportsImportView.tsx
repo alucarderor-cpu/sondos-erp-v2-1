@@ -5,11 +5,12 @@ import { downloadDataImage, downloadWorkbook, printWorkbookReport } from '../lib
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { ErrorBanner, LoadingRows, PageHeader, StatusLabel } from '../components/UiPrimitives.tsx';
+import { normalizeStoryColorCode, normalizeStoryDesignCode } from '../server/story-calculations.ts';
 
 interface ReportsPayload {
   byMachine: Array<{ machineNumber: string; status: string; entriesCount: number; totalQuantity: number; targetQuantity: number; efficiency: number; totalSquareMeters: number; operatingHours: number; downtimeMinutes: number }>;
   byShift: Array<{ shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; targetQuantity: number; efficiency: number; totalSquareMeters: number; totalBunt: number; avgBuntPerShift: number }>;
-  orderItemPerformance: Array<{ orderId: number; orderNumber: string; orderDate: string; customerId: number; customerName: string; itemId: number; productName: string; carpetType: string; size: string; colors: string; designCode: string; designName: string; drawingGear: string; orderedQuantity: number; targetSquareMeters: number; actualBunt: number; actualSquareMeters: number; remainingSquareMeters: number; completionPercent: number; storyLinked: boolean; cutRowsNeedReview: number; cutRows: Array<{ id: number; fileName: string; sheetName: string; designCode: string; colorCode: string; drawingCode: string; adjustedCount: number; areaCalculated: boolean; squareMeters: number; scheduleLength: number }>; productionEntries: Array<{ id: number; entryNumber: string; productionDate: string; machineNumber: string; shiftName: string; quantityProduced: number; storyFileName: string; status: string }> }>;
+  orderItemPerformance: Array<{ orderId: number; orderNumber: string; orderDate: string; customerId: number; customerName: string; itemId: number; productName: string; carpetType: string; size: string; colors: string; designCode: string; designName: string; drawingGear: string; orderedQuantity: number; targetSquareMeters: number; actualBunt: number; actualSquareMeters: number; remainingSquareMeters: number; completionPercent: number; storyLinked: boolean; cutRowsNeedReview: number; cutRows: Array<{ id: number; fileName: string; sheetName: string; designCode: string; colorCode: string; drawingCode: string; sizeCode: string; scheduleKey: string; linearMeters: number | null; adjustedCount: number; areaCalculated: boolean; squareMeters: number; scheduleLength: number }>; productionEntries: Array<{ id: number; entryNumber: string; productionDate: string; machineNumber: string; shiftName: string; quantityProduced: number; storyFileName: string; status: string }> }>;
   unlinkedProductionEntries: Array<{ id: number; entryNumber: string; productionDate: string; machineNumber: string; shiftName: string; quantityProduced: number; storyFileName: string; orderId: number | null; orderNumber: string; orderItemId: number | null; status: string; reason: string }>;
   workerPerformance: Array<{
     employeeId: number;
@@ -303,6 +304,51 @@ export function ReportsImportView() {
   const periodShiftSummary = Array.from(periodShifts.reduce((map, row) => { const current = map.get(row.shiftName) || { shiftName: row.shiftName, durationHours: row.durationHours, targetBunt: row.targetBunt, entriesCount: 0, totalQuantity: 0, targetQuantity: 0, totalBunt: 0, totalSquareMeters: 0 }; current.entriesCount += row.entriesCount; current.totalQuantity += row.totalQuantity; current.targetQuantity += row.targetQuantity; current.totalBunt += row.totalBunt; current.totalSquareMeters += row.totalSquareMeters; map.set(row.shiftName, current); return map; }, new Map<string, { shiftName: string; durationHours: number; targetBunt: number; entriesCount: number; totalQuantity: number; targetQuantity: number; totalBunt: number; totalSquareMeters: number }>()).values()).map((row) => ({ ...row, efficiency: row.targetQuantity > 0 ? Number((row.totalBunt / row.targetQuantity * 100).toFixed(1)) : 0 }));
   const periodDowntimeSummary = Array.from(periodDowntime.reduce((map, row) => { const current = map.get(row.reasonName) || { reasonName: row.reasonName, minutes: 0, occurrences: 0 }; current.minutes += row.minutes; current.occurrences += row.occurrences; map.set(row.reasonName, current); return map; }, new Map<string, { reasonName: string; minutes: number; occurrences: number }>()).values());
   const filteredOrderItemPerformance = (data?.orderItemPerformance || []).filter((row) => inPeriod(row.orderDate) && (orderCustomerFilter === 'all' || String(row.customerId) === orderCustomerFilter));
+  const groupedCutRowsForItem = (rows: typeof filteredOrderItemPerformance[number]['cutRows']) => {
+    type CutGroup = { key: string; designCode: string; colorCode: string; sizeCode: string; adjustedCount: number; squareMeters: number; linearMeters: number; areaCalculated: boolean; scheduleLength: number; scheduleNeedsReview: boolean; sourceRows: number; fileNames: Set<string> };
+    const groups = new Map<string, CutGroup>();
+    const worksheetGroups = new Map<string, Set<string>>();
+    const identityOf = (cut: typeof rows[number]) => {
+      const designCode = normalizeStoryDesignCode(cut.designCode || cut.drawingCode);
+      const colorCode = normalizeStoryColorCode(cut.colorCode);
+      const sizeCode = String(cut.sizeCode || '').trim().toLowerCase().replace(/[×*]/g, 'x').replace(/\s+/g, '');
+      return { designCode, colorCode, sizeCode, key: JSON.stringify([designCode, colorCode, sizeCode]) };
+    };
+    for (const cut of rows) {
+      const identity = identityOf(cut);
+      const group = groups.get(identity.key) || { key: identity.key, designCode: cut.designCode || cut.drawingCode, colorCode: identity.colorCode, sizeCode: identity.sizeCode, adjustedCount: 0, squareMeters: 0, linearMeters: 0, areaCalculated: true, scheduleLength: 0, scheduleNeedsReview: false, sourceRows: 0, fileNames: new Set<string>() };
+      group.adjustedCount += Number(cut.adjustedCount || 0);
+      group.squareMeters += Number(cut.squareMeters || 0);
+      group.linearMeters += Number(cut.linearMeters || 0);
+      group.areaCalculated = group.areaCalculated && cut.areaCalculated;
+      group.sourceRows += 1;
+      group.fileNames.add(cut.fileName);
+      groups.set(identity.key, group);
+      const worksheetKey = cut.scheduleKey || JSON.stringify([cut.fileName, cut.sheetName]);
+      const owners = worksheetGroups.get(worksheetKey) || new Set<string>();
+      owners.add(identity.key);
+      worksheetGroups.set(worksheetKey, owners);
+    }
+    const scheduleByGroup = new Map<string, Map<string, number>>();
+    const scheduleByWorksheet = new Map<string, number>();
+    for (const cut of rows) {
+      const identity = identityOf(cut);
+      const worksheetKey = cut.scheduleKey || JSON.stringify([cut.fileName, cut.sheetName]);
+      if (Number(cut.scheduleLength) > 0 && !scheduleByWorksheet.has(worksheetKey)) scheduleByWorksheet.set(worksheetKey, Number(cut.scheduleLength));
+      if (Number(cut.scheduleLength) > 0) {
+        const values = scheduleByGroup.get(identity.key) || new Map<string, number>();
+        values.set(worksheetKey, Number(cut.scheduleLength));
+        scheduleByGroup.set(identity.key, values);
+      }
+    }
+    for (const [key, group] of groups) {
+      for (const [worksheetKey, owners] of worksheetGroups) {
+        if (owners.has(key) && owners.size > 1 && (scheduleByWorksheet.get(worksheetKey) || 0) > 0) group.scheduleNeedsReview = true;
+      }
+      if (!group.scheduleNeedsReview) group.scheduleLength = Array.from(scheduleByGroup.get(key)?.values() || []).reduce((sum, value) => sum + value, 0);
+    }
+    return Array.from(groups.values()).sort((a, b) => a.designCode.localeCompare(b.designCode) || a.colorCode.localeCompare(b.colorCode) || a.sizeCode.localeCompare(b.sizeCode));
+  };
   const unlinkedProductionInPeriod = (data?.unlinkedProductionEntries || []).filter((row) => inPeriod(row.productionDate));
   const unlinkedProductionQuantity = unlinkedProductionInPeriod.reduce((sum, row) => sum + row.quantityProduced, 0);
   const machineDesignPerformance = (() => {
