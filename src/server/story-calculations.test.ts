@@ -194,6 +194,10 @@ describe("story calculation lookup tables", () => {
     });
     expect(normalizeStoryColorCode("kh1", colors)).toBe("kh");
     expect(normalizeStoryColorCode("ggr1", colors)).toBe("ggr");
+    expect(normalizeStoryColorCode("ggr03", colors)).toBe("ggr");
+    expect(normalizeStoryColorCode("GGR 03", colors)).toBe("ggr");
+    expect(normalizeStoryColorCode("ggr03", [...colors, "ggr03"])).toBe("ggr03");
+    expect(parseStoryDrawingCode("as366fggr03l02_148_12x25", colors)).toMatchObject({ designCode: "as366", colorCode: "ggr", sizeCode: "12x25", isValid: true });
   });
 
   test("parses modern EP codes and roll dimensions", () => {
