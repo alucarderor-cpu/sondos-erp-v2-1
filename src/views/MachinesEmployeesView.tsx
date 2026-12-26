@@ -478,6 +478,9 @@ interface EmployeesPayload {
     machineId: number | null;
     transferredFromMachineId: number | null;
     status: string;
+    sourceType: string;
+    clockInTime: string;
+    clockOutTime: string;
     regularHours: number;
     overtimeHours: number;
     downtimeMinutes: number;
@@ -906,7 +909,9 @@ export function EmployeesAttendanceView() {
                   <th className="py-2.5 px-4">الموظف</th>
                   <th className="py-2.5 px-4">الوردية</th>
                   <th className="py-2.5 px-4">الماكينة والتنقل</th>
+                  <th className="py-2.5 px-4">الحضور والانصراف</th>
                   <th className="py-2.5 px-4">أساسي / إضافي</th>
+                  <th className="py-2.5 px-4">المصدر</th>
                   <th className="py-2.5 px-4">ملاحظات</th>
                 </tr>
               </thead>
@@ -922,8 +927,12 @@ export function EmployeesAttendanceView() {
                         : a.machineId ? `ماكينة ${machineMap.get(a.machineId)}` : '—'}
                     </td>
                     <td className="py-2.5 px-4 font-mono tabular-nums">
+                      {a.clockInTime || '—'} → {a.clockOutTime || '—'}
+                    </td>
+                    <td className="py-2.5 px-4 font-mono tabular-nums">
                       {a.regularHours}س + <span className="text-teal-700 dark:text-teal-400">{a.overtimeHours}س إضافي</span>
                     </td>
+                    <td className="py-2.5 px-4">{a.sourceType === 'production' ? 'من الإنتاج' : 'يدوي'}</td>
                     <td className="py-2.5 px-4 text-slate-500">{a.notes || '—'}</td>
                   </tr>
                 ))}
