@@ -912,6 +912,7 @@ export function EmployeesAttendanceView() {
                   <th className="py-2.5 px-4">الحضور والانصراف</th>
                   <th className="py-2.5 px-4">أساسي / إضافي</th>
                   <th className="py-2.5 px-4">المصدر</th>
+                  <th className="py-2.5 px-4">الحالة</th>
                   <th className="py-2.5 px-4">ملاحظات</th>
                 </tr>
               </thead>
@@ -933,6 +934,7 @@ export function EmployeesAttendanceView() {
                       {a.regularHours}س + <span className="text-teal-700 dark:text-teal-400">{a.overtimeHours}س إضافي</span>
                     </td>
                     <td className="py-2.5 px-4">{a.sourceType === 'production' ? 'من الإنتاج' : 'يدوي'}</td>
+                    <td className="py-2.5 px-4">{a.status === 'off' ? 'ملغي تلقائيًا' : a.status === 'present' ? 'حاضر' : a.status === 'absent' ? 'غائب' : a.status === 'late' ? 'متأخر' : a.status === 'leave' ? 'إجازة' : a.status}</td>
                     <td className="py-2.5 px-4 text-slate-500">{a.notes || '—'}</td>
                   </tr>
                 ))}
