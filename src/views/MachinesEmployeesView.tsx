@@ -85,26 +85,7 @@ export function MachinesShiftsView() {
     load();
   }, []);
 
-  const loadAttendancePage = async () => {
-    try {
-      setAttendanceLoading(true);
-      const params = new URLSearchParams({ page: String(attendancePage), pageSize: String(attendancePageSize) });
-      if (attendanceFrom) params.set('from', attendanceFrom);
-      if (attendanceTo) params.set('to', attendanceTo);
-      if (attendanceEmployeeId) params.set('employeeId', attendanceEmployeeId);
-      const result = await apiFetch<{ records: EmployeesPayload['attendance']; total: number }>(`/api/attendance?${params.toString()}`);
-      setAttendanceTotal(result.total);
-      setData((current) => current ? { ...current, attendance: result.records } : current);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل سجلات الحضور');
-    } finally {
-      setAttendanceLoading(false);
-    }
-  };
 
-  useEffect(() => {
-    if (subTab === 'attendance' && data) loadAttendancePage();
-  }, [subTab, data?.employees.length, attendanceFrom, attendanceTo, attendanceEmployeeId, attendancePage]);
 
 
   const loadMaintenance = async () => {
@@ -576,6 +557,27 @@ export function EmployeesAttendanceView() {
   useEffect(() => {
     load();
   }, []);
+
+  const loadAttendancePage = async () => {
+    try {
+      setAttendanceLoading(true);
+      const params = new URLSearchParams({ page: String(attendancePage), pageSize: String(attendancePageSize) });
+      if (attendanceFrom) params.set('from', attendanceFrom);
+      if (attendanceTo) params.set('to', attendanceTo);
+      if (attendanceEmployeeId) params.set('employeeId', attendanceEmployeeId);
+      const result = await apiFetch<{ records: EmployeesPayload['attendance']; total: number }>(`/api/attendance?${params.toString()}`);
+      setAttendanceTotal(result.total);
+      setData((current) => current ? { ...current, attendance: result.records } : current);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحميل سجلات الحضور');
+    } finally {
+      setAttendanceLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (subTab === 'attendance' && data) loadAttendancePage();
+  }, [subTab, data?.employees.length, attendanceFrom, attendanceTo, attendanceEmployeeId, attendancePage]);
 
   const handleAddEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
