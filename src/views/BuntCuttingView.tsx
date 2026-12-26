@@ -328,6 +328,7 @@ export function CuttingView() {
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [pendingFileIndex, setPendingFileIndex] = useState(0);
   const [pendingBatchId, setPendingBatchId] = useState('');
+  const [isStoryDragOver, setIsStoryDragOver] = useState(false);
   const [sheetName, setSheetName] = useState('');
   const [storyName, setStoryName] = useState('');
   const [scheduleName, setScheduleName] = useState('');
@@ -892,18 +893,30 @@ export function CuttingView() {
             <FileSpreadsheet className="w-5 h-5 text-teal-700" />
             <div><h2 className="text-sm font-semibold">استيراد قصة من Weave Link</h2><p className="text-[11px] text-slate-500">اسم الملف يحدد رقم النول واسم القصة والمسنن التشغيلي، والكمية المعدلة = العدد الأصلي × معامل قابل للتعديل (الافتراضي 2).</p></div>
           </div>
-          <label className="block border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg p-5 text-center cursor-pointer hover:border-teal-600">
+          <label
+            onDragEnter={e => { e.preventDefault(); e.stopPropagation(); setIsStoryDragOver(true); }}
+            onDragOver={e => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setIsStoryDragOver(true); }}
+            onDragLeave={e => { e.preventDefault(); e.stopPropagation(); if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsStoryDragOver(false); }}
+            onDrop={e => {
+              e.preventDefault(); e.stopPropagation(); setIsStoryDragOver(false);
+              const selected = Array.from(e.dataTransfer.files ?? []).filter(item => /\\.(xlsx|xlsm|xls)$/i.test(item.name));
+              if (!selected.length) { setError('اسحب ملفات XLS أو XLSX أو XLSM فقط'); return; }
+              setPendingFiles(selected); setPendingFileIndex(0);
+              setPendingBatchId(selected.length > 1 ? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) : '');
+              setSelectedOrderId(''); void parseStoryFile(selected[0]);
+              if (selected.length > 1) setNotice('تم إسقاط ' + selected.length + ' ملفات. تم تجهيزها كدفعة رفع.');
+            }}
+            className={'block border-2 border-dashed rounded-lg p-5 text-center cursor-pointer transition-colors ' + (isStoryDragOver ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/30' : 'border-slate-300 dark:border-slate-700 hover:border-teal-600')}
+          >
             <Upload className="w-6 h-6 mx-auto mb-2 text-teal-700" />
-            <span className="text-xs font-semibold">{file ? file.name : 'اختار ملفًا أو عدة ملفات XLSX أو XLSM'}</span>
+            <span className="text-xs font-semibold">{file ? file.name : 'اسحب الملفات هنا أو اضغط لاختيار ملف أو عدة ملفات XLSX أو XLSM'}</span>
             <input type="file" multiple accept=".xlsx,.xlsm,.xls" className="hidden" onChange={e => {
               const selected = Array.from(e.target.files ?? []);
               if (selected.length) {
-                setPendingFiles(selected);
-                setPendingFileIndex(0);
+                setPendingFiles(selected); setPendingFileIndex(0);
                 setPendingBatchId(selected.length > 1 ? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) : '');
-                setSelectedOrderId('');
-                void parseStoryFile(selected[0]);
-                if (selected.length > 1) setNotice('تم اختيار ' + selected.length + ' ملفات. سيتم معاينتها واستيرادها بالتتابع، ملفًا بعد ملف.');
+                setSelectedOrderId(''); void parseStoryFile(selected[0]);
+                if (selected.length > 1) setNotice('تم اختيار ' + selected.length + ' ملفات. سيتم تجهيزها كدفعة رفع.');
               }
               e.currentTarget.value = '';
             }} />
@@ -952,7 +965,7 @@ export function CuttingView() {
                 <table className="w-full min-w-[850px] text-right text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800"><tr>{['السطر','كود الرسم','كود اللون','معنى اللون','المقاس','العدد الأصلي','العدد بعد المعامل','المساحة م²','المتر الطولي','CM','Picks','Cutbar 1','Cutbar 2'].map(label => <th key={label} className="p-2 border-b">{label}</th>)}</tr></thead>
                   <tbody>{previewMetrics.map(row => {
-                    const parsed = parseStoryDrawingCode(row.drawingCode);
+                    const parsed = parseStoryDrawingCode(row.drawingCode, data?.colorCodes.map(item => item.code) ?? []);
                     const colorCode = parsed.colorCode;
                     const sizeCode = parsed.sizeCode || '—';
                     return <tr key={row.sheetName + "-" + row.sourceRow} className="border-t">
