@@ -3007,7 +3007,7 @@ apiRouter.post('/stories/upload-abort', requireAuth, requirePermission('cutting.
 apiRouter.delete('/stories/file', requireAuth, requirePermission('cutting.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const storagePath = String(req.query.storagePath || '').trim();
-    if (!storagePath || storagePath.length > 512 || !storagePath.startsWith('stories/')) {
+    if (!isSafeStoryStoragePath(storagePath)) {
       return res.status(400).json({ error: 'مسار ملف القصة غير صالح' });
     }
     const deleted = await db.transaction(async (tx) => {
