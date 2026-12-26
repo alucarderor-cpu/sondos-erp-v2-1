@@ -48,7 +48,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, sumUniqueStoryScheduleLengths, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, sumUniqueStoryScheduleLengths, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 import { consumeMatchingFingerprint, fingerprintProductionImportRow, parseProductionImportPayload, splitProductionImportNames } from './production-import-dedupe.ts';
@@ -2584,6 +2584,9 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
     const machineMap = new Map(allMachines.map((m) => [m.id, m]));
     const orderMap = new Map(allOrders.map((o) => [o.id, o]));
     const designMap = new Map(allDesigns.map((d) => [d.id, d]));
+    const designCodeMap = new Map(allDesigns.map((d) => [String(d.designCode || '').toLowerCase(), d]));
+    const knownColorCodes = colorDefinitions.map((item) => item.code);
+    const colorNameMap = new Map(colorDefinitions.map((item) => [normalizeStoryColorCode(item.code, knownColorCodes), item.nameAr]));
     // The receipt-tracking column is introduced by a separate migration.
     // Keep story browsing available before that migration reaches the database.
     let receivedStoryIds = new Set<number>();
@@ -2597,9 +2600,14 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
       stories: rows.map((row) => {
         const machineNumber = machineMap.get(row.machineId)?.machineNumber ?? '';
         const payload = (row.rawPayload || {}) as any;
+        const parsedDrawing = parseStoryDrawingCode(String(row.drawingCode || ''), knownColorCodes);
         const savedSizeCode = String(payload?.parsedSize?.sizeCode || '').trim();
-        const sizeMatch = String(row.drawingCode || '').match(/(?:^|[_-])(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)(?:$|[_-])/i);
-        const sizeCode = savedSizeCode || (sizeMatch ? sizeMatch[1] + 'x' + sizeMatch[2] : '');
+        const sizeMatch = String(row.drawingCode || '').match(/(?:^|[_-])(\\d+(?:[.,]\\d+)?)x(\\d+(?:[.,]\\d+)?)(?:$|[_-])/i);
+        const sizeCode = savedSizeCode || parsedDrawing.sizeCode || (sizeMatch ? sizeMatch[1] + 'x' + sizeMatch[2] : '');
+        const designCode = parsedDrawing.isValid ? parsedDrawing.designCode : String(row.designCode || '');
+        const colorCode = parsedDrawing.isValid ? parsedDrawing.colorCode : String(row.colorCode || '');
+        const colorName = colorNameMap.get(normalizeStoryColorCode(colorCode, knownColorCodes)) || String(row.colorName || '');
+        const design = designCodeMap.get(designCode.toLowerCase());
         const resolvedSize = resolveStorySize(sizeCode);
         const scheduleName = String(payload?.scheduleName || ['s' + machineNumber, row.storyName, row.operatingGear ?? ''].filter(Boolean).join('_'));
         const scheduleLength = payload?.scheduleLength == null || !Number.isFinite(Number(payload.scheduleLength)) ? null : Number(payload.scheduleLength);
@@ -2614,11 +2622,14 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
           calculation: { ...calculation, weightKey: weightInfo.gearCode, calculationStatus: resolvedSize ? (weightInfo.weightValue == null ? 'weight_unconfigured' : 'calculated') : 'size_unconfigured' },
           receivedInFinishedGoods: receivedStoryIds.has(Number(row.id)),
           sizeCode,
+          designCode,
+          colorCode,
+          colorName,
           rollWidthCm: resolvedSize?.productType === 'roll' ? resolvedSize.widthCm : null,
           rollLengthCm: resolvedSize?.productType === 'roll' ? Number(resolvedSize.rollLengthM) * 100 : null,
           machineNumber,
           orderNumber: row.orderId ? orderMap.get(row.orderId)?.orderNumber ?? '' : '',
-          designName: row.designId ? designMap.get(row.designId)?.nameAr ?? '' : '',
+          designName: row.designId ? designMap.get(row.designId)?.nameAr ?? '' : design?.nameAr ?? '',
         };
       }),
       machines: allMachines.map((m) => ({ id: m.id, machineNumber: m.machineNumber, nameAr: m.nameAr, pickRatio: m.pickRatio })),
@@ -2633,7 +2644,7 @@ apiRouter.get('/stories', requireAuth, requirePermission('cutting.view'), async 
 
 apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create'), async (req: AuthRequest, res: Response) => {
   try {
-    const { fileName, mimeType, fileBase64, storagePath: uploadedStoragePath, sheetName, storyName, scheduleName, machineNumber, operatingGear, orderId, rows } = req.body || {};
+    const { fileName, mimeType, fileBase64, storagePath: uploadedStoragePath, sheetName, storyName, scheduleName, machineNumber, operatingGear, orderId, uploadBatchId, rows } = req.body || {};
     const countMultiplier = Number(req.body?.countMultiplier ?? 2);
     if (!Number.isInteger(countMultiplier) || countMultiplier < 1 || countMultiplier > 10) {
       return res.status(400).json({ error: 'معامل العدد يجب أن يكون رقمًا صحيحًا من 1 إلى 10' });
@@ -2671,6 +2682,8 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       const [selectedOrder] = await db.select({ id: orders.id }).from(orders).where(eq(orders.id, selectedOrderId));
       if (!selectedOrder) return res.status(400).json({ error: 'الطلبية المختارة غير موجودة' });
     }
+    const colorDefinitions = await db.select().from(lookupDefinitions).where(and(eq(lookupDefinitions.category, 'color_code'), eq(lookupDefinitions.isActive, true)));
+    const knownColorCodes = colorDefinitions.map((definition) => definition.code);
     const normalizedRows = rows.map((row: Record<string, unknown>, index: number) => {
       const drawingCode = String(row.drawingCode || '').trim();
       if (row.count === undefined || row.count === null || String(row.count).trim() === '') {
@@ -2684,7 +2697,7 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
       if (!drawingCode || !Number.isSafeInteger(sourceCount) || sourceCount < 0 || ![cmValue, picksValue, cutbar1, cutbar2].every(Number.isFinite)) {
         throw new Error('يوجد صف غير صالح في ملف القصة عند السطر ' + String(row.sourceRow || index + 5));
       }
-      const parsedDrawing = parseStoryDrawingCode(drawingCode);
+      const parsedDrawing = parseStoryDrawingCode(drawingCode, knownColorCodes);
       if (!parsedDrawing.isValid) throw new Error('كود EP لا يحتوي على مقاس نهائي معروف عند السطر ' + String(row.sourceRow || index + 5));
       const designCode = parsedDrawing.designCode;
       const colorCode = parsedDrawing.colorCode;
@@ -2717,7 +2730,7 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
         cutbar2,
         sourceRow: Number(row.sourceRow || index + 5),
         drawingCode,
-        rawPayload: { ...row, scheduleName: String(scheduleName || ''), scheduleLength: row.scheduleLength == null || !Number.isFinite(Number(row.scheduleLength)) ? null : Number(row.scheduleLength), parsedSize: { sizeCode, rollWidthCm, rollLengthCm, widthCm: resolvedSize?.widthCm ?? null, lengthCm: resolvedSize?.lengthCm ?? null, rollLengthM: resolvedSize?.rollLengthM ?? null, productType: resolvedSize?.productType ?? null, areaPerUnitM2: resolvedSize?.areaPerUnitM2 ?? null }, calculation: storyMetrics ? { ...storyMetrics, sizeCode, countMultiplier, weightKey: weightInfo.gearCode, calculationStatus: weightInfo.weightValue == null ? 'weight_unconfigured' : 'calculated' } : { calculationStatus: 'size_unconfigured', sizeCode, countMultiplier, weightKey: weightInfo.gearCode } },
+        rawPayload: { ...row, uploadBatchId: String(uploadBatchId || ''), scheduleName: String(scheduleName || ''), scheduleLength: row.scheduleLength == null || !Number.isFinite(Number(row.scheduleLength)) ? null : Number(row.scheduleLength), parsedSize: { sizeCode, rollWidthCm, rollLengthCm, widthCm: resolvedSize?.widthCm ?? null, lengthCm: resolvedSize?.lengthCm ?? null, rollLengthM: resolvedSize?.rollLengthM ?? null, productType: resolvedSize?.productType ?? null, areaPerUnitM2: resolvedSize?.areaPerUnitM2 ?? null }, calculation: storyMetrics ? { ...storyMetrics, sizeCode, countMultiplier, weightKey: weightInfo.gearCode, calculationStatus: weightInfo.weightValue == null ? 'weight_unconfigured' : 'calculated' } : { calculationStatus: 'size_unconfigured', sizeCode, countMultiplier, weightKey: weightInfo.gearCode } },
       };
     });
     const existing = await db.select({ id: orderStories.id }).from(orderStories).where(inArray(orderStories.storyKey, normalizedRows.map((r) => r.storyKey)));
@@ -2725,10 +2738,8 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
     const codes = [...new Set(normalizedRows.map((row) => row.designCode).filter(Boolean))];
     const matchedDesigns = codes.length ? await db.select().from(designs) : [];
     const designMap = new Map(matchedDesigns.map((design) => [design.designCode.toLowerCase(), design]));
-    const colorCodes = [...new Set(normalizedRows.map((row) => row.colorCode).filter(Boolean))];
-    const colorDefinitions = colorCodes.length ? await db.select().from(lookupDefinitions).where(and(eq(lookupDefinitions.category, 'color_code'), eq(lookupDefinitions.isActive, true), inArray(lookupDefinitions.code, colorCodes))) : [];
-    const colorMap = new Map(colorDefinitions.map((definition) => [definition.code.toLowerCase(), definition.nameAr]));
-    const rowsWithDesigns = normalizedRows.map((row) => ({ ...row, designId: designMap.get(row.designCode.toLowerCase())?.id ?? null, colorName: colorMap.get(row.colorCode.toLowerCase()) || '' }));
+    const colorMap = new Map(colorDefinitions.map((definition) => [normalizeStoryColorCode(definition.code, knownColorCodes), definition.nameAr]));
+    const rowsWithDesigns = normalizedRows.map((row) => ({ ...row, designId: designMap.get(row.designCode.toLowerCase())?.id ?? null, colorName: colorMap.get(normalizeStoryColorCode(row.colorCode, knownColorCodes)) || '' }));
     if (selectedOrderId) {
       const [selectedOrder] = await db.select().from(orders).where(eq(orders.id, selectedOrderId));
       if (!selectedOrder) return res.status(400).json({ error: 'الطلبية المختارة غير موجودة' });
