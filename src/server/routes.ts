@@ -52,24 +52,11 @@ import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStory
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 import { consumeMatchingFingerprint, fingerprintProductionImportRow, parseProductionImportPayload, splitProductionImportNames } from './production-import-dedupe.ts';
+import { getShiftClockHours, isValidProductionParticipantRole } from './production-attendance.ts';
 
 export const apiRouter = Router();
 // Attendance is derived from approved production. Multiple approved entries
 // for the same employee/date/shift share one attendance row and retain links.
-function getShiftClockHours(startValue: string, endValue: string, fallbackHours: number): number {
-  const parse = (value: string) => {
-    const match = String(value || '').match(/^(\\d{1,2}):(\\d{2})$/);
-    if (!match) return null;
-    const hour = Number(match[1]), minute = Number(match[2]);
-    return hour <= 23 && minute <= 59 ? hour * 60 + minute : null;
-  };
-  const start = parse(startValue), end = parse(endValue);
-  if (start === null || end === null) return Math.max(0, fallbackHours);
-  let minutes = end - start;
-  if (minutes <= 0) minutes += 24 * 60;
-  return Number((minutes / 60).toFixed(2));
-}
-
 async function createProductionAttendanceLinks(tx: any, entry: any, crew: any[]): Promise<void> {
   const [shift] = await tx.select().from(shifts).where(eq(shifts.id, entry.shiftId));
   if (!shift) throw new Error('ATTENDANCE_SHIFT_NOT_FOUND');
@@ -2259,7 +2246,7 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
     const crewEmployees = crew.length ? await db.select({ id: employees.id, roleType: employees.roleType, isActive: employees.isActive }).from(employees).where(inArray(employees.id, crewIds)) : [];
     const validCrewRoles = crewEmployees.length === crew.length && crew.every((person) => {
       const employee = crewEmployees.find((candidate) => candidate.id === person.employeeId);
-      return employee?.isActive === true && (employee.roleType === person.participantRole || (person.participantRole === 'weaver' && employee.roleType === 'assistant'));
+      return employee?.isActive === true && isValidProductionParticipantRole(employee.roleType, person.participantRole);
     });
     if (weaverCount !== 1 || assistantCount !== 2 || !uniqueCrew || !validCrewRoles) missing.push('طاقم كامل: ناسج واحد ومساعدان مختلفان');
     if (!(Number(entry.operatingHours) > 0)) missing.push('ساعات التشغيل للوردية');
