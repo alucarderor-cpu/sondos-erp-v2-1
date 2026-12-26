@@ -1899,6 +1899,42 @@ apiRouter.patch('/holidays/:id', requireAuth, requirePermission('attendance.mana
   }
 });
 
+apiRouter.get('/attendance', requireAuth, async (req: AuthRequest, res: Response) => {
+  const perms = req.authContext!.permissions;
+  if (!perms.includes('employees.view') && !perms.includes('attendance.manage')) {
+    return res.status(403).json({ error: 'غير مصرح بعرض سجلات الحضور' });
+  }
+  try {
+    const from = String(req.query.from || '').trim();
+    const to = String(req.query.to || '').trim();
+    const employeeId = req.query.employeeId ? Number(req.query.employeeId) : null;
+    const page = Math.max(1, Math.min(100000, Number(req.query.page) || 1));
+    const pageSize = Math.max(10, Math.min(200, Number(req.query.pageSize) || 100));
+    if ((from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
+      return res.status(400).json({ error: 'صيغة التاريخ يجب أن تكون YYYY-MM-DD' });
+    }
+    if (from && to && from > to) return res.status(400).json({ error: 'تاريخ البداية يجب ألا يتجاوز تاريخ النهاية' });
+    if (employeeId !== null && (!Number.isInteger(employeeId) || employeeId <= 0)) {
+      return res.status(400).json({ error: 'رقم الموظف غير صالح' });
+    }
+    const conditions = [];
+    if (from) conditions.push(sql`${attendanceRecords.workDate} >= ${from}`);
+    if (to) conditions.push(sql`${attendanceRecords.workDate} <= ${to}`);
+    if (employeeId !== null) conditions.push(eq(attendanceRecords.employeeId, employeeId));
+    const where = conditions.length ? and(...conditions) : undefined;
+    const [countRows, records] = await Promise.all([
+      db.select({ total: sql<number>`count(*)::int` }).from(attendanceRecords).where(where),
+      db.select().from(attendanceRecords).where(where)
+        .orderBy(desc(attendanceRecords.workDate), desc(attendanceRecords.id))
+        .limit(pageSize).offset((page - 1) * pageSize),
+    ]);
+    res.json({ records, total: Number(countRows[0]?.total || 0), page, pageSize, totalPages: Math.ceil(Number(countRows[0]?.total || 0) / pageSize) });
+  } catch (error) {
+    console.error('Fetch attendance page failed:', error);
+    res.status(500).json({ error: 'تعذر جلب سجلات الحضور' });
+  }
+});
+
 apiRouter.post('/attendance', requireAuth, requirePermission('attendance.manage'), async (req: AuthRequest, res: Response) => {
   try {
     const { employeeId, workDate, shiftId, machineId, transferredFromMachineId, status, regularHours, overtimeHours, downtimeMinutes, notes } = req.body || {};
