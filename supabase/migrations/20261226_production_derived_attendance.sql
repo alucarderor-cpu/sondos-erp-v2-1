@@ -21,16 +21,10 @@ ALTER TABLE public.attendance_production_links ENABLE ROW LEVEL SECURITY;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public'
-      AND tablename = 'attendance_production_links'
-      AND policyname = 'attendance_production_links_authenticated_access'
-  ) THEN
-    CREATE POLICY attendance_production_links_authenticated_access
-      ON public.attendance_production_links
-      FOR ALL TO authenticated
-      USING (true)
-      WITH CHECK (true);
-  END IF;
+  DROP POLICY IF EXISTS deny_data_api_roles ON public.attendance_production_links;
+  CREATE POLICY deny_data_api_roles
+    ON public.attendance_production_links
+    FOR ALL TO anon, authenticated
+    USING (false)
+    WITH CHECK (false);
 END $$;
