@@ -45,6 +45,7 @@ interface ProductionPayload {
       hasQuantity: boolean;
       hasCrew: boolean;
       hasHours: boolean;
+      hasDowntimeReason: boolean;
     };
   }>;
   machines: Array<{ id: number; machineNumber: string; nameAr: string; status: string }>;
@@ -54,7 +55,7 @@ interface ProductionPayload {
     orderNumber: string;
     items: Array<{ id: number; productName: string; carpetType: string; widthCm: number; lengthCm: number; unit: string; buntPerUnit: number }>;
   }>;
-  downtimeReasons: Array<{ id: number; nameAr: string }>;
+  downtimeReasons: Array<{ id: number; nameAr: string; isActive?: boolean }>;
   employees: Array<{ id: number; code: string; fullName: string; roleType: string }>;
   storyFiles: Array<{ fileName: string; storyName: string; machineId: number; orderId: number | null; operatingGear: number | null; drawingGear: number | null; pickRatio: number | null }>;
 }
@@ -120,8 +121,9 @@ export function ProductionView() {
     qty: quantityProduced > 0,
     crew: crew.filter((c) => c.participantRole === 'weaver' && Boolean(c.employeeId)).length === 1 && crew.filter((c) => c.participantRole === 'assistant' && Boolean(c.employeeId)).length === 2 && !hasDuplicateCrew,
     hours: operatingHours > 0,
+    downtimeReason: downtimeMinutes <= 0 || Boolean(downtimeReasonId),
   };
-  const allCriteriaMet = criteriaCheck.qty && criteriaCheck.crew && criteriaCheck.hours;
+  const allCriteriaMet = criteriaCheck.qty && criteriaCheck.crew && criteriaCheck.hours && criteriaCheck.downtimeReason;
 
   const quantityForEachParticipant = Number(quantityProduced || 0).toFixed(2);
 
@@ -261,6 +263,10 @@ export function ProductionView() {
               <span className={criteriaCheck.hours ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-slate-400'}>
                 3. ساعات التشغيل ({criteriaCheck.hours ? 'مكتمل' : 'ناقص'})
               </span>
+              <span className="text-slate-300">·</span>
+              <span className={criteriaCheck.downtimeReason ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-slate-400'}>
+                4. سبب التوقف عند وجود توقف ({criteriaCheck.downtimeReason ? 'مكتمل' : 'ناقص'})
+              </span>
             </div>
           </div>
 
@@ -361,7 +367,7 @@ export function ProductionView() {
                   className="flex-1 px-2 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md"
                 >
                   <option value="">بدون توقف</option>
-                  {data.downtimeReasons.map((r) => (
+                  {data.downtimeReasons.filter((r) => r.isActive !== false).map((r) => (
                     <option key={r.id} value={r.id}>{r.nameAr}</option>
                   ))}
                 </select>
@@ -373,7 +379,7 @@ export function ProductionView() {
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  طاقم الوردية (1 نساج + 2 مساعدين على الأقل؛ كل فرد يُسجل له كامل الإنتاج)
+                  طاقم الوردية (1 نساج + 2 مساعدين مختلفين؛ كل فرد يُسجل له كامل الإنتاج)
                 </h4>
                 {hasDuplicateCrew && <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">لا يمكن تسجيل نفس الموظف أكثر من مرة في طاقم الوردية.</p>}
                 {crew.length > 0 && (
@@ -612,6 +618,7 @@ export function ProductionView() {
                         entry.criteria.hasQuantity ? 'كمية ✓' : 'كمية ✗',
                         entry.criteria.hasCrew ? (entry.isHistoricalImport && entry.participants.length === 0 ? 'بدون طاقم بالملف ✓' : 'طاقم ✓') : 'طاقم ✗',
                         entry.criteria.hasHours ? 'ساعات ✓' : 'ساعات ✗',
+                entry.criteria.hasDowntimeReason ? 'سبب التوقف ✓' : 'سبب التوقف ✗',
                       ].join(' · ')}
                     </div>
                     {entry.correctionReason && (
