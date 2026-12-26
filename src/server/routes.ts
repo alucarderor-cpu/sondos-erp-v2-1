@@ -3893,7 +3893,7 @@ apiRouter.get('/inventory/finished-goods', requireAuth, requirePermission('inven
       warehouses: whs.filter(x => x.isActive),
       designs: ds.map(x => ({ id: Number(x.id), designCode: x.designCode, nameAr: x.nameAr, linkedCustomerId: x.linkedCustomerId, colors: x.colors, sizeOptions: x.sizeOptions })),
       customers: cs.filter(x => x.isActive),
-      lots: lots.map(x => ({ ...x, orderNumber: x.orderId ? om.get(x.orderId) || '' : '', designCode: x.designId ? dm.get(Number(x.designId))?.designCode || '' : '', designName: x.designId ? dm.get(Number(x.designId))?.nameAr || '' : '', customerName: x.customerId ? cm.get(x.customerId) || '' : 'غير مخصص', warehouseName: wh.get(x.warehouseId) || '' })),
+      lots: lots.map(x => ({ ...x, orderNumber: x.orderId ? om.get(x.orderId) || '' : '', designCode: x.designId ? dm.get(Number(x.designId))?.designCode || '' : (String(x.notes || '').match(/كود التصميم:\\s*([^؛\\s]+)/)?.[1] || ''), designName: x.designId ? dm.get(Number(x.designId))?.nameAr || '' : '', customerName: x.customerId ? cm.get(x.customerId) || '' : 'غير مخصص', warehouseName: wh.get(x.warehouseId) || '' })),
       transactions: txs.map(x => ({ ...x, lotNumber: lotNumbers.get(Number(x.lotId)) || '' })),
     });
   } catch (error) { console.error(error); res.status(500).json({ error: 'تعذر جلب مخزون السجاد والرول' }); }
