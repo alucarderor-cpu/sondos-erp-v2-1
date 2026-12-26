@@ -4348,14 +4348,17 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
       const displayedScheduleKeys = new Set<string>();
       const storyMetricsRows = linkedStoryRows.map((story) => {
         const payload = (story.rawPayload || {}) as Record<string, any>;
-        const storedSquareMeters = Number(payload?.calculation?.squareMeters);
+        const storedSquareMetersValue = payload?.calculation?.squareMeters;
+        const storedSquareMeters = storedSquareMetersValue == null || storedSquareMetersValue === ''
+          ? null
+          : Number(storedSquareMetersValue);
         const parsedSize = payload?.parsedSize || {};
         const sizeCode = String(parsedSize.sizeCode || parseStoryDrawingCode(String(story.drawingCode || '')).sizeCode || '');
         const resolvedSize = resolveStorySize(sizeCode);
         const fallbackSquareMeters = resolvedSize
           ? calculateStoryMetrics(Number(story.adjustedCount || 0), resolvedSize, null).squareMeters
-          : 0;
-        const squareMeters = Number.isFinite(storedSquareMeters) && storedSquareMeters >= 0
+          : null;
+        const squareMeters = storedSquareMeters !== null && Number.isFinite(storedSquareMeters) && storedSquareMeters >= 0
           ? storedSquareMeters
           : fallbackSquareMeters;
         const scheduleKey = JSON.stringify([String(story.storagePath || story.fileName || '').trim(), String(story.sheetName || '').trim()]);
@@ -4375,7 +4378,7 @@ apiRouter.get('/reports', requireAuth, requirePermission('reports.view'), async 
           colorCode: String(story.colorCode || ''),
           drawingCode: String(story.drawingCode || ''),
           adjustedCount: Number(story.adjustedCount || 0),
-          squareMeters: Number.isFinite(squareMeters) ? squareMeters : 0,
+          squareMeters: squareMeters !== null && Number.isFinite(squareMeters) && squareMeters >= 0 ? squareMeters : 0,
           scheduleLength: Number.isFinite(scheduleLength) && scheduleLength > 0 ? scheduleLength : 0,
         };
       });
