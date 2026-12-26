@@ -949,7 +949,8 @@ export function EmployeesAttendanceView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
-                {data.attendance.map((a) => (
+                {data.attendance.map((a) => (<>
+
                   <tr key={a.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                     <td className="py-2.5 px-4 font-mono tabular-nums">{a.workDate}</td>
                     <td className="py-2.5 px-4 font-medium">{empMap.get(a.employeeId) ?? '—'}</td>
@@ -1010,7 +1011,7 @@ export function EmployeesAttendanceView() {
                       </td>
                     </tr>
                   )}
-                ))}
+                </>))}
               </tbody>
             </table>
           </div>
