@@ -4762,7 +4762,6 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         .map((row) => Number(row.sourceImportRowId)));
       const existingCounts = new Map<string, { imported: number; manual: number }>();
       const importedFingerprints = new Map<string, Map<string, number>>();
-      const machineById = new Map(allMachines.map((machine) => [machine.id, machine]));
       const parseSourcePayload = (value: unknown): Record<string, unknown> => {
         let parsed = value;
         if (typeof parsed === 'string') {
@@ -4774,7 +4773,7 @@ apiRouter.post('/imports/:batchId/commit', requireAuth, requirePermission('impor
         return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
       };
       const canonicalNameList = (value: unknown) => String(value ?? '')
-        .split(/[،,;+\\n]+/)
+        .split(/[،,;+\n]+/)
         .map((name) => normalizeEmployeeAliasName(name))
         .filter(Boolean)
         .sort()
