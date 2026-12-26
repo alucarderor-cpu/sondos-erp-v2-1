@@ -100,9 +100,6 @@ async function createProductionAttendanceLinks(tx: any, entry: any, crew: any[])
       }).returning();
       attendance = created;
     } else if (attendance.sourceType === 'production') {
-      const activeLinks = await tx.select({ id: attendanceProductionLinks.id })
-        .from(attendanceProductionLinks)
-        .where(and(eq(attendanceProductionLinks.attendanceId, attendance.id), eq(attendanceProductionLinks.isActive, true)));
       const [updated] = await tx.update(attendanceRecords).set({
         overtimeHours: Math.max(Number(attendance.overtimeHours || 0), Number(participant.overtimeHours || 0)),
         notes: String(attendance.notes || '').includes(entry.entryNumber)
@@ -2262,7 +2259,7 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
     const crewEmployees = crew.length ? await db.select({ id: employees.id, roleType: employees.roleType, isActive: employees.isActive }).from(employees).where(inArray(employees.id, crewIds)) : [];
     const validCrewRoles = crewEmployees.length === crew.length && crew.every((person) => {
       const employee = crewEmployees.find((candidate) => candidate.id === person.employeeId);
-      return employee?.isActive === true && employee.roleType === person.participantRole;
+      return employee?.isActive === true && (employee.roleType === person.participantRole || (person.participantRole === 'weaver' && employee.roleType === 'assistant'));
     });
     if (weaverCount !== 1 || assistantCount !== 2 || !uniqueCrew || !validCrewRoles) missing.push('طاقم كامل: ناسج واحد ومساعدان مختلفان');
     if (!(Number(entry.operatingHours) > 0)) missing.push('ساعات التشغيل للوردية');
