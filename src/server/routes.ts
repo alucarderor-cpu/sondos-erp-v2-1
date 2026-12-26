@@ -5,6 +5,7 @@ import { db } from '../db/index.ts';
 import {
   appRoles,
   attendanceRecords,
+  attendanceProductionLinks,
   auditLogs,
   buntCalculations,
   customers,
@@ -53,6 +54,97 @@ import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStorySt
 import { consumeMatchingFingerprint, fingerprintProductionImportRow, parseProductionImportPayload, splitProductionImportNames } from './production-import-dedupe.ts';
 
 export const apiRouter = Router();
+// Attendance is derived from approved production. Multiple approved entries
+// for the same employee/date/shift share one attendance row and retain links.
+function getShiftClockHours(startValue: string, endValue: string, fallbackHours: number): number {
+  const parse = (value: string) => {
+    const match = String(value || '').match(/^(\\d{1,2}):(\\d{2})$/);
+    if (!match) return null;
+    const hour = Number(match[1]), minute = Number(match[2]);
+    return hour <= 23 && minute <= 59 ? hour * 60 + minute : null;
+  };
+  const start = parse(startValue), end = parse(endValue);
+  if (start === null || end === null) return Math.max(0, fallbackHours);
+  let minutes = end - start;
+  if (minutes <= 0) minutes += 24 * 60;
+  return Number((minutes / 60).toFixed(2));
+}
+
+async function createProductionAttendanceLinks(tx: any, entry: any, crew: any[]): Promise<void> {
+  const [shift] = await tx.select().from(shifts).where(eq(shifts.id, entry.shiftId));
+  if (!shift) throw new Error('ATTENDANCE_SHIFT_NOT_FOUND');
+  const hours = getShiftClockHours(shift.startTime, shift.endTime, Number(shift.durationHours));
+  const dateValue = String(entry.productionDate).slice(0, 10);
+  for (const participant of crew) {
+    const [existing] = await tx.select().from(attendanceRecords).where(and(
+      eq(attendanceRecords.employeeId, participant.employeeId),
+      eq(attendanceRecords.workDate, dateValue),
+      eq(attendanceRecords.shiftId, entry.shiftId),
+    ));
+    let attendance = existing;
+    if (!attendance) {
+      const [created] = await tx.insert(attendanceRecords).values({
+        employeeId: participant.employeeId,
+        workDate: dateValue,
+        shiftId: entry.shiftId,
+        machineId: entry.machineId,
+        status: 'present',
+        sourceType: 'production',
+        clockInTime: shift.startTime,
+        clockOutTime: shift.endTime,
+        regularHours: hours,
+        overtimeHours: Number(participant.overtimeHours || 0),
+        downtimeMinutes: 0,
+        notes: 'حضور تلقائي من سجل الإنتاج ' + entry.entryNumber,
+        createdByUid: entry.approvedByUid || 'system',
+      }).returning();
+      attendance = created;
+    } else if (attendance.sourceType === 'production') {
+      const activeLinks = await tx.select({ id: attendanceProductionLinks.id })
+        .from(attendanceProductionLinks)
+        .where(and(eq(attendanceProductionLinks.attendanceId, attendance.id), eq(attendanceProductionLinks.isActive, true)));
+      const [updated] = await tx.update(attendanceRecords).set({
+        overtimeHours: Math.max(Number(attendance.overtimeHours || 0), Number(participant.overtimeHours || 0)),
+        notes: String(attendance.notes || '').includes(entry.entryNumber)
+          ? attendance.notes
+          : [attendance.notes, 'سجل إنتاج إضافي ' + entry.entryNumber].filter(Boolean).join('؛ '),
+      }).where(eq(attendanceRecords.id, attendance.id)).returning();
+      attendance = updated || attendance;
+    }
+    const [existingLink] = await tx.select().from(attendanceProductionLinks).where(and(
+      eq(attendanceProductionLinks.attendanceId, attendance.id),
+      eq(attendanceProductionLinks.productionEntryId, entry.id),
+    ));
+    if (existingLink) {
+      if (!existingLink.isActive) await tx.update(attendanceProductionLinks).set({ isActive: true, reversedAt: null })
+        .where(eq(attendanceProductionLinks.id, existingLink.id));
+    } else {
+      await tx.insert(attendanceProductionLinks).values({ attendanceId: attendance.id, productionEntryId: entry.id });
+    }
+  }
+}
+
+async function reverseProductionAttendanceLinks(tx: any, productionEntryId: number): Promise<void> {
+  const links = await tx.select().from(attendanceProductionLinks)
+    .where(and(eq(attendanceProductionLinks.productionEntryId, productionEntryId), eq(attendanceProductionLinks.isActive, true)));
+  for (const link of links) {
+    await tx.update(attendanceProductionLinks).set({ isActive: false, reversedAt: new Date() })
+      .where(eq(attendanceProductionLinks.id, link.id));
+    const [attendance] = await tx.select().from(attendanceRecords).where(eq(attendanceRecords.id, link.attendanceId));
+    if (!attendance || attendance.sourceType !== 'production') continue;
+    const remaining = await tx.select({ id: attendanceProductionLinks.id }).from(attendanceProductionLinks)
+      .where(and(eq(attendanceProductionLinks.attendanceId, attendance.id), eq(attendanceProductionLinks.isActive, true)));
+    if (remaining.length === 0) {
+      await tx.update(attendanceRecords).set({
+        status: 'off',
+        regularHours: 0,
+        overtimeHours: 0,
+        notes: [attendance.notes, 'تم إلغاء الحضور تلقائيًا بعد عكس سجل الإنتاج'].filter(Boolean).join('؛ '),
+      }).where(eq(attendanceRecords.id, attendance.id));
+    }
+  }
+}
+
 async function deleteStoryStorageObject(storagePath: string): Promise<void> {
   if (!isSafeStoryStoragePath(storagePath)) {
     throw new Error('مسار ملف القصة غير صالح لتنظيف التخزين');
@@ -2228,6 +2320,7 @@ apiRouter.post('/production/:id/approve', requireAuth, requirePermission('produc
         .where(eq(productionEntries.id, id))
         .returning();
 
+      await createProductionAttendanceLinks(tx, approved!, lockedCrew);
       return approved!;
     });
 
@@ -2313,6 +2406,7 @@ apiRouter.post('/production/:id/reverse', requireAuth, requirePermission('produc
         reviewNotes: sql`concat(coalesce(${buntCalculations.reviewNotes}, ''), chr(10), ${'عكس سجل الإنتاج: ' + String(correctionReason).trim()})`,
       }).where(eq(buntCalculations.productionEntryId, currentEntry.id)).returning();
 
+      await reverseProductionAttendanceLinks(tx, currentEntry.id);
       return { before: currentEntry, original: reversedOrig!, reversal: reversalEntry!, reversedBunt: reversedBunt ?? null };
     });
 
