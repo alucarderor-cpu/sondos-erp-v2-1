@@ -209,18 +209,6 @@ export const attendanceRecords = pgTable('attendance_records', {
   employeeDateShiftUnique: uniqueIndex('attendance_employee_date_shift_uidx').on(table.employeeId, table.workDate, table.shiftId),
 }));
 
-export const attendanceProductionLinks = pgTable('attendance_production_links', {
-  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
-  attendanceId: integer('attendance_id').references(() => attendanceRecords.id).notNull(),
-  productionEntryId: integer('production_entry_id').references(() => productionEntries.id).notNull(),
-  isActive: boolean('is_active').notNull().default(true),
-  createdAt: timestamp('created_at').notNull().defaultNow(),
-  reversedAt: timestamp('reversed_at'),
-}, (table) => ({
-  attendanceProductionUnique: uniqueIndex('attendance_production_links_pair_uidx').on(table.attendanceId, table.productionEntryId),
-  productionEntryIdx: index('attendance_production_links_production_entry_idx').on(table.productionEntryId),
-}));
-
 // 3. العملاء والطلبيات (Customers & Orders)
 export const customers = pgTable('customers', {
   id: serial('id').primaryKey(),
@@ -402,6 +390,18 @@ export const productionParticipants = pgTable('production_participants', {
   attributedSquareMeters: doublePrecision('attributed_square_meters').notNull().default(0),
   notes: text('notes').default(''),
 });
+
+export const attendanceProductionLinks = pgTable('attendance_production_links', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  attendanceId: integer('attendance_id').references(() => attendanceRecords.id).notNull(),
+  productionEntryId: integer('production_entry_id').references(() => productionEntries.id).notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  reversedAt: timestamp('reversed_at'),
+}, (table) => ({
+  attendanceProductionUnique: uniqueIndex('attendance_production_links_pair_uidx').on(table.attendanceId, table.productionEntryId),
+  productionEntryIdx: index('attendance_production_links_production_entry_idx').on(table.productionEntryId),
+}));
 
 export const buntCalculations = pgTable('bunt_calculations', {
   id: serial('id').primaryKey(),
