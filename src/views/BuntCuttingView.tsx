@@ -324,6 +324,8 @@ export function CuttingView() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [pendingFileIndex, setPendingFileIndex] = useState(0);
   const [sheetName, setSheetName] = useState('');
   const [storyName, setStoryName] = useState('');
   const [scheduleName, setScheduleName] = useState('');
@@ -610,6 +612,16 @@ export function CuttingView() {
       setNotice('تم استيراد ' + result.importedRows + ' تصميم من القصة ' + storyName + ' — مسنن الرسم المحسوب ' + result.drawingGear);
       setFile(null);
       setPreviewRows([]);
+      const nextFileIndex = pendingFileIndex + 1;
+      if (pendingFiles.length > 0 && nextFileIndex < pendingFiles.length) {
+        setPendingFileIndex(nextFileIndex);
+        setSelectedOrderId('');
+        await load();
+        await parseStoryFile(pendingFiles[nextFileIndex]);
+        return;
+      }
+      setPendingFiles([]);
+      setPendingFileIndex(0);
       setStoryName('');
       setScheduleName('');
       setMachineNumber('');
@@ -876,9 +888,39 @@ export function CuttingView() {
           </div>
           <label className="block border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg p-5 text-center cursor-pointer hover:border-teal-600">
             <Upload className="w-6 h-6 mx-auto mb-2 text-teal-700" />
-            <span className="text-xs font-semibold">{file ? file.name : 'اختار ملف القصة XLSX أو XLSM'}</span>
-            <input type="file" accept=".xlsx,.xlsm,.xls" className="hidden" onChange={e => { const selected = e.target.files?.[0]; if (selected) void parseStoryFile(selected); e.currentTarget.value = ''; }} />
+            <span className="text-xs font-semibold">{file ? file.name : 'اختار ملفًا أو عدة ملفات XLSX أو XLSM'}</span>
+            <input type="file" multiple accept=".xlsx,.xlsm,.xls" className="hidden" onChange={e => {
+              const selected = Array.from(e.target.files ?? []);
+              if (selected.length) {
+                setPendingFiles(selected);
+                setPendingFileIndex(0);
+                setSelectedOrderId('');
+                void parseStoryFile(selected[0]);
+                if (selected.length > 1) setNotice('تم اختيار ' + selected.length + ' ملفات. سيتم معاينتها واستيرادها بالتتابع، ملفًا بعد ملف.');
+              }
+              e.currentTarget.value = '';
+            }} />
           </label>
+          {pendingFiles.length > 0 && (
+            <div className="rounded-lg border border-sky-200 bg-sky-50 dark:bg-sky-950/20 dark:border-sky-900 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span>دفعة الرفع: الملف {Math.min(pendingFileIndex + 1, pendingFiles.length)} من {pendingFiles.length} — {pendingFiles[pendingFileIndex]?.name || 'اكتملت الدفعة'}</span>
+              <button type="button" disabled={importing} onClick={() => {
+                const nextIndex = pendingFileIndex + 1;
+                if (nextIndex < pendingFiles.length) {
+                  setPendingFileIndex(nextIndex);
+                  setSelectedOrderId('');
+                  void parseStoryFile(pendingFiles[nextIndex]);
+                } else {
+                  setPendingFiles([]);
+                  setPendingFileIndex(0);
+                  setFile(null);
+                  setPreviewRows([]);
+                  setNotice('انتهت ملفات الدفعة المحددة.');
+                }
+              }} className="px-2 py-1 border rounded disabled:opacity-50">تخطي الملف الحالي</button>
+              <button type="button" disabled={importing} onClick={() => { setPendingFiles([]); setPendingFileIndex(0); setFile(null); setPreviewRows([]); setNotice('تم إلغاء بقية ملفات الدفعة.'); }} className="px-2 py-1 border rounded disabled:opacity-50">إلغاء بقية الدفعة</button>
+            </div>
+          )}
           {previewRows.length > 0 && (
             <>
               <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
@@ -915,7 +957,7 @@ export function CuttingView() {
                 </table>
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => { setFile(null); setPreviewRows([]); }} className="px-3 py-2 border rounded-md text-xs">إلغاء</button>
+                <button type="button" onClick={() => { setFile(null); setPreviewRows([]); if (pendingFiles.length) { setPendingFiles([]); setPendingFileIndex(0); } }} className="px-3 py-2 border rounded-md text-xs">إلغاء</button>
                 <button type="button" disabled={importing || !machine?.pickRatio} onClick={handleImport} className="px-4 py-2 bg-teal-700 disabled:opacity-50 text-white rounded-md text-xs font-semibold">{importing ? 'جارٍ الاستيراد...' : 'اعتماد واستيراد القصة'}</button>
               </div>
             </>
