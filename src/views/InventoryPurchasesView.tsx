@@ -317,18 +317,19 @@ function FinishedGoodsView() {
     {backfillError&&<ErrorBanner message={backfillError} onRetry={loadBackfillPreview}/>}
     {backfillPreview&&<div className="border border-indigo-200 dark:border-indigo-900 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/20 p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h3 className="text-sm font-semibold">معاينة ترحيل القصات القديمة</h3><p className="text-[11px] text-slate-600 dark:text-slate-400">قراءة فقط — لا يتم إضافة أي كمية للمخزن من هذه الشاشة.</p></div>
+        <div><h3 className="text-sm font-semibold">معاينة ترحيل القصات القديمة</h3><p className="text-[11px] text-slate-600 dark:text-slate-400">قراءة فقط — لا يتم إضافة أي كمية للمخزن من هذه الشاشة، والمعاينة لا تنفذ الترحيل.</p></div>
         <span className="text-[10px] px-2 py-1 rounded bg-white dark:bg-slate-900 border">تاريخ المعاينة: {new Date().toLocaleString('ar-EG')}</span>
       </div>
       <div className={`p-3 rounded-lg border text-xs ${backfillPreview.warehouse?.exists && backfillPreview.warehouse?.isActive ? 'border-emerald-300 bg-emerald-50 dark:bg-emerald-950/20 dark:border-emerald-900' : 'border-amber-300 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-900'}`}>
         <b>المخزن المستهدف: WH-CARPET</b>
         <span className="mr-2">{backfillPreview.warehouse?.exists ? (backfillPreview.warehouse?.isActive ? `موجود ونشط — ${backfillPreview.warehouse?.name || ''}` : 'موجود لكنه غير نشط') : 'غير موجود في قاعدة البيانات'}</span>
+        <p className="mt-1">{backfillPreview.warehouseReady ? 'المخزن جاهز من ناحية الحالة، والأرقام التالية تخص الصفوف الصالحة حسابيًا فقط.' : 'تنبيه: لا يمكن اعتبار المخزن جاهزًا للاستلام؛ يجب تفعيل/إنشاء مخزن WH-CARPET أولًا.'}</p>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
         <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">إجمالي صفوف القصات</span><b className="block text-lg">{backfillPreview.totalStoryRows}</b></div>
         <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">مستلمة سابقًا</span><b className="block text-lg">{backfillPreview.alreadyReceivedRows}</b></div>
         <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">غير مستلمة (قبل فحص الصلاحية)</span><b className="block text-lg">{backfillPreview.pendingRows}</b></div>
-        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">صالحة للترحيل</span><b className="block text-lg">{backfillPreview.eligibleRows ?? backfillPreview.eligible?.rows ?? 0}</b></div>
+        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">صالحة حسابيًا</span><b className="block text-lg">{backfillPreview.eligibleRows ?? backfillPreview.eligible?.rows ?? 0}</b></div>
         <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">المساحة الصالحة</span><b className="block text-lg">{Number(backfillPreview.eligible?.squareMeters||0).toLocaleString('en-US',{maximumFractionDigits:2})} م²</b></div>
       </div>
       <div className="flex flex-wrap gap-4 text-xs"><span>الكمية: <b>{Number(backfillPreview.eligible?.quantity||0).toLocaleString('en-US')}</b></span><span>صفوف مستبعدة: <b>{backfillPreview.skippedCount ?? backfillPreview.skippedRows?.length ?? 0}</b></span><span>حالات عدم تطابق: <b>{backfillPreview.inconsistentCount ?? backfillPreview.inconsistentRows?.length ?? 0}</b></span><span>مجموعات المنتجات: <b>{backfillPreview.groups?.length||0}</b></span></div>
