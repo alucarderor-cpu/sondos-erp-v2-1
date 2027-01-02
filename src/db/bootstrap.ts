@@ -1,5 +1,5 @@
 impo
-  await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS dimension_suffix TEXT DEFAULT ''`);
+  await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS dimension_suffix TEXT DEFAULT ''`);\n  await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS machine_number INTEGER`);\n  await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS drawing_tooth INTEGER`);
 rt { pool } from './index.ts';
 
 const SCHEMA_SQL = `
