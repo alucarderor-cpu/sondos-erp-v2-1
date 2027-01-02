@@ -224,6 +224,20 @@ export function parseStoryIdFromFinishedGoodsLotNumber(value: string): number | 
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+/** Calculate a lot's current quantity from its recorded stock movements. */
+export function calculateFinishedGoodsLotBalance(movements: Array<{ txType: string; quantity: number }>): number | null {
+  let balance = 0;
+  for (const movement of movements) {
+    const type = String(movement.txType || '').trim().toLowerCase();
+    const quantity = Number(movement.quantity);
+    if (!Number.isInteger(quantity) || quantity <= 0) return null;
+    if (type === 'in' || type === 'transfer_in') balance += quantity;
+    else if (type === 'out' || type === 'transfer_out') balance -= quantity;
+    else return null;
+  }
+  return Number.isInteger(balance) && balance >= 0 ? balance : null;
+}
+
 /** Normalize design identifiers without removing meaningful separators. */
 export function normalizeStoryDesignCode(value: string): string {
   return String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
