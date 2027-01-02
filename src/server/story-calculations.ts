@@ -218,7 +218,7 @@ export function sumUniqueStoryScheduleLengths(
 
 /** Extract a story row id from supported finished-goods lot number formats. */
 export function parseStoryIdFromFinishedGoodsLotNumber(value: string): number | null {
-  const match = String(value || '').trim().match(/^FG-STORY-(\\d+)$|^FG-ST-(\\d+)-/);
+  const match = String(value || '').trim().match(/^FG-STORY-(\d+)$|^FG-ST-(\d+)-/);
   if (!match) return null;
   const id = Number(match[1] || match[2]);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
