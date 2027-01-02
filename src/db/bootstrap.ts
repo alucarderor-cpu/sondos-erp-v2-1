@@ -379,4 +379,5 @@ export async function ensureSchemaReady(): Promise<void> {
     uploaded_by_uid TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
   )`);
+  await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS dimension_suffix TEXT DEFAULT ''`);
 }
