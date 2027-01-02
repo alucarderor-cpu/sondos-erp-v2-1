@@ -3003,29 +3003,43 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       ? await db.select({ id: finishedGoodsLots.id }).from(finishedGoodsLots).where(inArray(finishedGoodsLots.id, receiptLotIds))
       : [];
     const validReceiptLotIds = new Set(receiptLots.map(lot => Number(lot.id)));
-    const legacyLotNumbers = storyIds.map(id => 'FG-STORY-' + String(id));
-    const legacyLots = legacyLotNumbers.length
-      ? await db.select({ lotNumber: finishedGoodsLots.lotNumber }).from(finishedGoodsLots).where(inArray(finishedGoodsLots.lotNumber, legacyLotNumbers))
-      : [];
-    const legacyLotIds = new Set(legacyLots.map(lot => Number(String(lot.lotNumber).slice('FG-STORY-'.length))));
+    // Detect both the current deterministic lot numbers and the older manual-receive format.
+    // This prevents an orphaned legacy lot from being silently counted as pending stock.
+    const legacyLots = await db.select({
+      id: finishedGoodsLots.id,
+      lotNumber: finishedGoodsLots.lotNumber,
+    }).from(finishedGoodsLots).where(sql`${finishedGoodsLots.lotNumber} like 'FG-ST-%'`);
+    const legacyLotIdsByStory = new Map<number, number[]>();
+    for (const lot of legacyLots) {
+      const match = String(lot.lotNumber).match(/^FG-STORY-(\\d+)$|^FG-ST-(\\d+)-/);
+      const storyId = match ? Number(match[1] || match[2]) : 0;
+      if (!storyId) continue;
+      const ids = legacyLotIdsByStory.get(storyId) || [];
+      ids.push(Number(lot.id));
+      legacyLotIdsByStory.set(storyId, ids);
+    }
     const alreadyReceivedIds = new Set<number>();
     const inconsistentRows: Array<{ id: number; fileName: string; sourceRow: number; issue: string }> = [];
     for (const story of stories) {
       const id = Number(story.id);
       const hasReceipt = receiptByStoryId.has(id);
-      const hasLegacyLot = legacyLotIds.has(id);
-      const receiptLotIsValid = hasReceipt && validReceiptLotIds.has(receiptByStoryId.get(id)!);
+      const associatedLotIds = legacyLotIdsByStory.get(id) || [];
+      const receiptLotId = receiptByStoryId.get(id);
+      const receiptLotIsValid = hasReceipt && validReceiptLotIds.has(receiptLotId!);
       const hasDuplicateReceipts = (receiptCountByStoryId.get(id) || 0) > 1;
+      const hasOrphanOrExtraLot = associatedLotIds.some(lotId => !hasReceipt || lotId !== receiptLotId);
       if (hasDuplicateReceipts) {
         inconsistentRows.push({ id, fileName: story.fileName, sourceRow: Number(story.sourceRow), issue: 'يوجد أكثر من حركة استلام مرتبطة بصف القصة نفسه' });
+      } else if (hasOrphanOrExtraLot) {
+        inconsistentRows.push({ id, fileName: story.fileName, sourceRow: Number(story.sourceRow), issue: 'يوجد دفعة مخزون قديمة أو إضافية لا تطابق حركة الاستلام المرتبطة' });
       } else if (hasReceipt && receiptLotIsValid) {
         alreadyReceivedIds.add(id);
-      } else if (hasReceipt || hasLegacyLot) {
+      } else if (hasReceipt) {
         inconsistentRows.push({
           id,
           fileName: story.fileName,
           sourceRow: Number(story.sourceRow),
-          issue: hasReceipt ? 'حركة الاستلام موجودة لكن دفعة المخزون المرتبطة غير موجودة' : 'دفعة المخزون موجودة دون حركة استلام مرتبطة',
+          issue: 'حركة الاستلام موجودة لكن دفعة المخزون المرتبطة غير موجودة',
         });
       }
     }
@@ -3111,6 +3125,11 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
       if (!story.orderId) throw new Error('STORY_ORDER_REQUIRED');
       const [existing] = await tx.select().from(finishedGoodsTransactions).where(eq(finishedGoodsTransactions.sourceStoryRowId, storyId)).limit(1);
       if (existing) throw new Error('STORY_ALREADY_RECEIVED');
+      const [legacyLot] = await tx.select({ id: finishedGoodsLots.id }).from(finishedGoodsLots)
+        .where(sql`${finishedGoodsLots.lotNumber} like ${'FG-ST-' + storyId + '-%'}`).limit(1);
+      const [currentLot] = await tx.select({ id: finishedGoodsLots.id }).from(finishedGoodsLots)
+        .where(eq(finishedGoodsLots.lotNumber, 'FG-STORY-' + storyId)).limit(1);
+      if (legacyLot || currentLot) throw new Error('STORY_INVENTORY_INCONSISTENT');
       const payload = (story.rawPayload || {}) as any;
       const size = payload.parsedSize || {};
       const calc = payload.calculation || {};
@@ -3123,7 +3142,7 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
       if (!warehouse || !warehouse.isActive) throw new Error('CARPET_WAREHOUSE_MISSING');
       const linked = story.designId ? await tx.select().from(orderDesigns).where(and(eq(orderDesigns.orderId, story.orderId), eq(orderDesigns.designId, Number(story.designId)))) : [];
       const orderItemId = linked.length === 1 ? linked[0]!.orderItemId : null;
-      const lotNumber = 'FG-ST-' + storyId + '-' + Date.now().toString().slice(-5);
+      const lotNumber = 'FG-STORY-' + storyId;
       const [lot] = await tx.insert(finishedGoodsLots).values({
         lotNumber, warehouseId: warehouse.id, orderId: story.orderId, orderItemId,
         designId: story.designId, customerId: order.customerId,
@@ -3136,7 +3155,7 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
         createdByUid: req.authContext!.uid,
       }).returning();
       const [movement] = await tx.insert(finishedGoodsTransactions).values({
-        txNumber: 'FGTX-ST-' + storyId, lotId: lot!.id, txType: 'in', quantity,
+        txNumber: 'FGTX-STORY-' + storyId, lotId: lot!.id, txType: 'in', quantity,
         reason: 'استلام منتج تام من ملف القصة ' + story.fileName + ' — الصف ' + story.sourceRow,
         txDate: new Date().toISOString().slice(0, 10), performedByUid: req.authContext!.uid, sourceStoryRowId: storyId,
       }).returning();
@@ -3148,7 +3167,7 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
     const msg = error instanceof Error ? error.message : '';
     const errors: Record<string, [number, string]> = {
       STORY_NOT_FOUND: [404, 'صف القصة غير موجود'], STORY_ORDER_REQUIRED: [400, 'اربط ملف القصة بطلبية قبل الترحيل للمخزن'],
-      STORY_ALREADY_RECEIVED: [409, 'تم ترحيل صف القصة للمخزن من قبل'], STORY_CALCULATION_INCOMPLETE: [409, 'المقاس أو الوزن غير معرف في إعدادات معادلات القصات؛ لم يتم الترحيل'],
+      STORY_ALREADY_RECEIVED: [409, 'تم ترحيل صف القصة للمخزن من قبل'], STORY_INVENTORY_INCONSISTENT: [409, 'توجد دفعة مخزون قديمة لهذا الصف دون حركة استلام متطابقة؛ راجع معاينة المخزون قبل إعادة الترحيل'], STORY_CALCULATION_INCOMPLETE: [409, 'المقاس أو الوزن غير معرف في إعدادات معادلات القصات؛ لم يتم الترحيل'],
       STORY_QUANTITY_INVALID: [400, 'العدد الفعلي يجب أن يكون عددًا صحيحًا موجبًا'], CARPET_WAREHOUSE_MISSING: [404, 'مخزن السجاد WH-CARPET غير موجود أو غير نشط'],
     };
     if (errors[msg]) return res.status(errors[msg]![0]).json({ error: errors[msg]![1] });
