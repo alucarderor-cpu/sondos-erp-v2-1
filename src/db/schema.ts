@@ -421,8 +421,6 @@ export const designLibrary = pgTable('design_library', {
   machinePatternCode: text('machine_pattern_code').default(''),
   machineNumber: integer('machine_number'),
   drawingTooth: integer('drawing_tooth'),
-  machineNumber: integer('machine_number'),
-  drawingTooth: integer('drawing_tooth'),
   dimensionCode: text('dimension_code').default(''),
   dimensionSuffix: text('dimension_suffix').default(''),
   dimensionValues: text('dimension_values').default(''),
