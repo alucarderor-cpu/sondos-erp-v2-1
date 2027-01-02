@@ -3128,6 +3128,8 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       warehouse: targetWarehouse
         ? { exists: true, id: Number(targetWarehouse.id), name: targetWarehouse.nameAr, isActive: Boolean(targetWarehouse.isActive) }
         : { exists: false, id: null, name: null, isActive: false },
+      warehouseReady: Boolean(targetWarehouse?.isActive),
+      canProceedWithPosting: false,
       totalStoryRows: stories.length,
       alreadyReceivedRows: alreadyReceivedIds.size,
       pendingRows: pending.length,
