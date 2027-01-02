@@ -14,7 +14,7 @@ type DesignRow = {
   modifierCode: string;
   colorCandidate: string;
   variantCode: string;
-  machinePatternCode: string;
+  machinePatternCode: string;\n  machineNumber: number | null;\n  drawingTooth: number | null;
   dimensionCode: string;
   dimensionSuffix: string;
   dimensionValues: string;
@@ -156,14 +156,14 @@ export function DesignLibraryView() {
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[900px] text-right text-xs">
               <thead><tr className="border-b text-slate-500 dark:border-slate-800">
-                <th className="p-2">معاينة</th><th className="p-2">اسم الملف الأصلي</th><th className="p-2">التصميم</th><th className="p-2">التعديل</th><th className="p-2">اللون المقترح</th><th className="p-2">الرقم</th><th className="p-2">كود الماكينة/المسنن</th><th className="p-2">المقاس</th><th className="p-2">لاحقة المقاس</th><th className="p-2">الحجم</th>
+                <th className="p-2">معاينة</th><th className="p-2">اسم الملف الأصلي</th><th className="p-2">التصميم</th><th className="p-2">التعديل</th><th className="p-2">اللون المقترح</th><th className="p-2">الرقم</th><th className="p-2">كود الماكينة/المسنن</th><th className="p-2">الماكينة</th><th className="p-2">مسنن الرسم</th><th className="p-2">المقاس</th><th className="p-2">لاحقة المقاس</th><th className="p-2">الحجم</th>
               </tr></thead>
               <tbody className="divide-y dark:divide-slate-800">
                 {filtered.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="p-2"><a href={r.downloadUrl} target="_blank" rel="noreferrer"><img src={r.downloadUrl} alt={r.originalFileName} loading="lazy" className="h-14 w-14 rounded object-cover" /></a></td>
                     <td className="max-w-[220px] truncate p-2 font-mono" title={r.originalFileName}>{r.originalFileName}</td>
-                    <td className="p-2 font-mono">{r.designCode || '—'}</td><td className="p-2 font-mono">{r.modifierCode || '—'}</td><td className="p-2 font-mono">{r.colorCandidate || '—'}</td><td className="p-2 font-mono">{r.variantCode || '—'}</td><td className="p-2 font-mono">{r.machinePatternCode || '—'}</td><td className="p-2 font-mono">{r.dimensionCode || '—'}</td><td className="p-2 font-mono">{r.dimensionSuffix || '—'}</td><td className="p-2">{formatBytes(r.fileSize)}</td>
+                    <td className="p-2 font-mono">{r.designCode || '—'}</td><td className="p-2 font-mono">{r.modifierCode || '—'}</td><td className="p-2 font-mono">{r.colorCandidate || '—'}</td><td className="p-2 font-mono">{r.variantCode || '—'}</td><td className="p-2 font-mono">{r.machinePatternCode || '—'}</td><td className="p-2 font-mono">{r.machineNumber ?? '—'}</td><td className="p-2 font-mono">{r.drawingTooth ?? '—'}</td><td className="p-2 font-mono">{r.dimensionCode || '—'}</td><td className="p-2 font-mono">{r.dimensionSuffix || '—'}</td><td className="p-2">{formatBytes(r.fileSize)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -171,7 +171,7 @@ export function DesignLibraryView() {
           </div>
         )}
       </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400">ملاحظة: تقسيم اللون والمقاس قراءة مبدئية. لا يتم تحويل كود 247 إلى ماكينة أو مسنن تلقائيًا قبل اعتماد قواعد الأكواد من عينة الملفات.</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">ملاحظة: تقسيم اللون والمقاس قراءة مبدئية. كود الماكينة/مسنن الرسم يُقرأ من الرقم الثلاثي: أول رقم للماكينة (100 + الرقم)، وآخر رقمين لمسنن الرسم. أي حروف بعد المقاس يتم تجاهلها.</p>
     </div>
   );
 }
