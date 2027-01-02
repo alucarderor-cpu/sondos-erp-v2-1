@@ -70,7 +70,8 @@ export function DesignLibraryView() {
     if (!files.length) { setError('لم يتم العثور على صور بصيغ JPG أو PNG أو BMP أو WEBP داخل المجلد.'); return; }
     setUploading(true); setError(''); setNotice('');
     const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
-    let completedBytes = 0, uploaded = 0, failed = 0;
+    let completedBytes = 0, uploaded = 0, failed = 0, skipped = 0;
+    let firstFailure = '';
     for (const file of files) {
       const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
       setCurrentFile(relativePath);
@@ -102,14 +103,22 @@ export function DesignLibraryView() {
         uploaded += 1;
       } catch (e) {
         failed += 1;
+        const err = e as { code?: string; message?: string };
+        const code = typeof err?.code === 'string' ? err.code : 'unknown';
+        const message = e instanceof Error ? e.message : String(e);
+        firstFailure = `الملف: ${relativePath}\nكود الخطأ: ${code}\nالتفاصيل: ${message}`;
         console.error('Design upload failed:', relativePath, e);
+        // Stop on the first failure: the same configuration/auth problem would
+        // otherwise cause thousands of identical failed attempts.
+        skipped = files.length - uploaded - failed;
+        break;
       }
       completedBytes += file.size;
       setProgress(Math.min(100, Math.round((completedBytes / Math.max(totalBytes, 1)) * 100)));
     }
     setUploading(false); setCurrentFile('');
-    setNotice(`اكتمل رفع ${uploaded} ملف، وتعذر ${failed} ملف. إجمالي حجم المجلد: ${formatBytes(totalBytes)}.`);
-    if (failed) setError('بعض الملفات لم تكتمل. راجع إعدادات Firebase Storage واتصال الإنترنت ثم أعد اختيار الملفات المتعثرة.');
+    setNotice(`اكتمل رفع ${uploaded} ملف، وفشل ${failed} ملف، وتم إيقاف ${skipped} ملف لتجنب تكرار نفس الخطأ. إجمالي حجم المجلد: ${formatBytes(totalBytes)}.`);
+    if (failed) setError(`توقف الرفع عند أول خطأ حتى لا نكرر الفشل آلاف المرات.\n${firstFailure}\n\nراجع تفعيل Firebase Storage ونشر قواعد Storage وصلاحية المستخدم، ثم أعد المحاولة بعد الإصلاح.`);
     if (inputRef.current) inputRef.current.value = '';
     await load();
   };
