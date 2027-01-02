@@ -1,23 +1,16 @@
 import { parseDesignFileName } from './design-code-parser.ts';
-
-const sample = parseDesignFileName('A07FBR020_247_2X28.bmp');
-
-if (sample.designCode !== 'A07') throw new Error('Design code should be A07');
-if (sample.modifierCode !== 'F') throw new Error('Modifier should be retained independently');
-if (sample.colorCandidate !== 'BR') throw new Error('BR should be a provisional color candidate');
-if (sample.variantCode !== '020') throw new Error('020 should remain an independent string');
-if (sample.machinePatternCode !== '247') throw new Error('247 should remain raw and unchanged');
-if (sample.dimensionCode !== '2X28') throw new Error('Dimension token should remain raw');
-if (sample.dimensionValues?.[0] !== 2 || sample.dimensionValues?.[1] !== 28) {
-  throw new Error('Dimension values should be parsed without unit conversion');
+const cases = [
+{name:'A11BR_456_2X28',design:'A11',modifier:null,color:'BR',code:'456',size:'2X28',suffix:null},
+{name:'A12GN_348_2X28H',design:'A12',modifier:null,color:'GN',code:'348',size:'2X28',suffix:'H'},
+{name:'A18BR_348_2X28SH',design:'A18',modifier:null,color:'BR',code:'348',size:'2X28',suffix:'SH'},
+{name:'A59FGR_481_2X28SK',design:'A59',modifier:'F',color:'GR',code:'481',size:'2X28',suffix:'SK'},
+{name:'A07FBR020_247_2X28.bmp',design:'A07',modifier:'F',color:'BR',code:'247',size:'2X28',suffix:null,variant:'020'},
+{name:'A07-REVBR020_247_2X28.jpg',design:'A07',modifier:'-REV',color:'BR',code:'247',size:'2X28',suffix:null,variant:'020'},
+];
+for(const t of cases){
+ const p=parseDesignFileName(t.name);
+ if(p.designCode!==t.design||p.modifierCode!==t.modifier||p.colorCandidate!==t.color||p.machinePatternCode!==t.code||p.dimensionCode!==t.size||p.dimensionSuffix!==t.suffix) throw new Error('Parse mismatch: '+t.name);
+ if('variant' in t && p.variantCode!==t.variant) throw new Error('Variant mismatch: '+t.name);
+ if(p.dimensionValues?.[0]!==2||p.dimensionValues?.[1]!==28) throw new Error('Dimensions mismatch: '+t.name);
 }
-
-const unusualModifier = parseDesignFileName('A07-REVBR020_247_2X28.jpg');
-if (unusualModifier.modifierCode !== '-REV') {
-  throw new Error('Variable modifier must not be hardcoded to F');
-}
-
-const unknown = parseDesignFileName('design-name-final.bmp');
-if (unknown.originalCode !== 'design-name-final') {
-  throw new Error('Unrecognized names must still be preserved');
-}
+if(parseDesignFileName('design-name-final.bmp').originalCode!=='design-name-final') throw new Error('Unknown filename was not preserved');

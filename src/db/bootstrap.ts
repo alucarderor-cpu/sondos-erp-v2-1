@@ -1,4 +1,6 @@
-import { pool } from './index.ts';
+impo
+  await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS dimension_suffix TEXT DEFAULT ''`);
+rt { pool } from './index.ts';
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS profiles (
@@ -366,6 +368,7 @@ export async function ensureSchemaReady(): Promise<void> {
     variant_code TEXT DEFAULT '',
     machine_pattern_code TEXT DEFAULT '',
     dimension_code TEXT DEFAULT '',
+    dimension_suffix TEXT DEFAULT '',
     dimension_values TEXT DEFAULT '',
     parser_confidence TEXT NOT NULL DEFAULT 'unparsed',
     review_reasons TEXT NOT NULL DEFAULT '[]',

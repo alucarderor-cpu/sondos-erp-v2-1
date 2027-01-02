@@ -420,6 +420,7 @@ export const designLibrary = pgTable('design_library', {
   variantCode: text('variant_code').default(''),
   machinePatternCode: text('machine_pattern_code').default(''),
   dimensionCode: text('dimension_code').default(''),
+  dimensionSuffix: text('dimension_suffix').default(''),
   dimensionValues: text('dimension_values').default(''),
   parserConfidence: text('parser_confidence').notNull().default('unparsed'),
   reviewReasons: text('review_reasons').notNull().default('[]'),
