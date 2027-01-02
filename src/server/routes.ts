@@ -1915,7 +1915,7 @@ apiRouter.post('/designs/register', requireAuth, requirePermission('orders.manag
       modifierCode: parsed.modifierCode ?? '',
       colorCandidate: parsed.colorCandidate ?? '',
       variantCode: parsed.variantCode ?? '',
-      machinePatternCode: parsed.machinePatternCode ?? '',
+      machinePatternCode: parsed.machinePatternCode ?? '',\n      machineNumber: parsed.machineNumber,\n      drawingTooth: parsed.drawingTooth,
       dimensionCode: parsed.dimensionCode ?? '',
       dimensionSuffix: parsed.dimensionSuffix ?? '',
       dimensionValues: parsed.dimensionValues ? JSON.stringify(parsed.dimensionValues) : '',
