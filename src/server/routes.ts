@@ -3076,10 +3076,17 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       const squareMeters = Number(calculation.squareMeters);
       const widthCm = Number(size.widthCm);
       const resolvedSize = resolveStorySize(String(size.sizeCode || ''));
+      const expectedSquareMeters = resolvedSize
+        ? Number((quantity * resolvedSize.areaPerUnitM2).toFixed(4))
+        : NaN;
+      const squareMetersMatch = Number.isFinite(squareMeters) &&
+        Number.isFinite(expectedSquareMeters) &&
+        Math.abs(squareMeters - expectedSquareMeters) <= 0.01;
       const valid = Number.isInteger(quantity) && quantity > 0 &&
         ['carpet', 'roll'].includes(String(size.productType || '')) &&
         Number.isFinite(widthCm) && widthCm > 0 &&
         Number.isFinite(squareMeters) && squareMeters > 0 &&
+        squareMetersMatch &&
         Boolean(resolvedSize) &&
         resolvedSize?.productType === size.productType &&
         Number(resolvedSize?.widthCm) === widthCm &&
