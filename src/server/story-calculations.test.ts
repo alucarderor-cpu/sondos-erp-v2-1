@@ -1,8 +1,26 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryInventoryGroupKey, getStoryScheduleKey, isStoryScheduleLengthLabel, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, parseStorySourceCount, resolveStorySize, resolveStoryWeight, sumUniqueStoryScheduleLengths } from "./story-calculations";
+import { calculateFinishedGoodsLotBalance, calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryInventoryGroupKey, getStoryScheduleKey, isStoryScheduleLengthLabel, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, parseStorySourceCount, resolveStorySize, resolveStoryWeight, sumUniqueStoryScheduleLengths } from "./story-calculations";
 
 describe("story calculation lookup tables", () => {
+  test("calculates a finished-goods lot balance after transfers without mistaking moved stock for missing stock", () => {
+    expect(calculateFinishedGoodsLotBalance([
+      { txType: "in", quantity: 6 },
+      { txType: "transfer_out", quantity: 1 },
+    ])).toBe(5);
+    expect(calculateFinishedGoodsLotBalance([
+      { txType: "in", quantity: 6 },
+    ])).toBe(6);
+    expect(calculateFinishedGoodsLotBalance([
+      { txType: "in", quantity: 6 },
+      { txType: "transfer_out", quantity: 7 },
+    ])).toBeNull();
+    expect(calculateFinishedGoodsLotBalance([
+      { txType: "in", quantity: 6 },
+      { txType: "adjustment", quantity: 1 },
+    ])).toBeNull();
+  });
+
   test("extracts story ids only from supported finished-goods lot identifiers", () => {
     expect(parseStoryIdFromFinishedGoodsLotNumber("FG-STORY-123")).toBe(123);
     expect(parseStoryIdFromFinishedGoodsLotNumber("FG-ST-123-98765")).toBe(123);
