@@ -48,7 +48,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, sumUniqueStoryScheduleLengths, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, sumUniqueStoryScheduleLengths, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 import { consumeMatchingFingerprint, fingerprintProductionImportRow, parseProductionImportPayload, splitProductionImportNames } from './production-import-dedupe.ts';
@@ -3093,12 +3093,15 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       const colorCode = normalizeStoryColorCode(String(story.colorCode || ''), knownColorCodes);
       const designCode = String(story.designCode || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
       const batchId = String(payload.uploadBatchId || '').trim() || null;
-      const scope = story.orderId != null
-        ? ['order', String(story.orderId)]
-        : batchId
-          ? ['batch', batchId]
-          : ['legacy-unlinked-order'];
-      const key = [...scope, size.productType, designCode, colorCode, sizeCode].join('|');
+      const key = getStoryCutGroupKey({
+        orderId: story.orderId == null ? null : Number(story.orderId),
+        storagePath: '',
+        fileName: String(story.fileName || ''),
+        batchId,
+        designCode,
+        colorCode,
+        sizeCode,
+      });
       const group = groups.get(key) || {
         orderId: story.orderId == null ? null : Number(story.orderId),
         batchId: story.orderId == null ? batchId : null,
