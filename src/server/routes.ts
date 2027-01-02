@@ -3011,7 +3011,7 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
     }).from(finishedGoodsLots).where(sql`${finishedGoodsLots.lotNumber} like 'FG-ST-%'`);
     const legacyLotIdsByStory = new Map<number, number[]>();
     for (const lot of legacyLots) {
-      const match = String(lot.lotNumber).match(/^FG-STORY-(\\d+)$|^FG-ST-(\\d+)-/);
+      const match = String(lot.lotNumber).match(/^FG-STORY-(\d+)$|^FG-ST-(\d+)-/);
       const storyId = match ? Number(match[1] || match[2]) : 0;
       if (!storyId) continue;
       const ids = legacyLotIdsByStory.get(storyId) || [];
