@@ -5,6 +5,26 @@ import { storage } from '../lib/firebase.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { parseDesignFileName } from '../lib/design-code-parser.ts';
 
+const WEBP_MAX_EDGE = 500;
+const WEBP_QUALITY = 0.82;
+
+async function compressDesignImage(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, WEBP_MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('تعذر تجهيز الصورة للتحويل إلى WebP');
+    context.drawImage(bitmap, 0, 0, width, height);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('المتصفح لم يتمكن من إنشاء صورة WebP')), 'image/webp', WEBP_QUALITY);
+    });
+  } finally { bitmap.close(); }
+}
+
 type DesignRow = {
   id: number;
   originalFileName: string;
@@ -47,7 +67,7 @@ export function DesignLibraryView() {
   const [currentFile, setCurrentFile] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [failureStage, setFailureStage] = useState<'storage_upload' | 'database_register' | ''>('');
+  const [failureStage, setFailureStage] = useState<'image_compression' | 'storage_upload' | 'database_register' | ''>('');
   const [pendingRegistration, setPendingRegistration] = useState<{ fileName: string; relativePath: string; storagePath: string; downloadUrl: string; contentType: string; fileSize: number } | null>(null);
   const [retryingRegistration, setRetryingRegistration] = useState(false);
 
@@ -77,23 +97,26 @@ export function DesignLibraryView() {
     for (const file of files) {
       const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
       setCurrentFile(relativePath);
-      let stage: 'storage_upload' | 'database_register' = 'storage_upload';
+      let stage: 'image_compression' | 'storage_upload' | 'database_register' = 'image_compression';
       let registrationPayload: { fileName: string; relativePath: string; storagePath: string; downloadUrl: string; contentType: string; fileSize: number } | null = null;
       try {
         const safeRelative = relativePath.split('/').map((part) => encodeURIComponent(part)).join('/');
-        const storagePath = `design-library/${firebaseUser.uid}/${Date.now()}-${safeRelative}`;
-        const task = uploadBytesResumable(ref(storage, storagePath), file, {
-          contentType: file.type || 'application/octet-stream',
-          customMetadata: { originalFileName: file.name, relativePath },
+        const compressed = await compressDesignImage(file);
+        stage = 'storage_upload';
+        const safeWebpPath = safeRelative.replace(/\.[^.]+$/, '');
+        const storagePath = `design-library/${firebaseUser.uid}/${Date.now()}-${safeWebpPath}.webp`;
+        const task = uploadBytesResumable(ref(storage, storagePath), compressed, {
+          contentType: 'image/webp',
+          customMetadata: { originalFileName: file.name, relativePath, originalFileSize: String(file.size), compression: 'webp-500-q82' },
         });
         await new Promise<void>((resolve, reject) => {
           task.on('state_changed', (snapshot) => {
             const activeProgress = snapshot.bytesTransferred;
-            setProgress(Math.min(100, Math.round(((completedBytes + activeProgress) / Math.max(totalBytes, 1)) * 100)));
+            setProgress(Math.min(100, Math.round(((completedBytes + (activeProgress / Math.max(compressed.size, 1)) * file.size) / Math.max(totalBytes, 1)) * 100)));
           }, reject, () => resolve());
         });
         const downloadUrl = await getDownloadURL(task.snapshot.ref);
-        registrationPayload = { fileName: file.name, relativePath, storagePath, downloadUrl, contentType: file.type || 'application/octet-stream', fileSize: file.size };
+        registrationPayload = { fileName: file.name, relativePath, storagePath, downloadUrl, contentType: file.type || 'application/octet-stream', fileSize: compressed.size };
         stage = 'database_register';
         await apiFetch('/api/designs/register', {
           method: 'POST',
@@ -115,7 +138,7 @@ export function DesignLibraryView() {
         ].filter(Boolean).join('\\n');
         setFailureStage(stage);
         if (stage === 'database_register' && registrationPayload) setPendingRegistration(registrationPayload);
-        const stageLabel = stage === 'storage_upload' ? 'رفع الصورة إلى Firebase Storage' : 'تسجيل بيانات الصورة في قاعدة البيانات';
+        const stageLabel = stage === 'image_compression' ? 'ضغط الصورة وتحويلها إلى WebP' : stage === 'storage_upload' ? 'رفع الصورة إلى Firebase Storage' : 'تسجيل بيانات الصورة في قاعدة البيانات';
         firstFailure = `المرحلة: ${stageLabel}\\nالملف: ${relativePath}\\nكود الخطأ: ${code}\\nالتفاصيل: ${diagnostics}`;
         console.error('Design upload failed:', relativePath, e);
         // Stop on the first failure: the same configuration/auth problem would
@@ -156,7 +179,7 @@ export function DesignLibraryView() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">مكتبة التصميمات</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">أرشيف مركزي للتصميمات مع قراءة مبدئية لأكواد الملفات والاحتفاظ بالاسم الأصلي.</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">أرشيف مركزي للتصميمات؛ يتم تحويل الصور تلقائيًا إلى WebP بحد أقصى 500×500 وجودة 82% مع الاحتفاظ باسم الملف الأصلي.</p>
         </div>
         {canUpload && (
           <button type="button" disabled={uploading} onClick={() => inputRef.current?.click()} className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
