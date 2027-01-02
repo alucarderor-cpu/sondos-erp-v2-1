@@ -48,7 +48,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryInventoryGroupKey, sumUniqueStoryScheduleLengths, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryInventoryGroupKey, sumUniqueStoryScheduleLengths, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, calculateFinishedGoodsLotBalance, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 import { consumeMatchingFingerprint, fingerprintProductionImportRow, parseProductionImportPayload, splitProductionImportNames } from './production-import-dedupe.ts';
@@ -3028,6 +3028,20 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
           orderId: finishedGoodsLots.orderId,
         }).from(finishedGoodsLots).where(inArray(finishedGoodsLots.id, receiptLotIds))
       : [];
+    const lotMovements = receiptLotIds.length
+      ? await db.select({ lotId: finishedGoodsTransactions.lotId, txType: finishedGoodsTransactions.txType, quantity: finishedGoodsTransactions.quantity })
+          .from(finishedGoodsTransactions).where(inArray(finishedGoodsTransactions.lotId, receiptLotIds))
+      : [];
+    const movementsByLotId = new Map<number, Array<{ txType: string; quantity: number }>>();
+    for (const movement of lotMovements) {
+      const lotId = Number(movement.lotId);
+      const entries = movementsByLotId.get(lotId) || [];
+      entries.push({ txType: String(movement.txType), quantity: Number(movement.quantity) });
+      movementsByLotId.set(lotId, entries);
+    }
+    const lotBalanceById = new Map<number, number | null>(receiptLots.map(lot => [
+      Number(lot.id), calculateFinishedGoodsLotBalance(movementsByLotId.get(Number(lot.id)) || []),
+    ]));
     const receiptLotById = new Map(receiptLots.map(lot => [Number(lot.id), lot] as const));
     const validReceiptLotIds = new Set(receiptLots.map(lot => Number(lot.id)));
     // Detect both the current deterministic lot numbers and the older manual-receive format.
@@ -3055,15 +3069,20 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       const storyPayload = (story.rawPayload || {}) as any;
       const storySize = storyPayload.parsedSize || {};
       const expectedQuantity = Number(story.adjustedCount || 0);
-      const expectedSquareMeters = Number(storyPayload.calculation?.squareMeters);
+      const receiptLotBalance = receiptLotId == null ? null : lotBalanceById.get(receiptLotId) ?? null;
+      const sizeDefinition = resolveStorySize(String(storySize.sizeCode || ''));
+      const expectedRemainingSquareMeters = receiptLotBalance == null || !sizeDefinition
+        ? NaN
+        : Number((receiptLotBalance * sizeDefinition.areaPerUnitM2).toFixed(4));
       const receiptMatchesStory = Boolean(receiptLot) &&
         Number(receiptQuantityByStoryId.get(id)) === expectedQuantity &&
-        Number(receiptLot!.quantity) === expectedQuantity &&
+        receiptLotBalance != null && Number(receiptLot!.quantity) === receiptLotBalance &&
         String(receiptLot!.productType || '') === String(storySize.productType || '') &&
         Number(receiptLot!.widthCm) === Number(storySize.widthCm) &&
         (storySize.productType !== 'carpet' || Number(receiptLot!.lengthCm) === Number(storySize.lengthCm)) &&
         (storySize.productType !== 'roll' || Number(receiptLot!.rollLengthM) === Number(storySize.rollLengthM)) &&
-        Math.abs(Number(receiptLot!.squareMeters) - expectedSquareMeters) <= 0.01 &&
+        Number.isFinite(expectedRemainingSquareMeters) &&
+        Math.abs(Number(receiptLot!.squareMeters) - expectedRemainingSquareMeters) <= 0.01 &&
         (story.orderId == null || Number(receiptLot!.orderId) === Number(story.orderId));
       const receiptLotIsValid = hasReceipt && validReceiptLotIds.has(receiptLotId!) && receiptMatchesStory;
       const hasDuplicateReceipts = (receiptCountByStoryId.get(id) || 0) > 1;
