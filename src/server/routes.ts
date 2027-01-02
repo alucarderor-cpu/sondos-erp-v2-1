@@ -2795,7 +2795,9 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
         if (!Number.isInteger(quantity) || quantity <= 0) continue;
         if (!['carpet', 'roll'].includes(String(size.productType || '')) ||
             !Number.isFinite(Number(size.widthCm)) || Number(size.widthCm) <= 0 ||
-            !Number.isFinite(squareMeters) || squareMeters <= 0) {
+            !Number.isFinite(squareMeters) || squareMeters <= 0 ||
+            (size.productType === 'carpet' && (!Number.isFinite(Number(size.lengthCm)) || Number(size.lengthCm) <= 0)) ||
+            (size.productType === 'roll' && (!Number.isFinite(Number(size.rollLengthM)) || Number(size.rollLengthM) <= 0))) {
           throw new Error('STORY_INVENTORY_CALCULATION_INCOMPLETE');
         }
         const [alreadyReceived] = await tx.select({ id: finishedGoodsTransactions.id })
@@ -3133,7 +3135,14 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
       const payload = (story.rawPayload || {}) as any;
       const size = payload.parsedSize || {};
       const calc = payload.calculation || {};
-      if (!size.productType || !Number.isFinite(Number(size.widthCm)) || !Number.isFinite(Number(calc.squareMeters))) throw new Error('STORY_CALCULATION_INCOMPLETE');
+      const squareMeters = Number(calc.squareMeters);
+      if (!['carpet', 'roll'].includes(String(size.productType || '')) ||
+          !Number.isFinite(Number(size.widthCm)) || Number(size.widthCm) <= 0 ||
+          !Number.isFinite(squareMeters) || squareMeters <= 0 ||
+          (size.productType === 'carpet' && (!Number.isFinite(Number(size.lengthCm)) || Number(size.lengthCm) <= 0)) ||
+          (size.productType === 'roll' && (!Number.isFinite(Number(size.rollLengthM)) || Number(size.rollLengthM) <= 0))) {
+        throw new Error('STORY_CALCULATION_INCOMPLETE');
+      }
       const quantity = Number(story.adjustedCount);
       if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('STORY_QUANTITY_INVALID');
       const [order] = await tx.select().from(orders).where(eq(orders.id, story.orderId));
@@ -3149,7 +3158,7 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
         productType: size.productType, color: story.colorName || story.colorCode || '',
         widthCm: Number(size.widthCm), lengthCm: size.productType === 'carpet' ? Number(size.lengthCm) : null,
         rollLengthM: size.productType === 'roll' ? Number(size.rollLengthM) : null,
-        squareMeters: Number(calc.squareMeters), sourceStoryFileName: story.fileName,
+        squareMeters, sourceStoryFileName: story.fileName,
         quantity, unit: size.productType === 'roll' ? 'رول' : 'قطعة',
         notes: 'كود التصميم: ' + String(story.designCode || '') + '؛ ترحيل تلقائي من صف القصة ' + story.fileName + ' / ' + story.sourceRow + ' — الوزن غير محسوب',
         createdByUid: req.authContext!.uid,
@@ -3167,7 +3176,7 @@ apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory
     const msg = error instanceof Error ? error.message : '';
     const errors: Record<string, [number, string]> = {
       STORY_NOT_FOUND: [404, 'صف القصة غير موجود'], STORY_ORDER_REQUIRED: [400, 'اربط ملف القصة بطلبية قبل الترحيل للمخزن'],
-      STORY_ALREADY_RECEIVED: [409, 'تم ترحيل صف القصة للمخزن من قبل'], STORY_INVENTORY_INCONSISTENT: [409, 'توجد دفعة مخزون قديمة لهذا الصف دون حركة استلام متطابقة؛ راجع معاينة المخزون قبل إعادة الترحيل'], STORY_CALCULATION_INCOMPLETE: [409, 'المقاس أو الوزن غير معرف في إعدادات معادلات القصات؛ لم يتم الترحيل'],
+      STORY_ALREADY_RECEIVED: [409, 'تم ترحيل صف القصة للمخزن من قبل'], STORY_INVENTORY_INCONSISTENT: [409, 'توجد دفعة مخزون قديمة لهذا الصف دون حركة استلام متطابقة؛ راجع معاينة المخزون قبل إعادة الترحيل'], STORY_CALCULATION_INCOMPLETE: [409, 'نوع المنتج أو المقاس أو المساحة غير مكتملة؛ لم يتم الترحيل'],
       STORY_QUANTITY_INVALID: [400, 'العدد الفعلي يجب أن يكون عددًا صحيحًا موجبًا'], CARPET_WAREHOUSE_MISSING: [404, 'مخزن السجاد WH-CARPET غير موجود أو غير نشط'],
     };
     if (errors[msg]) return res.status(errors[msg]![0]).json({ error: errors[msg]![1] });
