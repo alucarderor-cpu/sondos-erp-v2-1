@@ -116,7 +116,7 @@ export function DesignLibraryView() {
           }, reject, () => resolve());
         });
         const downloadUrl = await getDownloadURL(task.snapshot.ref);
-        registrationPayload = { fileName: file.name, relativePath, storagePath, downloadUrl, contentType: file.type || 'application/octet-stream', fileSize: compressed.size };
+        registrationPayload = { fileName: file.name, relativePath, storagePath, downloadUrl, contentType: 'image/webp', fileSize: compressed.size };
         stage = 'database_register';
         await apiFetch('/api/designs/register', {
           method: 'POST',
