@@ -2980,14 +2980,51 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       adjustedCount: orderStories.adjustedCount,
       rawPayload: orderStories.rawPayload,
     }).from(orderStories).orderBy(orderStories.id);
+    const colorDefinitions = await db.select({ code: lookupDefinitions.code })
+      .from(lookupDefinitions)
+      .where(and(eq(lookupDefinitions.category, 'color_code'), eq(lookupDefinitions.isActive, true)));
+    const knownColorCodes = colorDefinitions.map((definition) => definition.code);
     const storyIds = stories.map(story => Number(story.id));
     const receipts = storyIds.length
-      ? await db.select({ sourceStoryRowId: finishedGoodsTransactions.sourceStoryRowId })
-          .from(finishedGoodsTransactions)
+      ? await db.select({
+          sourceStoryRowId: finishedGoodsTransactions.sourceStoryRowId,
+          lotId: finishedGoodsTransactions.lotId,
+        }).from(finishedGoodsTransactions)
           .where(inArray(finishedGoodsTransactions.sourceStoryRowId, storyIds))
       : [];
-    const receivedIds = new Set(receipts.map(receipt => Number(receipt.sourceStoryRowId)));
-    const pending = stories.filter(story => !receivedIds.has(Number(story.id)));
+    const receiptByStoryId = new Map(receipts.map(receipt => [Number(receipt.sourceStoryRowId), Number(receipt.lotId)]));
+    const receiptLotIds = [...new Set(receipts.map(receipt => Number(receipt.lotId)))];
+    const receiptLots = receiptLotIds.length
+      ? await db.select({ id: finishedGoodsLots.id }).from(finishedGoodsLots).where(inArray(finishedGoodsLots.id, receiptLotIds))
+      : [];
+    const validReceiptLotIds = new Set(receiptLots.map(lot => Number(lot.id)));
+    const legacyLotNumbers = storyIds.map(id => 'FG-STORY-' + String(id));
+    const legacyLots = legacyLotNumbers.length
+      ? await db.select({ lotNumber: finishedGoodsLots.lotNumber }).from(finishedGoodsLots).where(inArray(finishedGoodsLots.lotNumber, legacyLotNumbers))
+      : [];
+    const legacyLotIds = new Set(legacyLots.map(lot => Number(String(lot.lotNumber).slice('FG-STORY-'.length))));
+    const alreadyReceivedIds = new Set<number>();
+    const inconsistentRows: Array<{ id: number; fileName: string; sourceRow: number; issue: string }> = [];
+    for (const story of stories) {
+      const id = Number(story.id);
+      const hasReceipt = receiptByStoryId.has(id);
+      const hasLegacyLot = legacyLotIds.has(id);
+      const receiptLotIsValid = hasReceipt && validReceiptLotIds.has(receiptByStoryId.get(id)!);
+      if (hasReceipt && receiptLotIsValid) {
+        alreadyReceivedIds.add(id);
+      } else if (hasReceipt || hasLegacyLot) {
+        inconsistentRows.push({
+          id,
+          fileName: story.fileName,
+          sourceRow: Number(story.sourceRow),
+          issue: hasReceipt ? 'حركة الاستلام موجودة لكن دفعة المخزون المرتبطة غير موجودة' : 'دفعة المخزون موجودة دون حركة استلام مرتبطة',
+        });
+      }
+    }
+    const pending = stories.filter(story =>
+      !alreadyReceivedIds.has(Number(story.id)) &&
+      !inconsistentRows.some(row => row.id === Number(story.id))
+    );
     const eligible: typeof pending = [];
     const skipped: Array<{ id: number; fileName: string; sourceRow: number; reason: string }> = [];
     const groups = new Map<string, {
@@ -3016,13 +3053,13 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
         continue;
       }
       eligible.push(story);
-      const sizeCode = String(size.sizeCode || '');
-      const colorCode = String(story.colorCode || '');
-      const designCode = String(story.designCode || '');
-      const key = [size.productType, designCode.toLowerCase(), colorCode.toLowerCase(), sizeCode.toLowerCase()].join('|');
+      const sizeCode = String(size.sizeCode || '').normalize('NFKC').toLowerCase().replace(/[×X]/g, 'x').trim();
+      const colorCode = normalizeStoryColorCode(String(story.colorCode || ''), knownColorCodes);
+      const designCode = String(story.designCode || '').normalize('NFKC').trim().toLowerCase().replace(/\\s+/g, '');
+      const key = [size.productType, designCode, colorCode, sizeCode].join('|');
       const group = groups.get(key) || {
-        productType: String(size.productType), designCode, colorCode,
-        colorName: String(story.colorName || ''), sizeCode, widthCm,
+        productType: String(size.productType), designCode: String(story.designCode || ''),
+        colorCode, colorName: String(story.colorName || ''), sizeCode, widthCm,
         lengthCm: size.productType === 'carpet' ? Number(size.lengthCm) : null,
         rollLengthM: size.productType === 'roll' ? Number(size.rollLengthM) : null,
         rows: 0, quantity: 0, squareMeters: 0, linkedRows: 0, unlinkedRows: 0,
@@ -3042,10 +3079,11 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       readOnly: true,
       warehouseCode: 'WH-CARPET',
       totalStoryRows: stories.length,
-      alreadyReceivedRows: stories.length - pending.length,
+      alreadyReceivedRows: alreadyReceivedIds.size,
       pendingRows: pending.length,
       eligible: total(eligible),
       skippedRows: skipped,
+      inconsistentRows,
       groups: [...groups.values()].map(group => ({ ...group, squareMeters: Number(group.squareMeters.toFixed(2)) })),
       confirmationRequiredBeforePosting: true,
     });
@@ -3054,7 +3092,6 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
     res.status(500).json({ error: 'تعذر إعداد معاينة ترحيل القصات القديمة للمخزن' });
   }
 });
-
 apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory.create'), async (req: AuthRequest, res: Response) => {
   try {
     const storyId = Number(req.params.id);
