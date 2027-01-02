@@ -216,6 +216,14 @@ export function sumUniqueStoryScheduleLengths(
   return Number([...unique.values()].reduce((sum, value) => sum + value, 0).toFixed(4));
 }
 
+/** Extract a story row id from supported finished-goods lot number formats. */
+export function parseStoryIdFromFinishedGoodsLotNumber(value: string): number | null {
+  const match = String(value || '').trim().match(/^FG-STORY-(\\d+)$|^FG-ST-(\\d+)-/);
+  if (!match) return null;
+  const id = Number(match[1] || match[2]);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 /** Normalize design identifiers without removing meaningful separators. */
 export function normalizeStoryDesignCode(value: string): string {
   return String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
