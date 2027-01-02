@@ -75,14 +75,15 @@ async function createDesignSignedUrls(paths: string[]): Promise<Map<string, stri
       const detail = await response.text();
       throw new Error(`تعذر إنشاء روابط عرض آمنة لتصميمات Supabase: HTTP ${response.status} ${detail.slice(0, 500)}`);
     }
-    const items = await response.json() as Array<{ path?: string; signedURL?: string; error?: string }>;
+    const items = await response.json() as Array<{ path?: string; signedURL?: string; signedUrl?: string; error?: string | null }>;
     for (const item of items) {
-      if (!item.path || !item.signedURL || item.error) continue;
-      const url = item.signedURL.startsWith('http')
-        ? item.signedURL
-        : item.signedURL.startsWith('/storage/v1/')
-          ? `${baseUrl}${item.signedURL}`
-          : `${baseUrl}/storage/v1${item.signedURL.startsWith('/') ? '' : '/'}${item.signedURL}`;
+      const signedPath = item.signedURL || item.signedUrl;
+      if (!item.path || !signedPath || item.error) continue;
+      const url = signedPath.startsWith('http')
+        ? signedPath
+        : signedPath.startsWith('/storage/v1/')
+          ? `${baseUrl}${signedPath}`
+          : `${baseUrl}/storage/v1${signedPath.startsWith('/') ? '' : '/'}${signedPath}`;
       signed.set(item.path, url);
     }
   }
