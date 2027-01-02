@@ -1,6 +1,6 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, isStoryScheduleLengthLabel, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, parseStorySourceCount, resolveStorySize, resolveStoryWeight, sumUniqueStoryScheduleLengths } from "./story-calculations";
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryInventoryGroupKey, getStoryScheduleKey, isStoryScheduleLengthLabel, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, parseStorySourceCount, resolveStorySize, resolveStoryWeight, sumUniqueStoryScheduleLengths } from "./story-calculations";
 
 describe("story calculation lookup tables", () => {
   test("extracts story ids only from supported finished-goods lot identifiers", () => {
@@ -172,6 +172,22 @@ describe("story calculation lookup tables", () => {
       sizeCode: "8x25",
       isValid: true,
     });
+  });
+
+  test("keeps inventory preview groups separate by order, batch, and physical dimensions", () => {
+    const base = {
+      orderId: 12, fileName: "a.xlsx", designCode: "as366", colorCode: "ggr03",
+      sizeCode: "16x22", productType: "carpet", widthCm: 160, lengthCm: 220,
+    };
+    const sameNormalizedColor = getStoryInventoryGroupKey({ ...base, colorCode: "ggr" });
+    expect(getStoryInventoryGroupKey(base)).toBe(sameNormalizedColor);
+    expect(getStoryInventoryGroupKey({ ...base, orderId: 13 })).not.toBe(sameNormalizedColor);
+    expect(getStoryInventoryGroupKey({ ...base, widthCm: 180 })).not.toBe(sameNormalizedColor);
+    expect(getStoryInventoryGroupKey({ ...base, lengthCm: 240 })).not.toBe(sameNormalizedColor);
+    expect(getStoryInventoryGroupKey({ ...base, productType: "roll", rollLengthM: 25, lengthCm: null })).not.toBe(sameNormalizedColor);
+    const unlinked = { ...base, orderId: null };
+    expect(getStoryInventoryGroupKey({ ...unlinked, batchId: "batch-a" })).toBe(getStoryInventoryGroupKey({ ...unlinked, batchId: "batch-a" }));
+    expect(getStoryInventoryGroupKey({ ...unlinked, batchId: "batch-a" })).not.toBe(getStoryInventoryGroupKey({ ...unlinked, batchId: "batch-b" }));
   });
 
   test("normalizes equivalent color spellings and numeric suffixes", () => {
