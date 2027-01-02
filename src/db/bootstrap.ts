@@ -1,8 +1,4 @@
-impo
-  await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS dimension_suffix TEXT DEFAULT ''`);
-  await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS machine_number INTEGER`);
-  await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS drawing_tooth INTEGER`);
-rt { pool } from './index.ts';
+import { pool } from './index.ts';
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS profiles (
@@ -382,4 +378,6 @@ export async function ensureSchemaReady(): Promise<void> {
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
   )`);
   await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS dimension_suffix TEXT DEFAULT ''`);
+  await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS machine_number INTEGER`);
+  await pool.query(`ALTER TABLE design_library ADD COLUMN IF NOT EXISTS drawing_tooth INTEGER`);
 }
