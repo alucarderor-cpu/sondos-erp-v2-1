@@ -53,7 +53,6 @@ export function DesignLibraryView() {
 
   const load = async () => {
     setLoading(true);
-    setError('');
     try { setRows(await apiFetch<DesignRow[]>('/api/designs')); }
     catch (e) { setError(e instanceof Error ? e.message : 'تعذر تحميل المكتبة'); }
     finally { setLoading(false); }
