@@ -2992,7 +2992,12 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
         }).from(finishedGoodsTransactions)
           .where(inArray(finishedGoodsTransactions.sourceStoryRowId, storyIds))
       : [];
-    const receiptByStoryId = new Map(receipts.map(receipt => [Number(receipt.sourceStoryRowId), Number(receipt.lotId)]));
+    const receiptByStoryId = new Map<number, number>(receipts.map(receipt => [Number(receipt.sourceStoryRowId), Number(receipt.lotId)] as const));
+    const receiptCountByStoryId = new Map<number, number>();
+    for (const receipt of receipts) {
+      const id = Number(receipt.sourceStoryRowId);
+      receiptCountByStoryId.set(id, (receiptCountByStoryId.get(id) || 0) + 1);
+    }
     const receiptLotIds = [...new Set(receipts.map(receipt => Number(receipt.lotId)))];
     const receiptLots = receiptLotIds.length
       ? await db.select({ id: finishedGoodsLots.id }).from(finishedGoodsLots).where(inArray(finishedGoodsLots.id, receiptLotIds))
@@ -3010,7 +3015,10 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       const hasReceipt = receiptByStoryId.has(id);
       const hasLegacyLot = legacyLotIds.has(id);
       const receiptLotIsValid = hasReceipt && validReceiptLotIds.has(receiptByStoryId.get(id)!);
-      if (hasReceipt && receiptLotIsValid) {
+      const hasDuplicateReceipts = (receiptCountByStoryId.get(id) || 0) > 1;
+      if (hasDuplicateReceipts) {
+        inconsistentRows.push({ id, fileName: story.fileName, sourceRow: Number(story.sourceRow), issue: 'يوجد أكثر من حركة استلام مرتبطة بصف القصة نفسه' });
+      } else if (hasReceipt && receiptLotIsValid) {
         alreadyReceivedIds.add(id);
       } else if (hasReceipt || hasLegacyLot) {
         inconsistentRows.push({
@@ -3055,7 +3063,7 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       eligible.push(story);
       const sizeCode = String(size.sizeCode || '').normalize('NFKC').toLowerCase().replace(/[×X]/g, 'x').trim();
       const colorCode = normalizeStoryColorCode(String(story.colorCode || ''), knownColorCodes);
-      const designCode = String(story.designCode || '').normalize('NFKC').trim().toLowerCase().replace(/\\s+/g, '');
+      const designCode = String(story.designCode || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
       const key = [size.productType, designCode, colorCode, sizeCode].join('|');
       const group = groups.get(key) || {
         productType: String(size.productType), designCode: String(story.designCode || ''),
