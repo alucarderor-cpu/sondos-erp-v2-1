@@ -48,7 +48,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, sumUniqueStoryScheduleLengths, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, sumUniqueStoryScheduleLengths, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 import { consumeMatchingFingerprint, fingerprintProductionImportRow, parseProductionImportPayload, splitProductionImportNames } from './production-import-dedupe.ts';
@@ -3019,8 +3019,7 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
     }).from(finishedGoodsLots).where(sql`(${finishedGoodsLots.lotNumber} like 'FG-STORY-%' or ${finishedGoodsLots.lotNumber} like 'FG-ST-%')`);
     const legacyLotIdsByStory = new Map<number, number[]>();
     for (const lot of legacyLots) {
-      const match = String(lot.lotNumber).match(/^FG-STORY-(\d+)$|^FG-ST-(\d+)-/);
-      const storyId = match ? Number(match[1] || match[2]) : 0;
+      const storyId = parseStoryIdFromFinishedGoodsLotNumber(String(lot.lotNumber));
       if (!storyId) continue;
       const ids = legacyLotIdsByStory.get(storyId) || [];
       ids.push(Number(lot.id));
@@ -3113,6 +3112,9 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       totalStoryRows: stories.length,
       alreadyReceivedRows: alreadyReceivedIds.size,
       pendingRows: pending.length,
+      eligibleRows: eligible.length,
+      skippedCount: skipped.length,
+      inconsistentCount: inconsistentRows.length,
       eligible: total(eligible),
       skippedRows: skipped,
       inconsistentRows,
