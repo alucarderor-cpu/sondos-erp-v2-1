@@ -14,7 +14,9 @@ type DesignRow = {
   modifierCode: string;
   colorCandidate: string;
   variantCode: string;
-  machinePatternCode: string;\n  machineNumber: number | null;\n  drawingTooth: number | null;
+  machinePatternCode: string;
+  machineNumber: number | null;
+  drawingTooth: number | null;
   dimensionCode: string;
   dimensionSuffix: string;
   dimensionValues: string;
