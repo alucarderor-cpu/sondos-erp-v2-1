@@ -320,6 +320,10 @@ function FinishedGoodsView() {
         <div><h3 className="text-sm font-semibold">معاينة ترحيل القصات القديمة</h3><p className="text-[11px] text-slate-600 dark:text-slate-400">قراءة فقط — لا يتم إضافة أي كمية للمخزن من هذه الشاشة.</p></div>
         <span className="text-[10px] px-2 py-1 rounded bg-white dark:bg-slate-900 border">تاريخ المعاينة: {new Date().toLocaleString('ar-EG')}</span>
       </div>
+      <div className={`p-3 rounded-lg border text-xs ${backfillPreview.warehouse?.exists && backfillPreview.warehouse?.isActive ? 'border-emerald-300 bg-emerald-50 dark:bg-emerald-950/20 dark:border-emerald-900' : 'border-amber-300 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-900'}`}>
+        <b>المخزن المستهدف: WH-CARPET</b>
+        <span className="mr-2">{backfillPreview.warehouse?.exists ? (backfillPreview.warehouse?.isActive ? `موجود ونشط — ${backfillPreview.warehouse?.name || ''}` : 'موجود لكنه غير نشط') : 'غير موجود في قاعدة البيانات'}</span>
+      </div>
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
         <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">إجمالي صفوف القصات</span><b className="block text-lg">{backfillPreview.totalStoryRows}</b></div>
         <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">مستلمة سابقًا</span><b className="block text-lg">{backfillPreview.alreadyReceivedRows}</b></div>
