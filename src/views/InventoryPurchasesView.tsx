@@ -277,6 +277,17 @@ function FinishedGoodsView() {
   const [form,setForm]=useState({warehouseId:'',designId:'',customerId:'',productType:'carpet',color:'',widthCm:'400',lengthCm:'200',rollLengthM:'25',quantity:'1',notes:''});
   const [move,setMove]=useState({lotId:'',txType:'out',quantity:'1',reason:''});
   const [transfer,setTransfer]=useState({lotId:'',targetWarehouseId:'',quantity:'1'});
+  const [backfillPreview,setBackfillPreview]=useState<any>(null);
+  const [backfillLoading,setBackfillLoading]=useState(false);
+  const [backfillError,setBackfillError]=useState<string|null>(null);
+  const loadBackfillPreview=async()=>{
+    try{
+      setBackfillLoading(true);setBackfillError(null);
+      const preview=await apiFetch<any>('/api/stories/inventory-backfill/preview');
+      setBackfillPreview(preview);
+    }catch(e){setBackfillError(e instanceof Error?e.message:'تعذر تحميل معاينة ترحيل القصات');}
+    finally{setBackfillLoading(false);}
+  };
   const load=async()=>{try{setLoading(true);setError(null);const d=await apiFetch<any>('/api/inventory/finished-goods');setData(d);if(d.warehouses[0]&&!form.warehouseId)setForm(p=>({...p,warehouseId:String(d.warehouses[0].id)}));if(d.warehouses[0]&&!transfer.targetWarehouseId)setTransfer(p=>({...p,targetWarehouseId:String(d.warehouses[0].id)}));}catch(e){setError(e instanceof Error?e.message:'تعذر تحميل مخزن السجاد');}finally{setLoading(false);}};
   useEffect(()=>{load();},[]);
   const submit=async(e:React.FormEvent)=>{e.preventDefault();try{await apiFetch('/api/inventory/finished-goods',{method:'POST',body:JSON.stringify({...form,warehouseId:Number(form.warehouseId),designId:form.designId?Number(form.designId):null,customerId:form.customerId?Number(form.customerId):null,widthCm:Number(form.widthCm),lengthCm:form.productType==='carpet'?Number(form.lengthCm):null,rollLengthM:form.productType==='roll'?Number(form.rollLengthM):null,quantity:Number(form.quantity)})});setShow(false);await load();}catch(e){setError(e instanceof Error?e.message:'تعذر حفظ الدفعة');}};
@@ -299,7 +310,37 @@ function FinishedGoodsView() {
     return [...groups.values()].sort((a:any,b:any) => String(a.designCode || a.designName || '').localeCompare(String(b.designCode || b.designName || ''), 'ar'));
   })();
   return <section className="mt-8 space-y-4">
-    <PageHeader title="مخزن السجاد والمنتج التام" subtitle="رصيد السجاد والرولات حسب التصميم والعميل والمقاس واللون وطول الرول" action={hasPermission('inventory.manage')?<button type="button" onClick={()=>setShow(!show)} className="px-3 py-2 text-xs bg-teal-700 text-white rounded-lg">{show?'إلغاء':'إضافة رصيد'}</button>:undefined}/>
+    <PageHeader title="مخزن السجاد والمنتج التام" subtitle="رصيد السجاد والرولات حسب التصميم والعميل والمقاس واللون وطول الرول" action={<div className="flex flex-wrap gap-2">
+      {hasPermission('inventory.view')&&<button type="button" onClick={loadBackfillPreview} disabled={backfillLoading} className="px-3 py-2 text-xs border border-indigo-600 text-indigo-700 dark:text-indigo-300 rounded-lg disabled:opacity-50">{backfillLoading?'جاري إعداد المعاينة…':'معاينة القصات القديمة'}</button>}
+      {hasPermission('inventory.manage')&&<button type="button" onClick={()=>setShow(!show)} className="px-3 py-2 text-xs bg-teal-700 text-white rounded-lg">{show?'إلغاء':'إضافة رصيد'}</button>}
+    </div>}/>
+    {backfillError&&<ErrorBanner message={backfillError} onRetry={loadBackfillPreview}/>}
+    {backfillPreview&&<div className="border border-indigo-200 dark:border-indigo-900 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/20 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h3 className="text-sm font-semibold">معاينة ترحيل القصات القديمة</h3><p className="text-[11px] text-slate-600 dark:text-slate-400">قراءة فقط — لا يتم إضافة أي كمية للمخزن من هذه الشاشة.</p></div>
+        <span className="text-[10px] px-2 py-1 rounded bg-white dark:bg-slate-900 border">تاريخ المعاينة: {new Date().toLocaleString('ar-EG')}</span>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
+        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">إجمالي صفوف القصات</span><b className="block text-lg">{backfillPreview.totalStoryRows}</b></div>
+        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">مستلمة سابقًا</span><b className="block text-lg">{backfillPreview.alreadyReceivedRows}</b></div>
+        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">في انتظار الترحيل</span><b className="block text-lg">{backfillPreview.pendingRows}</b></div>
+        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">الصفوف الصالحة</span><b className="block text-lg">{backfillPreview.eligible?.rows||0}</b></div>
+        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">المساحة الصالحة</span><b className="block text-lg">{Number(backfillPreview.eligible?.squareMeters||0).toLocaleString('en-US',{maximumFractionDigits:2})} م²</b></div>
+      </div>
+      <div className="flex flex-wrap gap-4 text-xs"><span>الكمية: <b>{Number(backfillPreview.eligible?.quantity||0).toLocaleString('en-US')}</b></span><span>صفوف مستبعدة: <b>{backfillPreview.skippedRows?.length||0}</b></span><span>حالات عدم تطابق: <b>{backfillPreview.inconsistentRows?.length||0}</b></span><span>مجموعات المنتجات: <b>{backfillPreview.groups?.length||0}</b></span></div>
+      {((backfillPreview.skippedRows?.length||0)>0||(backfillPreview.inconsistentRows?.length||0)>0)&&<div className="p-3 rounded-lg border border-amber-300 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-xs space-y-2">
+        <b>صفوف تحتاج مراجعة قبل أي ترحيل</b>
+        {backfillPreview.skippedRows?.map((x:any)=><p key={'skip-'+x.id}>صف #{x.id} — {x.fileName} / السطر {x.sourceRow}: {x.reason}</p>)}
+        {backfillPreview.inconsistentRows?.map((x:any)=><p key={'issue-'+x.id}>صف #{x.id} — {x.fileName} / السطر {x.sourceRow}: {x.issue}</p>)}
+      </div>}
+      <div className="overflow-x-auto rounded-lg border bg-white dark:bg-slate-900">
+        <table className="w-full min-w-[850px] text-right text-xs">
+          <thead className="bg-slate-100 dark:bg-slate-800"><tr>{['الطلبية','النوع','التصميم','اللون','المقاس','عدد الصفوف','الكمية','المساحة م²'].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead>
+          <tbody>{backfillPreview.groups?.length?backfillPreview.groups.map((x:any,i:number)=><tr key={[x.orderId??'legacy',x.productType,x.designCode,x.colorCode,x.sizeCode].join('|')} className="border-t dark:border-slate-800"><td className="p-2">{x.orderId??'قصات قديمة غير مرتبطة'}</td><td className="p-2">{x.productType==='carpet'?'سجاد':'رول'}</td><td className="p-2 font-mono">{x.designCode||'—'}</td><td className="p-2">{x.colorName||x.colorCode||'—'}</td><td className="p-2">{x.sizeCode}</td><td className="p-2">{x.rows}</td><td className="p-2 font-semibold">{x.quantity}</td><td className="p-2">{Number(x.squareMeters||0).toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr>):<tr><td colSpan={8} className="p-4 text-center text-slate-500">لا توجد مجموعات صالحة للترحيل</td></tr>}</tbody>
+        </table>
+      </div>
+      <div className="flex justify-end"><button type="button" onClick={()=>setBackfillPreview(null)} className="px-3 py-2 text-xs border rounded-lg">إغلاق المعاينة</button></div>
+    </div>}
     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
       <div className="p-3 rounded-lg border bg-white dark:bg-slate-900"><div className="text-slate-500">إجمالي قطع السجاد</div><b className="block text-xl">{carpets.reduce((n:number,x:any)=>n+Number(x.quantity||0),0).toLocaleString('en-US')}</b></div>
       <div className="p-3 rounded-lg border bg-white dark:bg-slate-900"><div className="text-slate-500">إجمالي الرولات</div><b className="block text-xl">{rolls.reduce((n:number,x:any)=>n+Number(x.quantity||0),0).toLocaleString('en-US')}</b></div>
