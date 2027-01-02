@@ -176,7 +176,7 @@ describe("story calculation lookup tables", () => {
 
   test("keeps inventory preview groups separate by order, batch, and physical dimensions", () => {
     const base = {
-      orderId: 12, fileName: "a.xlsx", designCode: "as366", colorCode: "ggr03",
+      orderId: 12, fileName: "a.xlsx", designCode: "as366", colorCode: normalizeStoryColorCode("ggr03", ["ggr"]),
       sizeCode: "16x22", productType: "carpet", widthCm: 160, lengthCm: 220,
     };
     const sameNormalizedColor = getStoryInventoryGroupKey({ ...base, colorCode: "ggr" });
