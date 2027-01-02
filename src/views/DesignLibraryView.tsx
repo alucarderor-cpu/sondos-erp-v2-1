@@ -47,6 +47,9 @@ export function DesignLibraryView() {
   const [currentFile, setCurrentFile] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [failureStage, setFailureStage] = useState<'storage_upload' | 'database_register' | ''>('');
+  const [pendingRegistration, setPendingRegistration] = useState<{ fileName: string; relativePath: string; storagePath: string; downloadUrl: string; contentType: string; fileSize: number } | null>(null);
+  const [retryingRegistration, setRetryingRegistration] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -68,13 +71,15 @@ export function DesignLibraryView() {
     if (!fileList?.length || !firebaseUser || !canUpload) return;
     const files = Array.from(fileList).filter((f) => /\.(jpe?g|png|bmp|webp)$/i.test(f.name));
     if (!files.length) { setError('لم يتم العثور على صور بصيغ JPG أو PNG أو BMP أو WEBP داخل المجلد.'); return; }
-    setUploading(true); setError(''); setNotice('');
+    setUploading(true); setError(''); setNotice(''); setFailureStage(''); setPendingRegistration(null);
     const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
     let completedBytes = 0, uploaded = 0, failed = 0, skipped = 0;
     let firstFailure = '';
     for (const file of files) {
       const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
       setCurrentFile(relativePath);
+      let stage: 'storage_upload' | 'database_register' = 'storage_upload';
+      let registrationPayload: { fileName: string; relativePath: string; storagePath: string; downloadUrl: string; contentType: string; fileSize: number } | null = null;
       try {
         const safeRelative = relativePath.split('/').map((part) => encodeURIComponent(part)).join('/');
         const storagePath = `design-library/${firebaseUser.uid}/${Date.now()}-${safeRelative}`;
@@ -89,16 +94,11 @@ export function DesignLibraryView() {
           }, reject, () => resolve());
         });
         const downloadUrl = await getDownloadURL(task.snapshot.ref);
+        registrationPayload = { fileName: file.name, relativePath, storagePath, downloadUrl, contentType: file.type || 'application/octet-stream', fileSize: file.size };
+        stage = 'database_register';
         await apiFetch('/api/designs/register', {
           method: 'POST',
-          body: JSON.stringify({
-            fileName: file.name,
-            relativePath,
-            storagePath,
-            downloadUrl,
-            contentType: file.type || 'application/octet-stream',
-            fileSize: file.size,
-          }),
+          body: JSON.stringify(registrationPayload),
         });
         uploaded += 1;
       } catch (e) {
@@ -106,7 +106,10 @@ export function DesignLibraryView() {
         const err = e as { code?: string; message?: string };
         const code = typeof err?.code === 'string' ? err.code : 'unknown';
         const message = e instanceof Error ? e.message : String(e);
-        firstFailure = `الملف: ${relativePath}\nكود الخطأ: ${code}\nالتفاصيل: ${message}`;
+        setFailureStage(stage);
+        if (stage === 'database_register' && registrationPayload) setPendingRegistration(registrationPayload);
+        const stageLabel = stage === 'storage_upload' ? 'رفع الصورة إلى Firebase Storage' : 'تسجيل بيانات الصورة في قاعدة البيانات';
+        firstFailure = `المرحلة: ${stageLabel}\nالملف: ${relativePath}\nكود الخطأ: ${code}\nالتفاصيل: ${message}`;
         console.error('Design upload failed:', relativePath, e);
         // Stop on the first failure: the same configuration/auth problem would
         // otherwise cause thousands of identical failed attempts.
@@ -118,9 +121,27 @@ export function DesignLibraryView() {
     }
     setUploading(false); setCurrentFile('');
     setNotice(`اكتمل رفع ${uploaded} ملف، وفشل ${failed} ملف، وتم إيقاف ${skipped} ملف لتجنب تكرار نفس الخطأ. إجمالي حجم المجلد: ${formatBytes(totalBytes)}.`);
-    if (failed) setError(`توقف الرفع عند أول خطأ حتى لا نكرر الفشل آلاف المرات.\n${firstFailure}\n\nراجع تفعيل Firebase Storage ونشر قواعد Storage وصلاحية المستخدم، ثم أعد المحاولة بعد الإصلاح.`);
+    if (failed) setError(`توقف الرفع عند أول خطأ حتى لا نكرر الفشل آلاف المرات.\n${firstFailure}`);
     if (inputRef.current) inputRef.current.value = '';
     await load();
+  };
+
+  const retryDatabaseRegistration = async () => {
+    if (!pendingRegistration) return;
+    setRetryingRegistration(true);
+    setError('');
+    try {
+      await apiFetch('/api/designs/register', { method: 'POST', body: JSON.stringify(pendingRegistration) });
+      setPendingRegistration(null);
+      setFailureStage('');
+      setNotice('تم تسجيل بيانات الصورة بنجاح دون إعادة رفعها إلى Storage.');
+      await load();
+    } catch (e) {
+      const err = e as { code?: string };
+      setError(`فشل تسجيل البيانات مرة أخرى. كود الخطأ: ${err?.code || 'API/HTTP'}\nالتفاصيل: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setRetryingRegistration(false);
+    }
   };
 
   return (
@@ -154,7 +175,7 @@ export function DesignLibraryView() {
         </div>
       )}
       {notice && <div className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">{notice}</div>}
-      {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">{error}</div>}
+      {error && <div role="alert" aria-live="assertive" className="rounded-lg border-2 border-red-400 bg-red-50 p-4 text-sm text-red-800 shadow-sm dark:border-red-700 dark:bg-red-950/50 dark:text-red-200"><div className="mb-2 flex items-center gap-2 font-bold"><span aria-hidden="true">⚠</span> تفاصيل فشل رفع التصميم</div><pre className="whitespace-pre-wrap break-words font-sans leading-6">{error}</pre>{pendingRegistration && <div className="mt-3 flex flex-wrap items-center gap-3"><span className="text-xs">الصورة موجودة بالفعل في Storage؛ يمكنك إعادة تسجيل بياناتها دون رفعها مرة أخرى.</span><button type="button" disabled={retryingRegistration} onClick={() => void retryDatabaseRegistration()} className="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white disabled:opacity-50">{retryingRegistration ? 'جارٍ إعادة التسجيل...' : 'إعادة تسجيل البيانات فقط'}</button></div>}</div>}
 
       <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3">
