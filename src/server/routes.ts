@@ -3064,7 +3064,7 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
     const eligible: typeof pending = [];
     const skipped: Array<{ id: number; fileName: string; sourceRow: number; reason: string }> = [];
     const groups = new Map<string, {
-      orderId: number | null; productType: string; designCode: string; colorCode: string; colorName: string;
+      orderId: number | null; batchId: string | null; productType: string; designCode: string; colorCode: string; colorName: string;
       sizeCode: string; widthCm: number; lengthCm: number | null; rollLengthM: number | null;
       rows: number; quantity: number; squareMeters: number; linkedRows: number; unlinkedRows: number;
     }>();
@@ -3092,10 +3092,16 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       const sizeCode = String(size.sizeCode || '').normalize('NFKC').toLowerCase().replace(/[×X]/g, 'x').trim();
       const colorCode = normalizeStoryColorCode(String(story.colorCode || ''), knownColorCodes);
       const designCode = String(story.designCode || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
-      const orderScope = story.orderId == null ? 'legacy-unlinked' : String(story.orderId);
-      const key = [orderScope, size.productType, designCode, colorCode, sizeCode].join('|');
+      const batchId = String(payload.uploadBatchId || '').trim() || null;
+      const scope = story.orderId != null
+        ? ['order', String(story.orderId)]
+        : batchId
+          ? ['batch', batchId]
+          : ['legacy-unlinked-order'];
+      const key = [...scope, size.productType, designCode, colorCode, sizeCode].join('|');
       const group = groups.get(key) || {
         orderId: story.orderId == null ? null : Number(story.orderId),
+        batchId: story.orderId == null ? batchId : null,
         productType: String(size.productType), designCode: String(story.designCode || ''),
         colorCode, colorName: String(story.colorName || ''), sizeCode, widthCm,
         lengthCm: size.productType === 'carpet' ? Number(size.lengthCm) : null,
