@@ -2988,10 +2988,17 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       adjustedCount: orderStories.adjustedCount,
       rawPayload: orderStories.rawPayload,
     }).from(orderStories).orderBy(orderStories.id);
-    const colorDefinitions = await db.select({ code: lookupDefinitions.code })
-      .from(lookupDefinitions)
-      .where(and(eq(lookupDefinitions.category, 'color_code'), eq(lookupDefinitions.isActive, true)));
+    const [colorDefinitions, targetWarehouseRows] = await Promise.all([
+      db.select({ code: lookupDefinitions.code })
+        .from(lookupDefinitions)
+        .where(and(eq(lookupDefinitions.category, 'color_code'), eq(lookupDefinitions.isActive, true))),
+      db.select({ id: warehouses.id, nameAr: warehouses.nameAr, isActive: warehouses.isActive })
+        .from(warehouses)
+        .where(eq(warehouses.code, 'WH-CARPET'))
+        .limit(1),
+    ]);
     const knownColorCodes = colorDefinitions.map((definition) => definition.code);
+    const targetWarehouse = targetWarehouseRows[0] || null;
     const storyIds = stories.map(story => Number(story.id));
     const receipts = storyIds.length
       ? await db.select({
@@ -3109,6 +3116,9 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
     res.json({
       readOnly: true,
       warehouseCode: 'WH-CARPET',
+      warehouse: targetWarehouse
+        ? { exists: true, id: Number(targetWarehouse.id), name: targetWarehouse.nameAr, isActive: Boolean(targetWarehouse.isActive) }
+        : { exists: false, id: null, name: null, isActive: false },
       totalStoryRows: stories.length,
       alreadyReceivedRows: alreadyReceivedIds.size,
       pendingRows: pending.length,
