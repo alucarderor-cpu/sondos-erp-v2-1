@@ -2966,6 +2966,95 @@ apiRouter.patch('/stories/file/link-order', requireAuth, requirePermission('cutt
   }
 });
 
+apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermission('inventory.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const stories = await db.select({
+      id: orderStories.id,
+      fileName: orderStories.fileName,
+      sourceRow: orderStories.sourceRow,
+      orderId: orderStories.orderId,
+      designId: orderStories.designId,
+      designCode: orderStories.designCode,
+      colorCode: orderStories.colorCode,
+      colorName: orderStories.colorName,
+      adjustedCount: orderStories.adjustedCount,
+      rawPayload: orderStories.rawPayload,
+    }).from(orderStories).orderBy(orderStories.id);
+    const storyIds = stories.map(story => Number(story.id));
+    const receipts = storyIds.length
+      ? await db.select({ sourceStoryRowId: finishedGoodsTransactions.sourceStoryRowId })
+          .from(finishedGoodsTransactions)
+          .where(inArray(finishedGoodsTransactions.sourceStoryRowId, storyIds))
+      : [];
+    const receivedIds = new Set(receipts.map(receipt => Number(receipt.sourceStoryRowId)));
+    const pending = stories.filter(story => !receivedIds.has(Number(story.id)));
+    const eligible: typeof pending = [];
+    const skipped: Array<{ id: number; fileName: string; sourceRow: number; reason: string }> = [];
+    const groups = new Map<string, {
+      productType: string; designCode: string; colorCode: string; colorName: string;
+      sizeCode: string; widthCm: number; lengthCm: number | null; rollLengthM: number | null;
+      rows: number; quantity: number; squareMeters: number; linkedRows: number; unlinkedRows: number;
+    }>();
+    for (const story of pending) {
+      const payload = (story.rawPayload || {}) as any;
+      const size = payload.parsedSize || {};
+      const calculation = payload.calculation || {};
+      const quantity = Number(story.adjustedCount || 0);
+      const squareMeters = Number(calculation.squareMeters);
+      const widthCm = Number(size.widthCm);
+      const valid = Number.isInteger(quantity) && quantity > 0 &&
+        ['carpet', 'roll'].includes(String(size.productType || '')) &&
+        Number.isFinite(widthCm) && widthCm > 0 &&
+        Number.isFinite(squareMeters) && squareMeters > 0 &&
+        (size.productType !== 'carpet' || Number(size.lengthCm) > 0) &&
+        (size.productType !== 'roll' || Number(size.rollLengthM) > 0);
+      if (!valid) {
+        skipped.push({
+          id: Number(story.id), fileName: story.fileName, sourceRow: Number(story.sourceRow),
+          reason: 'العدد أو نوع المنتج أو المقاس أو المساحة غير مكتملة',
+        });
+        continue;
+      }
+      eligible.push(story);
+      const sizeCode = String(size.sizeCode || '');
+      const colorCode = String(story.colorCode || '');
+      const designCode = String(story.designCode || '');
+      const key = [size.productType, designCode.toLowerCase(), colorCode.toLowerCase(), sizeCode.toLowerCase()].join('|');
+      const group = groups.get(key) || {
+        productType: String(size.productType), designCode, colorCode,
+        colorName: String(story.colorName || ''), sizeCode, widthCm,
+        lengthCm: size.productType === 'carpet' ? Number(size.lengthCm) : null,
+        rollLengthM: size.productType === 'roll' ? Number(size.rollLengthM) : null,
+        rows: 0, quantity: 0, squareMeters: 0, linkedRows: 0, unlinkedRows: 0,
+      };
+      group.rows += 1;
+      group.quantity += quantity;
+      group.squareMeters += squareMeters;
+      if (story.orderId == null) group.unlinkedRows += 1; else group.linkedRows += 1;
+      groups.set(key, group);
+    }
+    const total = (rows: typeof eligible) => ({
+      rows: rows.length,
+      quantity: rows.reduce((sum, story) => sum + Number(story.adjustedCount || 0), 0),
+      squareMeters: Number(rows.reduce((sum, story) => sum + Number(((story.rawPayload || {}) as any)?.calculation?.squareMeters || 0), 0).toFixed(2)),
+    });
+    res.json({
+      readOnly: true,
+      warehouseCode: 'WH-CARPET',
+      totalStoryRows: stories.length,
+      alreadyReceivedRows: stories.length - pending.length,
+      pendingRows: pending.length,
+      eligible: total(eligible),
+      skippedRows: skipped,
+      groups: [...groups.values()].map(group => ({ ...group, squareMeters: Number(group.squareMeters.toFixed(2)) })),
+      confirmationRequiredBeforePosting: true,
+    });
+  } catch (error) {
+    console.error('Preview story inventory backfill failed:', error);
+    res.status(500).json({ error: 'تعذر إعداد معاينة ترحيل القصات القديمة للمخزن' });
+  }
+});
+
 apiRouter.post('/stories/:id/receive', requireAuth, requirePermission('inventory.create'), async (req: AuthRequest, res: Response) => {
   try {
     const storyId = Number(req.params.id);
