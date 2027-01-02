@@ -102,13 +102,21 @@ export function DesignLibraryView() {
         uploaded += 1;
       } catch (e) {
         failed += 1;
-        const err = e as { code?: string; message?: string };
+        const err = e as { code?: string; message?: string; serverResponse?: unknown; status?: number; customData?: Record<string, unknown> };
         const code = typeof err?.code === 'string' ? err.code : 'unknown';
         const message = e instanceof Error ? e.message : String(e);
+        const serverResponse = err?.serverResponse ?? err?.customData?.serverResponse;
+        const diagnostics = [
+          message,
+          err?.status ? `HTTP status: ${err.status}` : '',
+          serverResponse ? `استجابة Firebase: ${typeof serverResponse === 'string' ? serverResponse : JSON.stringify(serverResponse)}` : '',
+          err?.customData ? `بيانات إضافية: ${JSON.stringify(err.customData)}` : '',
+          `Bucket: ${storage.app.options.storageBucket || 'غير محدد'}`,
+        ].filter(Boolean).join('\\n');
         setFailureStage(stage);
         if (stage === 'database_register' && registrationPayload) setPendingRegistration(registrationPayload);
         const stageLabel = stage === 'storage_upload' ? 'رفع الصورة إلى Firebase Storage' : 'تسجيل بيانات الصورة في قاعدة البيانات';
-        firstFailure = `المرحلة: ${stageLabel}\nالملف: ${relativePath}\nكود الخطأ: ${code}\nالتفاصيل: ${message}`;
+        firstFailure = `المرحلة: ${stageLabel}\\nالملف: ${relativePath}\\nكود الخطأ: ${code}\\nالتفاصيل: ${diagnostics}`;
         console.error('Design upload failed:', relativePath, e);
         // Stop on the first failure: the same configuration/auth problem would
         // otherwise cause thousands of identical failed attempts.
