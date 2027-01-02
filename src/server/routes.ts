@@ -3058,7 +3058,7 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
     const eligible: typeof pending = [];
     const skipped: Array<{ id: number; fileName: string; sourceRow: number; reason: string }> = [];
     const groups = new Map<string, {
-      productType: string; designCode: string; colorCode: string; colorName: string;
+      orderId: number | null; productType: string; designCode: string; colorCode: string; colorName: string;
       sizeCode: string; widthCm: number; lengthCm: number | null; rollLengthM: number | null;
       rows: number; quantity: number; squareMeters: number; linkedRows: number; unlinkedRows: number;
     }>();
@@ -3086,8 +3086,10 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       const sizeCode = String(size.sizeCode || '').normalize('NFKC').toLowerCase().replace(/[×X]/g, 'x').trim();
       const colorCode = normalizeStoryColorCode(String(story.colorCode || ''), knownColorCodes);
       const designCode = String(story.designCode || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
-      const key = [size.productType, designCode, colorCode, sizeCode].join('|');
+      const orderScope = story.orderId == null ? 'legacy-unlinked' : String(story.orderId);
+      const key = [orderScope, size.productType, designCode, colorCode, sizeCode].join('|');
       const group = groups.get(key) || {
+        orderId: story.orderId == null ? null : Number(story.orderId),
         productType: String(size.productType), designCode: String(story.designCode || ''),
         colorCode, colorName: String(story.colorName || ''), sizeCode, widthCm,
         lengthCm: size.productType === 'carpet' ? Number(size.lengthCm) : null,
