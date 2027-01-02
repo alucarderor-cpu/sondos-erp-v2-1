@@ -3004,10 +3004,12 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       ? await db.select({
           sourceStoryRowId: finishedGoodsTransactions.sourceStoryRowId,
           lotId: finishedGoodsTransactions.lotId,
+          quantity: finishedGoodsTransactions.quantity,
         }).from(finishedGoodsTransactions)
           .where(inArray(finishedGoodsTransactions.sourceStoryRowId, storyIds))
       : [];
     const receiptByStoryId = new Map<number, number>(receipts.map(receipt => [Number(receipt.sourceStoryRowId), Number(receipt.lotId)] as const));
+    const receiptQuantityByStoryId = new Map<number, number>(receipts.map(receipt => [Number(receipt.sourceStoryRowId), Number(receipt.quantity)] as const));
     const receiptCountByStoryId = new Map<number, number>();
     for (const receipt of receipts) {
       const id = Number(receipt.sourceStoryRowId);
@@ -3015,8 +3017,18 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
     }
     const receiptLotIds = [...new Set(receipts.map(receipt => Number(receipt.lotId)))];
     const receiptLots = receiptLotIds.length
-      ? await db.select({ id: finishedGoodsLots.id }).from(finishedGoodsLots).where(inArray(finishedGoodsLots.id, receiptLotIds))
+      ? await db.select({
+          id: finishedGoodsLots.id,
+          quantity: finishedGoodsLots.quantity,
+          productType: finishedGoodsLots.productType,
+          widthCm: finishedGoodsLots.widthCm,
+          lengthCm: finishedGoodsLots.lengthCm,
+          rollLengthM: finishedGoodsLots.rollLengthM,
+          squareMeters: finishedGoodsLots.squareMeters,
+          orderId: finishedGoodsLots.orderId,
+        }).from(finishedGoodsLots).where(inArray(finishedGoodsLots.id, receiptLotIds))
       : [];
+    const receiptLotById = new Map(receiptLots.map(lot => [Number(lot.id), lot] as const));
     const validReceiptLotIds = new Set(receiptLots.map(lot => Number(lot.id)));
     // Detect both the current deterministic lot numbers and the older manual-receive format.
     // This prevents an orphaned legacy lot from being silently counted as pending stock.
@@ -3039,7 +3051,21 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       const hasReceipt = receiptByStoryId.has(id);
       const associatedLotIds = legacyLotIdsByStory.get(id) || [];
       const receiptLotId = receiptByStoryId.get(id);
-      const receiptLotIsValid = hasReceipt && validReceiptLotIds.has(receiptLotId!);
+      const receiptLot = receiptLotId == null ? null : receiptLotById.get(receiptLotId);
+      const storyPayload = (story.rawPayload || {}) as any;
+      const storySize = storyPayload.parsedSize || {};
+      const expectedQuantity = Number(story.adjustedCount || 0);
+      const expectedSquareMeters = Number(storyPayload.calculation?.squareMeters);
+      const receiptMatchesStory = Boolean(receiptLot) &&
+        Number(receiptQuantityByStoryId.get(id)) === expectedQuantity &&
+        Number(receiptLot!.quantity) === expectedQuantity &&
+        String(receiptLot!.productType || '') === String(storySize.productType || '') &&
+        Number(receiptLot!.widthCm) === Number(storySize.widthCm) &&
+        (storySize.productType !== 'carpet' || Number(receiptLot!.lengthCm) === Number(storySize.lengthCm)) &&
+        (storySize.productType !== 'roll' || Number(receiptLot!.rollLengthM) === Number(storySize.rollLengthM)) &&
+        Math.abs(Number(receiptLot!.squareMeters) - expectedSquareMeters) <= 0.01 &&
+        (story.orderId == null || Number(receiptLot!.orderId) === Number(story.orderId));
+      const receiptLotIsValid = hasReceipt && validReceiptLotIds.has(receiptLotId!) && receiptMatchesStory;
       const hasDuplicateReceipts = (receiptCountByStoryId.get(id) || 0) > 1;
       const hasOrphanOrExtraLot = associatedLotIds.some(lotId => !hasReceipt || lotId !== receiptLotId);
       if (hasDuplicateReceipts) {
@@ -3053,7 +3079,9 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
           id,
           fileName: story.fileName,
           sourceRow: Number(story.sourceRow),
-          issue: 'حركة الاستلام موجودة لكن دفعة المخزون المرتبطة غير موجودة',
+          issue: receiptLot
+            ? 'بيانات حركة الاستلام أو كمية/مقاس دفعة المخزون لا تطابق صف القصة'
+            : 'حركة الاستلام موجودة لكن دفعة المخزون المرتبطة غير موجودة',
         });
       }
     }
