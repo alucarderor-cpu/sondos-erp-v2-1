@@ -41,7 +41,7 @@ export function parseDesignFileName(fileName: string): ParsedDesignCode {
   return {
     originalFileName: leaf, originalCode, designCode, modifierCode, colorCandidate, variantCode,
     machinePatternCode, machineNumber, drawingTooth, dimensionCode, dimensionSuffix, dimensionValues,
-    confidence: head && machinePatternCode && dimensionValues ? 'candidate' : head || machinePatternCode ? 'partial' : 'unparsed',
+    confidence: head && machineNumber !== null && drawingTooth !== null && dimensionValues ? 'candidate' : head || machinePatternCode ? 'partial' : 'unparsed',
     reviewReasons,
   };
 }
