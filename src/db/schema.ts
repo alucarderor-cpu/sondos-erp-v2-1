@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
@@ -633,7 +634,11 @@ export const finishedGoodsTransactions = pgTable('finished_goods_transactions', 
   sourceCuttingEntryId: integer('source_cutting_entry_id').references(() => cuttingEntries.id),
   sourceStoryRowId: bigint('source_story_row_id', { mode: 'number' }).references(() => orderStories.id),
   createdAt: timestamp('created_at').notNull().defaultNow(),
-});
+}, (table) => ({
+  sourceStoryRowUnique: uniqueIndex('finished_goods_transactions_source_story_row_uidx')
+    .on(table.sourceStoryRowId)
+    .where(sql`${table.sourceStoryRowId} is not null`),
+}));
 
 export const auditLogs = pgTable('audit_logs', {
   id: serial('id').primaryKey(),
