@@ -2897,22 +2897,50 @@ apiRouter.patch('/stories/file/link-order', requireAuth, requirePermission('cutt
       if (existingOrderIds.length && (existingOrderIds.length !== 1 || existingOrderIds[0] !== orderId)) {
         throw new Error('STORY_FILE_ALREADY_LINKED');
       }
-      if (existingOrderIds.length === 1 && existingOrderIds[0] === orderId) {
-        return { orderId, rowsCount: rows.length, alreadyLinked: true, designIds: [] as number[] };
-      }
+      const alreadyLinked = existingOrderIds.length === 1 && existingOrderIds[0] === orderId;
       const designIds = [...new Set(rows.map(row => row.designId).filter((id): id is number => id != null))];
       for (const designId of designIds) await assertDesignCustomer(tx, designId, order.customerId);
-      await tx.update(orderStories).set({ orderId, status: 'linked' }).where(eq(orderStories.storagePath, storagePath));
+      if (!alreadyLinked) {
+        await tx.update(orderStories).set({ orderId, status: 'linked' }).where(eq(orderStories.storagePath, storagePath));
+      }
       const priorLinks = designIds.length
         ? await tx.select({ designId: orderDesigns.designId }).from(orderDesigns)
             .where(and(eq(orderDesigns.orderId, orderId), inArray(orderDesigns.designId, designIds)))
         : [];
-      const alreadyLinked = new Set(priorLinks.map(link => link.designId));
-      const newLinks = designIds.filter(id => !alreadyLinked.has(id)).map(designId => ({
+      const existingDesignLinks = new Set(priorLinks.map(link => link.designId));
+      const newLinks = designIds.filter(id => !existingDesignLinks.has(id)).map(designId => ({
         orderId, designId, linkedByUid: req.authContext!.uid,
       }));
       if (newLinks.length) await tx.insert(orderDesigns).values(newLinks);
-      return { orderId, rowsCount: rows.length, alreadyLinked: false, designIds };
+
+      // Story rows are received into finished goods immediately on import, even
+      // when they are not linked to an order yet. Keep those existing stock lots
+      // in sync when the file is linked later, including customer and order item.
+      const orderDesignLinks = designIds.length
+        ? await tx.select({ designId: orderDesigns.designId, orderItemId: orderDesigns.orderItemId })
+            .from(orderDesigns)
+            .where(and(eq(orderDesigns.orderId, orderId), inArray(orderDesigns.designId, designIds)))
+        : [];
+      const orderItemByDesign = new Map(orderDesignLinks.map(link => [Number(link.designId), link.orderItemId]));
+      const storyIds = rows.map(row => Number(row.id));
+      const receipts = await tx.select({
+        sourceStoryRowId: finishedGoodsTransactions.sourceStoryRowId,
+        lotId: finishedGoodsTransactions.lotId,
+      }).from(finishedGoodsTransactions)
+        .where(inArray(finishedGoodsTransactions.sourceStoryRowId, storyIds));
+      const storyById = new Map(rows.map(row => [Number(row.id), row]));
+      for (const receipt of receipts) {
+        if (receipt.sourceStoryRowId == null) continue;
+        const story = storyById.get(Number(receipt.sourceStoryRowId));
+        if (!story) continue;
+        await tx.update(finishedGoodsLots).set({
+          orderId,
+          customerId: order.customerId,
+          orderItemId: story.designId ? orderItemByDesign.get(Number(story.designId)) ?? null : null,
+          updatedAt: new Date(),
+        }).where(eq(finishedGoodsLots.id, Number(receipt.lotId)));
+      }
+      return { orderId, rowsCount: rows.length, alreadyLinked, designIds };
     });
     if (!linked.alreadyLinked) {
       await writeAuditLog({
