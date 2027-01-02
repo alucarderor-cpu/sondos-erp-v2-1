@@ -323,11 +323,11 @@ function FinishedGoodsView() {
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
         <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">إجمالي صفوف القصات</span><b className="block text-lg">{backfillPreview.totalStoryRows}</b></div>
         <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">مستلمة سابقًا</span><b className="block text-lg">{backfillPreview.alreadyReceivedRows}</b></div>
-        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">في انتظار الترحيل</span><b className="block text-lg">{backfillPreview.pendingRows}</b></div>
-        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">الصفوف الصالحة</span><b className="block text-lg">{backfillPreview.eligible?.rows||0}</b></div>
+        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">غير مستلمة (قبل فحص الصلاحية)</span><b className="block text-lg">{backfillPreview.pendingRows}</b></div>
+        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">صالحة للترحيل</span><b className="block text-lg">{backfillPreview.eligibleRows ?? backfillPreview.eligible?.rows ?? 0}</b></div>
         <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border"><span className="text-slate-500">المساحة الصالحة</span><b className="block text-lg">{Number(backfillPreview.eligible?.squareMeters||0).toLocaleString('en-US',{maximumFractionDigits:2})} م²</b></div>
       </div>
-      <div className="flex flex-wrap gap-4 text-xs"><span>الكمية: <b>{Number(backfillPreview.eligible?.quantity||0).toLocaleString('en-US')}</b></span><span>صفوف مستبعدة: <b>{backfillPreview.skippedRows?.length||0}</b></span><span>حالات عدم تطابق: <b>{backfillPreview.inconsistentRows?.length||0}</b></span><span>مجموعات المنتجات: <b>{backfillPreview.groups?.length||0}</b></span></div>
+      <div className="flex flex-wrap gap-4 text-xs"><span>الكمية: <b>{Number(backfillPreview.eligible?.quantity||0).toLocaleString('en-US')}</b></span><span>صفوف مستبعدة: <b>{backfillPreview.skippedCount ?? backfillPreview.skippedRows?.length ?? 0}</b></span><span>حالات عدم تطابق: <b>{backfillPreview.inconsistentCount ?? backfillPreview.inconsistentRows?.length ?? 0}</b></span><span>مجموعات المنتجات: <b>{backfillPreview.groups?.length||0}</b></span></div>
       {((backfillPreview.skippedRows?.length||0)>0||(backfillPreview.inconsistentRows?.length||0)>0)&&<div className="p-3 rounded-lg border border-amber-300 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-xs space-y-2">
         <b>صفوف تحتاج مراجعة قبل أي ترحيل</b>
         {backfillPreview.skippedRows?.map((x:any)=><p key={'skip-'+x.id}>صف #{x.id} — {x.fileName} / السطر {x.sourceRow}: {x.reason}</p>)}
