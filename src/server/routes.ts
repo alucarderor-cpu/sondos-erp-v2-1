@@ -48,7 +48,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, sumUniqueStoryScheduleLengths, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryInventoryGroupKey, sumUniqueStoryScheduleLengths, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, parseStorySourceCount, resolveStorySize, resolveStoryWeight } from './story-calculations.ts';
 import { hasLegacyFinishedGoodsLotForStoryFile } from './story-deletion-guard.ts';
 import { isSafeStoryStoragePath, parseStoryStorageCleanupState, serializeStoryStorageCleanupState } from './story-storage-cleanup.ts';
 import { consumeMatchingFingerprint, fingerprintProductionImportRow, parseProductionImportPayload, splitProductionImportNames } from './production-import-dedupe.ts';
@@ -3075,12 +3075,16 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       const quantity = Number(story.adjustedCount || 0);
       const squareMeters = Number(calculation.squareMeters);
       const widthCm = Number(size.widthCm);
+      const resolvedSize = resolveStorySize(String(size.sizeCode || ''));
       const valid = Number.isInteger(quantity) && quantity > 0 &&
         ['carpet', 'roll'].includes(String(size.productType || '')) &&
         Number.isFinite(widthCm) && widthCm > 0 &&
         Number.isFinite(squareMeters) && squareMeters > 0 &&
-        (size.productType !== 'carpet' || Number(size.lengthCm) > 0) &&
-        (size.productType !== 'roll' || Number(size.rollLengthM) > 0);
+        Boolean(resolvedSize) &&
+        resolvedSize?.productType === size.productType &&
+        Number(resolvedSize?.widthCm) === widthCm &&
+        (size.productType !== 'carpet' || (Number(size.lengthCm) > 0 && Number(resolvedSize?.lengthCm) === Number(size.lengthCm))) &&
+        (size.productType !== 'roll' || (Number(size.rollLengthM) > 0 && Number(resolvedSize?.rollLengthM) === Number(size.rollLengthM)));
       if (!valid) {
         skipped.push({
           id: Number(story.id), fileName: story.fileName, sourceRow: Number(story.sourceRow),
@@ -3093,14 +3097,17 @@ apiRouter.get('/stories/inventory-backfill/preview', requireAuth, requirePermiss
       const colorCode = normalizeStoryColorCode(String(story.colorCode || ''), knownColorCodes);
       const designCode = String(story.designCode || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
       const batchId = String(payload.uploadBatchId || '').trim() || null;
-      const key = getStoryCutGroupKey({
+      const key = getStoryInventoryGroupKey({
         orderId: story.orderId == null ? null : Number(story.orderId),
-        storagePath: '',
         fileName: String(story.fileName || ''),
         batchId,
         designCode,
         colorCode,
         sizeCode,
+        productType: String(size.productType),
+        widthCm,
+        lengthCm: size.productType === 'carpet' ? Number(size.lengthCm) : null,
+        rollLengthM: size.productType === 'roll' ? Number(size.rollLengthM) : null,
       });
       const group = groups.get(key) || {
         orderId: story.orderId == null ? null : Number(story.orderId),
