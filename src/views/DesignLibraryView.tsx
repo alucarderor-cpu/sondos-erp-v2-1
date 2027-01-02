@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import { apiFetch } from '../lib/api.ts';
-import { storage } from '../lib/firebase.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { parseDesignFileName } from '../lib/design-code-parser.ts';
 
@@ -100,23 +98,21 @@ export function DesignLibraryView() {
       let stage: 'image_compression' | 'storage_upload' | 'database_register' = 'image_compression';
       let registrationPayload: { fileName: string; relativePath: string; storagePath: string; downloadUrl: string; contentType: string; fileSize: number } | null = null;
       try {
-        const safeRelative = relativePath.split('/').map((part) => encodeURIComponent(part)).join('/');
         const compressed = await compressDesignImage(file);
         stage = 'storage_upload';
-        const safeWebpPath = safeRelative.replace(/\.[^.]+$/, '');
-        const storagePath = `design-library/${firebaseUser.uid}/${Date.now()}-${safeWebpPath}.webp`;
-        const task = uploadBytesResumable(ref(storage, storagePath), compressed, {
-          contentType: 'image/webp',
-          customMetadata: { originalFileName: file.name, relativePath, originalFileSize: String(file.size), compression: 'webp-500-q82' },
-        });
-        await new Promise<void>((resolve, reject) => {
-          task.on('state_changed', (snapshot) => {
-            const activeProgress = snapshot.bytesTransferred;
-            setProgress(Math.min(100, Math.round(((completedBytes + (activeProgress / Math.max(compressed.size, 1)) * file.size) / Math.max(totalBytes, 1)) * 100)));
-          }, reject, () => resolve());
-        });
-        const downloadUrl = await getDownloadURL(task.snapshot.ref);
-        registrationPayload = { fileName: file.name, relativePath, storagePath, downloadUrl, contentType: 'image/webp', fileSize: compressed.size };
+        const query = new URLSearchParams({ fileName: file.name, relativePath });
+        const uploadedFile = await apiFetch<{ storagePath: string; downloadUrl: string; contentType: string; fileSize: number }>(
+          `/api/designs/upload?${query.toString()}`,
+          { method: 'POST', headers: { 'Content-Type': 'image/webp' }, body: compressed },
+        );
+        registrationPayload = {
+          fileName: file.name,
+          relativePath,
+          storagePath: uploadedFile.storagePath,
+          downloadUrl: uploadedFile.downloadUrl,
+          contentType: uploadedFile.contentType,
+          fileSize: uploadedFile.fileSize,
+        };
         stage = 'database_register';
         await apiFetch('/api/designs/register', {
           method: 'POST',
@@ -132,13 +128,12 @@ export function DesignLibraryView() {
         const diagnostics = [
           message,
           err?.status ? `HTTP status: ${err.status}` : '',
-          serverResponse ? `استجابة Firebase: ${typeof serverResponse === 'string' ? serverResponse : JSON.stringify(serverResponse)}` : '',
+          serverResponse ? `استجابة الخادم: ${typeof serverResponse === 'string' ? serverResponse : JSON.stringify(serverResponse)}` : '',
           err?.customData ? `بيانات إضافية: ${JSON.stringify(err.customData)}` : '',
-          `Bucket: ${storage.app.options.storageBucket || 'غير محدد'}`,
         ].filter(Boolean).join('\\n');
         setFailureStage(stage);
         if (stage === 'database_register' && registrationPayload) setPendingRegistration(registrationPayload);
-        const stageLabel = stage === 'image_compression' ? 'ضغط الصورة وتحويلها إلى WebP' : stage === 'storage_upload' ? 'رفع الصورة إلى Firebase Storage' : 'تسجيل بيانات الصورة في قاعدة البيانات';
+        const stageLabel = stage === 'image_compression' ? 'ضغط الصورة وتحويلها إلى WebP' : stage === 'storage_upload' ? 'رفع الصورة إلى Supabase Storage' : 'تسجيل بيانات الصورة في قاعدة البيانات';
         firstFailure = `المرحلة: ${stageLabel}\\nالملف: ${relativePath}\\nكود الخطأ: ${code}\\nالتفاصيل: ${diagnostics}`;
         console.error('Design upload failed:', relativePath, e);
         // Stop on the first failure: the same configuration/auth problem would

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import type { Response } from 'express';
 import { desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
@@ -40,6 +40,55 @@ import { APP_ROLES } from '../shared/rbac.ts';
 import type { RoleCode } from '../shared/rbac.ts';
 
 export const apiRouter = Router();
+
+const DESIGN_STORAGE_BUCKET = 'design-files';
+const SIGNED_URL_TTL_SECONDS = 60 * 60;
+
+function getDesignStorageConfig() {
+  const projectRef = process.env.SUPABASE_PROJECT_REF;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!projectRef || !serviceKey) {
+    throw new Error('إعدادات Supabase Storage غير مكتملة على الخادم (SUPABASE_PROJECT_REF / SUPABASE_SERVICE_ROLE_KEY).');
+  }
+  return { baseUrl: `https://${projectRef}.supabase.co`, serviceKey };
+}
+
+function encodeStoragePath(path: string): string {
+  return path.split('/').map((part) => encodeURIComponent(part)).join('/');
+}
+
+async function createDesignSignedUrls(paths: string[]): Promise<Map<string, string>> {
+  const { baseUrl, serviceKey } = getDesignStorageConfig();
+  const signed = new Map<string, string>();
+  for (let offset = 0; offset < paths.length; offset += 100) {
+    const batch = paths.slice(offset, offset + 100);
+    const response = await fetch(`${baseUrl}/storage/v1/object/sign/${DESIGN_STORAGE_BUCKET}`, {
+      method: 'POST',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ expiresIn: SIGNED_URL_TTL_SECONDS, paths: batch }),
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(`تعذر إنشاء روابط عرض آمنة لتصميمات Supabase: HTTP ${response.status} ${detail.slice(0, 500)}`);
+    }
+    const items = await response.json() as Array<{ path?: string; signedURL?: string; error?: string }>;
+    for (const item of items) {
+      if (!item.path || !item.signedURL || item.error) continue;
+      const url = item.signedURL.startsWith('http')
+        ? item.signedURL
+        : item.signedURL.startsWith('/storage/v1/')
+          ? `${baseUrl}${item.signedURL}`
+          : `${baseUrl}/storage/v1${item.signedURL.startsWith('/') ? '' : '/'}${item.signedURL}`;
+      signed.set(item.path, url);
+    }
+  }
+  return signed;
+}
+
 
 function computeBuntPerUnit(widthCm: number, lengthCm: number, densityPicks: number, factor: number): number {
   const val = (widthCm * lengthCm * densityPicks * factor) / 1000;
@@ -1883,10 +1932,70 @@ apiRouter.get('/audit-logs', requireAuth, requirePermission('audit.view'), async
 apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (_req: AuthRequest, res: Response) => {
   try {
     const rows = await db.select().from(designLibrary).orderBy(desc(designLibrary.id)).limit(2000);
+    const supabaseRows = rows.filter((row) => row.storagePath.startsWith('supabase-design-library/'));
+    if (supabaseRows.length) {
+      const signedUrls = await createDesignSignedUrls(supabaseRows.map((row) => row.storagePath));
+      for (const row of supabaseRows) {
+        const signedUrl = signedUrls.get(row.storagePath);
+        if (signedUrl) row.downloadUrl = signedUrl;
+      }
+    }
     res.json(rows);
   } catch (error) {
     console.error('Design library fetch failed:', error);
-    res.status(500).json({ error: 'تعذر تحميل مكتبة التصميمات' });
+    res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر تحميل مكتبة التصميمات' });
+  }
+});
+
+apiRouter.post('/designs/upload', requireAuth, requirePermission('orders.manage'), express.raw({ type: 'image/webp', limit: '4mb' }), async (req: AuthRequest, res: Response) => {
+  try {
+    const fileName = typeof req.query.fileName === 'string' ? req.query.fileName.trim() : '';
+    const relativePath = typeof req.query.relativePath === 'string' ? req.query.relativePath : fileName;
+    if (!fileName || !relativePath || fileName.length > 500 || relativePath.length > 1500) {
+      return res.status(400).json({ error: 'اسم الملف أو مساره غير صالح.' });
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return res.status(400).json({ error: 'لم تصل بيانات صورة WebP إلى الخادم.' });
+    }
+
+    const safeRelative = relativePath
+      .split(/[\\/]/)
+      .filter(Boolean)
+      .map((part) => part.normalize('NFKC').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120))
+      .filter((part) => part !== '.' && part !== '..')
+      .join('/');
+    if (!safeRelative) return res.status(400).json({ error: 'مسار التصميم لا يحتوي على اسم صالح.' });
+
+    const storagePath = `supabase-design-library/${req.authContext!.uid}/${Date.now()}-${safeRelative.replace(/\\.[^.]+$/, '')}.webp`;
+    const { baseUrl, serviceKey } = getDesignStorageConfig();
+    const uploadResponse = await fetch(`${baseUrl}/storage/v1/object/${DESIGN_STORAGE_BUCKET}/${encodeStoragePath(storagePath)}`, {
+      method: 'POST',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        'Content-Type': 'image/webp',
+        'x-upsert': 'false',
+        'cache-control': '3600',
+      },
+      body: req.body,
+    });
+    if (!uploadResponse.ok) {
+      const detail = await uploadResponse.text();
+      console.error('Supabase design upload failed:', uploadResponse.status, detail.slice(0, 1000));
+      return res.status(uploadResponse.status >= 400 && uploadResponse.status < 500 ? uploadResponse.status : 502).json({
+        error: `فشل رفع الصورة إلى Supabase Storage (HTTP ${uploadResponse.status}): ${detail.slice(0, 500)}`,
+      });
+    }
+
+    const signedUrls = await createDesignSignedUrls([storagePath]);
+    const downloadUrl = signedUrls.get(storagePath);
+    if (!downloadUrl) {
+      return res.status(502).json({ error: 'تم رفع الصورة إلى Supabase لكن تعذر إنشاء رابط عرض آمن لها.' });
+    }
+    res.status(201).json({ storagePath, downloadUrl, contentType: 'image/webp', fileSize: req.body.length });
+  } catch (error) {
+    console.error('Supabase design upload endpoint failed:', error);
+    res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر رفع التصميم إلى Supabase Storage' });
   }
 });
 
@@ -1894,7 +2003,7 @@ apiRouter.post('/designs/register', requireAuth, requirePermission('orders.manag
   try {
     const { fileName, relativePath, storagePath, downloadUrl, contentType, fileSize } = req.body ?? {};
     if (typeof fileName !== 'string' || !fileName.trim() ||
-        typeof storagePath !== 'string' || !storagePath.startsWith('design-library/') ||
+        typeof storagePath !== 'string' || (!storagePath.startsWith('design-library/') && !storagePath.startsWith('supabase-design-library/')) ||
         typeof downloadUrl !== 'string' || !/^https:\/\//i.test(downloadUrl)) {
       return res.status(400).json({ error: 'بيانات ملف التصميم غير مكتملة أو غير صالحة' });
     }
