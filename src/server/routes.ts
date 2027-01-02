@@ -2870,6 +2870,12 @@ apiRouter.post('/stories/import', requireAuth, requirePermission('cutting.create
     if (message === 'STORY_UPLOAD_ALREADY_ABORTED') {
       return res.status(409).json({ error: 'تم إلغاء رفع ملف القصة وتنظيفه؛ ارفع الملف مرة أخرى قبل الاستيراد.' });
     }
+    if (message === 'STORY_INVENTORY_CALCULATION_INCOMPLETE') {
+      return res.status(409).json({ error: 'نوع المنتج أو المقاس أو المساحة غير مكتملة في أحد صفوف القصة؛ لم يتم حفظ الاستيراد أو ترحيل المخزون.' });
+    }
+    if (message === 'CARPET_WAREHOUSE_MISSING') {
+      return res.status(409).json({ error: 'مخزن السجاد WH-CARPET غير موجود أو غير نشط؛ لم يتم حفظ الاستيراد.' });
+    }
     res.status(500).json({ error: error instanceof Error ? error.message : 'تعذر استيراد ملف القصة' });
   }
 });
