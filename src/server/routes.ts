@@ -9,6 +9,7 @@ import {
   buntCalculations,
   customers,
   cuttingEntries,
+  designLibrary,
   downtimeReasons,
   employeeRoles,
   employees,
@@ -32,6 +33,7 @@ import {
   warehouses,
 } from '../db/schema.ts';
 import { writeAuditLog } from '../db/audit.ts';
+import { parseDesignFileName } from '../lib/design-code-parser.ts';
 import { requireAuth, requirePermission } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { APP_ROLES } from '../shared/rbac.ts';
@@ -1873,5 +1875,72 @@ apiRouter.get('/audit-logs', requireAuth, requirePermission('audit.view'), async
   } catch (error) {
     console.error('Fetch audit logs failed:', error);
     res.status(500).json({ error: 'تعذر جلب سجل التدقيق' });
+  }
+});
+
+
+// 13. Design Library
+apiRouter.get('/designs', requireAuth, requirePermission('orders.view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const rows = await db.select().from(designLibrary).orderBy(desc(designLibrary.id)).limit(2000);
+    res.json(rows);
+  } catch (error) {
+    console.error('Design library fetch failed:', error);
+    res.status(500).json({ error: 'تعذر تحميل مكتبة التصميمات' });
+  }
+});
+
+apiRouter.post('/designs/register', requireAuth, requirePermission('orders.manage'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { fileName, relativePath, storagePath, downloadUrl, contentType, fileSize } = req.body ?? {};
+    if (typeof fileName !== 'string' || !fileName.trim() ||
+        typeof storagePath !== 'string' || !storagePath.startsWith('design-library/') ||
+        typeof downloadUrl !== 'string' || !/^https:\/\//i.test(downloadUrl)) {
+      return res.status(400).json({ error: 'بيانات ملف التصميم غير مكتملة أو غير صالحة' });
+    }
+    const safeSize = Number(fileSize);
+    if (!Number.isFinite(safeSize) || safeSize < 0) {
+      return res.status(400).json({ error: 'حجم الملف غير صالح' });
+    }
+
+    const existing = await db.select().from(designLibrary).where(eq(designLibrary.storagePath, storagePath));
+    if (existing[0]) return res.json({ ...existing[0], alreadyRegistered: true });
+
+    const parsed = parseDesignFileName(fileName);
+    const [saved] = await db.insert(designLibrary).values({
+      originalFileName: fileName.slice(0, 500),
+      relativePath: typeof relativePath === 'string' ? relativePath.slice(0, 1500) : '',
+      originalCode: parsed.originalCode,
+      designCode: parsed.designCode ?? '',
+      modifierCode: parsed.modifierCode ?? '',
+      colorCandidate: parsed.colorCandidate ?? '',
+      variantCode: parsed.variantCode ?? '',
+      machinePatternCode: parsed.machinePatternCode ?? '',
+      dimensionCode: parsed.dimensionCode ?? '',
+      dimensionValues: parsed.dimensionValues ? JSON.stringify(parsed.dimensionValues) : '',
+      parserConfidence: parsed.confidence,
+      reviewReasons: JSON.stringify(parsed.reviewReasons),
+      storagePath,
+      downloadUrl,
+      contentType: typeof contentType === 'string' ? contentType.slice(0, 200) : 'application/octet-stream',
+      fileSize: safeSize,
+      uploadedByUid: req.authContext!.uid,
+    }).returning();
+
+    await writeAuditLog({
+      actorUid: req.authContext!.uid,
+      actorEmail: req.authContext!.email,
+      actorRole: req.authContext!.actualRole,
+      action: 'DESIGN_UPLOADED',
+      tableName: 'design_library',
+      recordId: saved!.id,
+      summaryAr: `إضافة تصميم إلى المكتبة: ${fileName}`,
+      afterData: { id: saved!.id, originalFileName: fileName, originalCode: parsed.originalCode, storagePath },
+    });
+
+    res.status(201).json(saved);
+  } catch (error) {
+    console.error('Design registration failed:', error);
+    res.status(500).json({ error: 'تعذر تسجيل بيانات التصميم بعد رفع الملف' });
   }
 });

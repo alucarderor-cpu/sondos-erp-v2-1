@@ -17,6 +17,7 @@ import {
   Users,
   UserCheck,
   FileSearch,
+  Images,
   X,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
@@ -30,6 +31,7 @@ import { EmployeesAttendanceView, MachinesShiftsView } from './views/MachinesEmp
 import { InventoryView, PurchasesView } from './views/InventoryPurchasesView.tsx';
 import { ReportsImportView } from './views/ReportsImportView.tsx';
 import { AuditLogsView, UsersRolesView } from './views/UsersAuditView.tsx';
+import { DesignLibraryView } from './views/DesignLibraryView.tsx';
 
 const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   dashboard: Activity,
@@ -45,6 +47,7 @@ const MODULE_ICONS: Record<string, React.ComponentType<{ className?: string }>> 
   reports: BarChart3,
   users: Shield,
   audit: FileSearch,
+  designs: Images,
 };
 
 const KNOWN_MODULE_KEYS = new Set(ERP_MODULES.map((m) => m.key));
@@ -136,6 +139,8 @@ function ErpShell() {
         return <DashboardView onNavigate={navigateTo} />;
       case 'orders':
         return <OrdersView />;
+      case 'designs':
+        return <DesignLibraryView />;
       case 'customers':
         return <CustomersView />;
       case 'production':

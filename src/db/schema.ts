@@ -406,3 +406,27 @@ export const auditLogs = pgTable('audit_logs', {
   afterData: text('after_data').default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+
+// 8. Design library (original assets remain in Firebase Storage)
+export const designLibrary = pgTable('design_library', {
+  id: serial('id').primaryKey(),
+  originalFileName: text('original_file_name').notNull(),
+  relativePath: text('relative_path').notNull().default(''),
+  originalCode: text('original_code').notNull(),
+  designCode: text('design_code').default(''),
+  modifierCode: text('modifier_code').default(''),
+  colorCandidate: text('color_candidate').default(''),
+  variantCode: text('variant_code').default(''),
+  machinePatternCode: text('machine_pattern_code').default(''),
+  dimensionCode: text('dimension_code').default(''),
+  dimensionValues: text('dimension_values').default(''),
+  parserConfidence: text('parser_confidence').notNull().default('unparsed'),
+  reviewReasons: text('review_reasons').notNull().default('[]'),
+  storagePath: text('storage_path').notNull().unique(),
+  downloadUrl: text('download_url').notNull(),
+  contentType: text('content_type').notNull().default('application/octet-stream'),
+  fileSize: doublePrecision('file_size').notNull().default(0),
+  uploadedByUid: text('uploaded_by_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

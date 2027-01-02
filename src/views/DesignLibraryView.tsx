@@ -1,0 +1,176 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
+import { apiFetch } from '../lib/api.ts';
+import { storage } from '../lib/firebase.ts';
+import { useAuth } from '../context/AuthContext.tsx';
+import { parseDesignFileName } from '../lib/design-code-parser.ts';
+
+type DesignRow = {
+  id: number;
+  originalFileName: string;
+  relativePath: string;
+  originalCode: string;
+  designCode: string;
+  modifierCode: string;
+  colorCandidate: string;
+  variantCode: string;
+  machinePatternCode: string;
+  dimensionCode: string;
+  dimensionValues: string;
+  parserConfidence: string;
+  reviewReasons: string;
+  downloadUrl: string;
+  fileSize: number;
+  createdAt: string;
+};
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 بايت';
+  const units = ['بايت', 'KB', 'MB', 'GB'];
+  let value = bytes, unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+  return `${value.toFixed(unit > 1 ? 2 : 0)} ${units[unit]}`;
+}
+
+export function DesignLibraryView() {
+  const { firebaseUser, hasPermission } = useAuth();
+  const canUpload = hasPermission('orders.manage');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [rows, setRows] = useState<DesignRow[]>([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [currentFile, setCurrentFile] = useState('');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+
+  const load = async () => {
+    setLoading(true);
+    setError('');
+    try { setRows(await apiFetch<DesignRow[]>('/api/designs')); }
+    catch (e) { setError(e instanceof Error ? e.message : 'تعذر تحميل المكتبة'); }
+    finally { setLoading(false); }
+  };
+
+  useEffect(() => { void load(); }, []);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) => [r.originalFileName, r.originalCode, r.designCode, r.colorCandidate, r.variantCode, r.machinePatternCode].some((v) => (v || '').toLowerCase().includes(q)));
+  }, [rows, search]);
+
+  const uploadFolder = async (fileList: FileList | null) => {
+    if (!fileList?.length || !firebaseUser || !canUpload) return;
+    const files = Array.from(fileList).filter((f) => /\.(jpe?g|png|bmp|webp)$/i.test(f.name));
+    if (!files.length) { setError('لم يتم العثور على صور بصيغ JPG أو PNG أو BMP أو WEBP داخل المجلد.'); return; }
+    setUploading(true); setError(''); setNotice('');
+    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+    let completedBytes = 0, uploaded = 0, failed = 0;
+    for (const file of files) {
+      const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+      setCurrentFile(relativePath);
+      try {
+        const safeRelative = relativePath.split('/').map((part) => encodeURIComponent(part)).join('/');
+        const storagePath = `design-library/${firebaseUser.uid}/${Date.now()}-${safeRelative}`;
+        const task = uploadBytesResumable(ref(storage, storagePath), file, {
+          contentType: file.type || 'application/octet-stream',
+          customMetadata: { originalFileName: file.name, relativePath },
+        });
+        await new Promise<void>((resolve, reject) => {
+          task.on('state_changed', (snapshot) => {
+            const activeProgress = snapshot.bytesTransferred;
+            setProgress(Math.min(100, Math.round(((completedBytes + activeProgress) / Math.max(totalBytes, 1)) * 100)));
+          }, reject, () => resolve());
+        });
+        const downloadUrl = await getDownloadURL(task.snapshot.ref);
+        await apiFetch('/api/designs/register', {
+          method: 'POST',
+          body: JSON.stringify({
+            fileName: file.name,
+            relativePath,
+            storagePath,
+            downloadUrl,
+            contentType: file.type || 'application/octet-stream',
+            fileSize: file.size,
+          }),
+        });
+        uploaded += 1;
+      } catch (e) {
+        failed += 1;
+        console.error('Design upload failed:', relativePath, e);
+      }
+      completedBytes += file.size;
+      setProgress(Math.min(100, Math.round((completedBytes / Math.max(totalBytes, 1)) * 100)));
+    }
+    setUploading(false); setCurrentFile('');
+    setNotice(`اكتمل رفع ${uploaded} ملف، وتعذر ${failed} ملف. إجمالي حجم المجلد: ${formatBytes(totalBytes)}.`);
+    if (failed) setError('بعض الملفات لم تكتمل. راجع إعدادات Firebase Storage واتصال الإنترنت ثم أعد اختيار الملفات المتعثرة.');
+    if (inputRef.current) inputRef.current.value = '';
+    await load();
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">مكتبة التصميمات</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">أرشيف مركزي للتصميمات مع قراءة مبدئية لأكواد الملفات والاحتفاظ بالاسم الأصلي.</p>
+        </div>
+        {canUpload && (
+          <button type="button" disabled={uploading} onClick={() => inputRef.current?.click()} className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            {uploading ? 'جارٍ رفع المجلد...' : 'رفع مجلد تصميمات'}
+          </button>
+        )}
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          accept=".jpg,.jpeg,.png,.bmp,.webp"
+          className="hidden"
+          {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
+          onChange={(e) => void uploadFolder(e.target.files)}
+        />
+      </div>
+
+      {uploading && (
+        <div className="rounded-lg border border-teal-200 bg-teal-50 p-4 dark:border-teal-900 dark:bg-teal-950/30">
+          <div className="flex justify-between gap-3 text-sm"><span className="font-semibold">رفع الملفات باستكمال الرفع</span><span className="font-mono">{progress}%</span></div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"><div className="h-full bg-teal-600 transition-all" style={{ width: `${progress}%` }} /></div>
+          <p className="mt-2 truncate text-xs text-slate-600 dark:text-slate-400">{currentFile}</p>
+        </div>
+      )}
+      {notice && <div className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">{notice}</div>}
+      {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">{error}</div>}
+
+      <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث بكود التصميم أو اللون أو اسم الملف..." className="w-full max-w-md rounded-md border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" />
+          <span className="text-xs text-slate-500">{filtered.length} تصميم</span>
+        </div>
+        {loading ? <p className="py-8 text-center text-sm text-slate-500">جارٍ تحميل التصميمات...</p> : filtered.length === 0 ? (
+          <div className="py-12 text-center text-sm text-slate-500">{rows.length ? 'لا توجد نتائج مطابقة.' : 'المكتبة فارغة. ارفع مجلد التصميمات للبدء.'}</div>
+        ) : (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[900px] text-right text-xs">
+              <thead><tr className="border-b text-slate-500 dark:border-slate-800">
+                <th className="p-2">معاينة</th><th className="p-2">اسم الملف الأصلي</th><th className="p-2">التصميم</th><th className="p-2">التعديل</th><th className="p-2">اللون المقترح</th><th className="p-2">الرقم</th><th className="p-2">كود الماكينة/المسنن</th><th className="p-2">المقاس</th><th className="p-2">الحجم</th>
+              </tr></thead>
+              <tbody className="divide-y dark:divide-slate-800">
+                {filtered.map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="p-2"><a href={r.downloadUrl} target="_blank" rel="noreferrer"><img src={r.downloadUrl} alt={r.originalFileName} loading="lazy" className="h-14 w-14 rounded object-cover" /></a></td>
+                    <td className="max-w-[220px] truncate p-2 font-mono" title={r.originalFileName}>{r.originalFileName}</td>
+                    <td className="p-2 font-mono">{r.designCode || '—'}</td><td className="p-2 font-mono">{r.modifierCode || '—'}</td><td className="p-2 font-mono">{r.colorCandidate || '—'}</td><td className="p-2 font-mono">{r.variantCode || '—'}</td><td className="p-2 font-mono">{r.machinePatternCode || '—'}</td><td className="p-2 font-mono">{r.dimensionCode || '—'}</td><td className="p-2">{formatBytes(r.fileSize)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      <p className="text-xs text-slate-500 dark:text-slate-400">ملاحظة: تقسيم اللون والمقاس قراءة مبدئية. لا يتم تحويل كود 247 إلى ماكينة أو مسنن تلقائيًا قبل اعتماد قواعد الأكواد من عينة الملفات.</p>
+    </div>
+  );
+}

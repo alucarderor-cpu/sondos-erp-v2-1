@@ -350,8 +350,30 @@ export async function ensureSchemaReady(): Promise<void> {
   const check = await pool.query<{ ready: string | null }>(
     "SELECT to_regclass('public.audit_logs') AS ready"
   );
-  if (check.rows[0]?.ready) {
-    return;
+  if (!check.rows[0]?.ready) {
+    await pool.query(SCHEMA_SQL);
   }
-  await pool.query(SCHEMA_SQL);
+  // Additive migration: older installations already have audit_logs, so the
+  // initial bootstrap SQL is skipped. Keep this CREATE outside that branch.
+  await pool.query(`CREATE TABLE IF NOT EXISTS design_library (
+    id SERIAL PRIMARY KEY,
+    original_file_name TEXT NOT NULL,
+    relative_path TEXT NOT NULL DEFAULT '',
+    original_code TEXT NOT NULL,
+    design_code TEXT DEFAULT '',
+    modifier_code TEXT DEFAULT '',
+    color_candidate TEXT DEFAULT '',
+    variant_code TEXT DEFAULT '',
+    machine_pattern_code TEXT DEFAULT '',
+    dimension_code TEXT DEFAULT '',
+    dimension_values TEXT DEFAULT '',
+    parser_confidence TEXT NOT NULL DEFAULT 'unparsed',
+    review_reasons TEXT NOT NULL DEFAULT '[]',
+    storage_path TEXT NOT NULL UNIQUE,
+    download_url TEXT NOT NULL,
+    content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+    file_size DOUBLE PRECISION NOT NULL DEFAULT 0,
+    uploaded_by_uid TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+  )`);
 }
