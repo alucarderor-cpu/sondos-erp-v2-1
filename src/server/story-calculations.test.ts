@@ -1,8 +1,17 @@
 // @ts-ignore Bun supplies this test module at runtime; it is not a browser dependency.
 import { describe, expect, test } from "bun:test";
-import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, isStoryScheduleLengthLabel, normalizeStoryColorCode, parseStoryDrawingCode, parseStorySourceCount, resolveStorySize, resolveStoryWeight, sumUniqueStoryScheduleLengths } from "./story-calculations";
+import { calculateAdjustedStoryCount, calculateStoryLinearMeters, calculateStoryMetrics, getStoryCutGroupKey, getStoryScheduleKey, isStoryScheduleLengthLabel, normalizeStoryColorCode, parseStoryDrawingCode, parseStoryIdFromFinishedGoodsLotNumber, parseStorySourceCount, resolveStorySize, resolveStoryWeight, sumUniqueStoryScheduleLengths } from "./story-calculations";
 
 describe("story calculation lookup tables", () => {
+  test("extracts story ids only from supported finished-goods lot identifiers", () => {
+    expect(parseStoryIdFromFinishedGoodsLotNumber("FG-STORY-123")).toBe(123);
+    expect(parseStoryIdFromFinishedGoodsLotNumber("FG-ST-123-98765")).toBe(123);
+    expect(parseStoryIdFromFinishedGoodsLotNumber("FG-STORY-0")).toBeNull();
+    expect(parseStoryIdFromFinishedGoodsLotNumber("FG-STORY-12-extra")).toBeNull();
+    expect(parseStoryIdFromFinishedGoodsLotNumber("FG-ST-ABC-123")).toBeNull();
+    expect(parseStoryIdFromFinishedGoodsLotNumber("OTHER-123")).toBeNull();
+  });
+
   test("parses whole story counts including Arabic digits and comma thousands separators", () => {
     expect(parseStorySourceCount(1250)).toBe(1250);
     expect(parseStorySourceCount("1,250")).toBe(1250);
