@@ -259,3 +259,25 @@ export function getStoryCutGroupKey(input: {
     size,
   ]);
 }
+
+/** Inventory preview grouping also keys on the physical product dimensions. */
+export function getStoryInventoryGroupKey(input: {
+  orderId: number | null;
+  fileName: string;
+  batchId?: string | null;
+  designCode: string;
+  colorCode: string;
+  sizeCode: string;
+  productType: string;
+  widthCm: number;
+  lengthCm?: number | null;
+  rollLengthM?: number | null;
+}): string {
+  return JSON.stringify([
+    getStoryCutGroupKey({ ...input, storagePath: '' }),
+    String(input.productType || '').trim().toLowerCase(),
+    Number(input.widthCm),
+    input.lengthCm == null ? null : Number(input.lengthCm),
+    input.rollLengthM == null ? null : Number(input.rollLengthM),
+  ]);
+}
